@@ -70,9 +70,10 @@ async fn share(album: &Album, cookie: &str, scope: &str, targets: &[&str]) -> St
         .to_string()
 }
 
-/// What someone without an account gets for a share link.
+/// What someone outside the family gets for a share link.
 async fn open_link(album: &Album, token: &str) -> StatusCode {
-    let req = request("GET", &format!("/api/s/{token}"), "");
+    let visitor = session_cookie(&album.state, None, "U-visitor").await;
+    let req = request("GET", &format!("/api/s/{token}"), &visitor);
     call(&album.app, req, Body::empty()).await.status()
 }
 
@@ -401,8 +402,9 @@ async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     let of_owner = share(&album, &album.cookie, "moment", &[&m.id]).await;
     let of_taro = share(&album, &taro, "album", &["sora"]).await;
     let media = |token: &str| format!("/api/media/{}?share={token}", m.id);
+    let visitor = session_cookie(&album.state, None, "U-visitor").await;
     let play = async |token: &str| {
-        let req = request("GET", &media(token), "").header(header::ACCEPT, "*/*");
+        let req = request("GET", &media(token), &visitor).header(header::ACCEPT, "*/*");
         call(&album.app, req, Body::empty()).await.status()
     };
     assert_eq!(play(&of_taro).await, StatusCode::OK);

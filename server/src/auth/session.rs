@@ -26,6 +26,9 @@ pub struct OAuthStatePayload {
     pub nonce: String,
     pub code_verifier: String,
     pub exp: i64,
+    /// The share link the login started from, and goes back to.
+    #[serde(default)]
+    pub share: Option<String>,
 }
 
 #[derive(Debug, Clone)]

@@ -32,7 +32,7 @@ test('the share sheet says what the link opens and until when', async () => {
   const album = await albumShareSheet(member);
   assert.deepEqual(sent, { scope: 'album', target_ids: ['taro'] });
   assert.equal(album.link, created.url);
-  assert.match(album.subtitle, /誰でも、1月28日まで見られます。これから追加する写真も/);
+  assert.match(album.subtitle, /LINEでログインすると1月28日まで見られます。これから追加する写真も/);
   assert.equal(album.message, 'アルバムを共有します（1月28日まで見られます）');
 
   const items = await momentShareSheet([item('a', 'photo'), item('b', 'video')]);

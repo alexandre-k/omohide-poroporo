@@ -23,6 +23,11 @@ use crate::{
 };
 
 #[derive(Debug, Deserialize)]
+pub struct LineStartQuery {
+    pub share: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
 pub struct LineCallbackQuery {
     pub code: Option<String>,
     pub state: Option<String>,
@@ -90,6 +95,7 @@ pub struct MemberSummaryDto {
 pub async fn line_start(
     State(state): State<AppState>,
     jar: CookieJar,
+    Query(query): Query<LineStartQuery>,
 ) -> Result<Response, AppError> {
     let pkce = generate_pkce();
     let payload = OAuthStatePayload {
@@ -97,6 +103,7 @@ pub async fn line_start(
         nonce: pkce.nonce.clone(),
         code_verifier: pkce.code_verifier.clone(),
         exp: Utc::now().timestamp() + 600,
+        share: query.share,
     };
     let signed = sign_oauth_payload(&state.config.session_secret, &payload)?;
     let cookie = build_cookie(&state.config, OAUTH_COOKIE_NAME, signed, 600);
@@ -110,13 +117,26 @@ pub async fn line_callback(
     jar: CookieJar,
     Query(query): Query<LineCallbackQuery>,
 ) -> Result<Response, AppError> {
+    let started_here = jar
+        .get(OAUTH_COOKIE_NAME)
+        .and_then(|cookie| verify_oauth_payload(&state.config.session_secret, cookie.value()).ok())
+        .filter(|started| query.state.as_ref() == Some(&started.state));
+    // Someone who came from a share link goes back to it, whatever comes of the login.
+    let link = started_here
+        .as_ref()
+        .and_then(|started| started.share.as_deref())
+        .map(|token| {
+            let origin = &state.config.frontend_origin;
+            format!("{origin}/?share={}", urlencoding::encode(token))
+        });
+
     if let Some(err) = query.error {
         let desc = query.error_description.unwrap_or(err);
-        let redirect_url = format!(
-            "{}/?auth_error={}",
-            state.config.frontend_origin,
-            urlencoding::encode(&desc)
-        );
+        let desc = urlencoding::encode(&desc);
+        let redirect_url = match link {
+            Some(link) => format!("{link}&auth_error={desc}"),
+            None => format!("{}/?auth_error={desc}", state.config.frontend_origin),
+        };
         return Ok((
             jar.remove(clear_cookie(&state.config, OAUTH_COOKIE_NAME)),
             Redirect::to(&redirect_url),
@@ -124,10 +144,6 @@ pub async fn line_callback(
             .into_response());
     }
 
-    let started_here = jar
-        .get(OAUTH_COOKIE_NAME)
-        .and_then(|cookie| verify_oauth_payload(&state.config.session_secret, cookie.value()).ok())
-        .filter(|started| query.state.as_ref() == Some(&started.state));
     let Some(oauth_state) = started_here else {
         // LINE came back to another browser than the one the login started in, for example from
         // the album on an iPhone's home screen. Trying again from here works.
@@ -166,10 +182,10 @@ pub async fn line_callback(
     let session_cookie = build_cookie(&state.config, SESSION_COOKIE_NAME, session_token, ttl_secs);
     let cleared_oauth = clear_cookie(&state.config, OAUTH_COOKIE_NAME);
 
-    let destination = if existing_member.is_some() {
-        state.config.frontend_origin.clone()
-    } else {
-        format!("{}/?onboarding=1", state.config.frontend_origin)
+    let destination = match link {
+        Some(link) => link,
+        None if existing_member.is_some() => state.config.frontend_origin.clone(),
+        None => format!("{}/?onboarding=1", state.config.frontend_origin),
     };
 
     Ok((
