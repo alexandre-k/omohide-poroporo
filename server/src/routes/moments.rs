@@ -20,6 +20,8 @@ use crate::{
     storage::{DirectState, DirectUpload, UploadHint, UploadTarget, ext_from_mime},
 };
 
+use super::announcements::announce;
+
 #[derive(Debug, Serialize)]
 pub struct MemberDto {
     pub id: String,
@@ -635,6 +637,10 @@ pub async fn commit_moment(
     }
 
     let now = Utc::now().timestamp();
+    // A camera with a wrong clock must not put a photo at the top of the timeline for years.
+    let captured_at = req
+        .captured_at
+        .filter(|taken| (1..=now + 24 * 3600).contains(taken));
     let moment_id = format!("m-{}", Uuid::new_v4().simple());
     let caption = req.caption.trim().to_string();
     let title: String = if caption.is_empty() {
@@ -667,7 +673,7 @@ pub async fn commit_moment(
     .bind(&upload.object_key)
     .bind(upload.thumb_object_key.filter(|_| req.has_thumb))
     .bind(&upload.mime_type)
-    .bind(req.captured_at.unwrap_or(now))
+    .bind(captured_at.unwrap_or(now))
     .bind(now)
     .execute(&mut *tx)
     .await?;
@@ -689,16 +695,7 @@ pub async fn commit_moment(
     state.album_sync.notify_one();
 
     if req.notify_subscribers {
-        create_and_dispatch_notifications(
-            &state,
-            &auth,
-            &moment_id,
-            &upload.media_type,
-            req.duration_sec,
-            &people,
-            &caption,
-        )
-        .await?;
+        announce(&state, &auth, std::slice::from_ref(&moment_id)).await?;
     }
 
     let row = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
@@ -709,41 +706,38 @@ pub async fn commit_moment(
     Ok(Json(hydrated.pop().unwrap()))
 }
 
-async fn create_and_dispatch_notifications(
+/// One notification, about one moment or several posted together.
+pub struct Announcement {
+    /// The one that is shown and linked.
+    pub moment_id: String,
+    pub target_label: String,
+    pub media_label: String,
+    pub is_video: bool,
+    pub caption: String,
+}
+
+/// False when this moment was announced before.
+pub async fn create_and_dispatch_notifications(
     state: &AppState,
     auth: &AuthMember,
-    moment_id: &str,
-    media_type: &str,
-    duration_sec: Option<i64>,
-    people: &[String],
-    caption: &str,
-) -> Result<(), AppError> {
-    let members = db::list_members(&state.db).await?;
-    let name_map: HashMap<&str, &str> = members
-        .iter()
-        .map(|m| (m.id.as_str(), m.short_name.as_str()))
-        .collect();
-
-    let target_label = people
-        .iter()
-        .filter_map(|id| name_map.get(id.as_str()).copied())
-        .collect::<Vec<_>>()
-        .join("と");
-    let media_label = if media_type == "video" {
-        let secs = duration_sec.unwrap_or(0).max(0);
-        format!("動画（{}:{:02}）", secs / 60, secs % 60)
-    } else {
-        "写真".to_string()
-    };
-
+    announcement: Announcement,
+) -> Result<bool, AppError> {
+    let Announcement {
+        moment_id,
+        target_label,
+        media_label,
+        is_video,
+        caption,
+    } = announcement;
     let notif_id = format!("n-{}", Uuid::new_v4().simple());
-    let thumb_url = thumb_url(state, moment_id);
-    sqlx::query(
+    let thumb_url = thumb_url(state, &moment_id);
+    let added = sqlx::query(
         "INSERT INTO notifications (id, moment_id, author_id, target_label, media_label, thumbnail_url, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+         WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE moment_id = ?2 AND kind = 'added')",
     )
     .bind(&notif_id)
-    .bind(moment_id)
+    .bind(&moment_id)
     .bind(&auth.member.id)
     .bind(&target_label)
     .bind(&media_label)
@@ -751,6 +745,9 @@ async fn create_and_dispatch_notifications(
     .bind(Utc::now().timestamp())
     .execute(&state.db)
     .await?;
+    if added.rows_affected() == 0 {
+        return Ok(false);
+    }
 
     // Collect subscribed LINE recipients and whether ntfy is desired.
     let settings: Vec<(Option<String>, i64, i64, i64)> = sqlx::query_as(
@@ -778,13 +775,13 @@ async fn create_and_dispatch_notifications(
     }
 
     let event = MomentCreatedEvent {
-        moment_id: moment_id.to_string(),
+        deep_link: format!("{}/?moment={moment_id}", state.config.frontend_origin),
+        moment_id,
         author_name: auth.member.full_name.clone(),
         target_label,
         media_label,
-        is_video: media_type == "video",
-        caption: caption.to_string(),
-        deep_link: format!("{}/?moment={moment_id}", state.config.frontend_origin),
+        is_video,
+        caption,
     };
 
     state.notifier.spawn_send(
@@ -795,7 +792,7 @@ async fn create_and_dispatch_notifications(
         },
     );
 
-    Ok(())
+    Ok(true)
 }
 
 fn content_length(headers: &HeaderMap) -> Option<u64> {

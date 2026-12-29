@@ -21,6 +21,9 @@ import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { albumDeletion, momentsDeletion } from './deletion';
 import { FamilyProvider } from './family';
+import { countLabel, notificationLabel } from './upload/labels';
+import type { BatchResult } from './upload/queue';
+import { useUploadQueue } from './upload/useUploadQueue';
 import type {
   DeleteRequest,
   Family,
@@ -69,6 +72,9 @@ export default function App() {
   const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
   // The photos from past years load on their own, so an edit or a delete has them load again.
   const [memoriesVersion, setMemoriesVersion] = useState(0);
+
+  // Lives here and not in the upload screen, so that it goes on while other screens are open.
+  const uploadQueue = useUploadQueue();
 
   const loadAppData = useCallback(async () => {
     const [loadedFamily, loadedNotifs, loadedSubs] = await Promise.all([
@@ -126,6 +132,7 @@ export default function App() {
         await loadAppData();
         setAuthenticated(true);
         setScreen('timeline');
+        void uploadQueue.announceLeftOver();
         // The link in a LINE notification.
         const momentId = params.get('moment');
         if (momentId) {
@@ -146,7 +153,7 @@ export default function App() {
     } finally {
       setAuthLoading(false);
     }
-  }, [loadAppData, openMoment]);
+  }, [loadAppData, openMoment, uploadQueue]);
 
   useEffect(() => {
     void bootstrap();
@@ -242,28 +249,25 @@ export default function App() {
     });
   };
 
-  const handleMomentCreated = (newMoment: MomentItem, notifySubscribers: boolean) => {
+  const handleMomentCreated = () => {
     // The post may belong anywhere in the lists, so they start over when they are next opened.
     timelinePager.markStale();
     albumPager.markStale();
+  };
+
+  const handleBatchPosted = (batch: BatchResult) => {
     void api
       .getFamily()
       .then((loaded) => setFamily(mapFamily(loaded)))
       .catch(() => undefined);
-    if (notifySubscribers && family && currentUser) {
-      const targetNames = newMoment.people
-        .map((id) => family.members.find((m) => m.id === id)?.shortName)
-        .filter(Boolean)
-        .join('と');
-      setToastBanner({
-        title: `${currentUser.shortName}が${targetNames}の${
-          newMoment.type === 'video' ? '動画' : '写真'
-        }を追加しました`,
-        subtitle: `登録済みの家族${activeSubscriberCount}人に通知を送信しました`,
-      });
-      void api.getNotifications().then(setNotifications).catch(() => undefined);
-    }
+    void api.getNotifications().then(setNotifications).catch(() => undefined);
+    setToastBanner({
+      title: `${currentUser?.shortName ?? ''}が${countLabel(batch.photos, batch.videos)}を追加しました`,
+      subtitle: notificationLabel(batch, activeSubscriberCount),
+    });
   };
+  uploadQueue.onPosted = handleMomentCreated;
+  uploadQueue.onFinished = handleBatchPosted;
 
   const refreshCounts = () => {
     void api
@@ -402,6 +406,7 @@ export default function App() {
   };
 
   const handleLogout = async () => {
+    uploadQueue.clear();
     try {
       await api.logout();
     } catch {
@@ -536,8 +541,8 @@ export default function App() {
 
         {screen === 'upload' && (
           <UploadMediaScreen
+            queue={uploadQueue}
             activeSubscriberCount={activeSubscriberCount}
-            onMomentCreated={handleMomentCreated}
             onViewTimeline={() => {
               // Old photos would be far down by date taken; here they are on top.
               setTimelineOrder('posted');
