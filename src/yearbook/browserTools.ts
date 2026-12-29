@@ -1,5 +1,6 @@
 import { api } from '../api/client';
 import type { MomentItem } from '../types';
+import type { MomentQuery } from '../utils/momentPages';
 import { parseFont, type BookFont } from './font';
 import fontUrl from './font/ZenMaruGothic-Medium.ttf?url';
 import type { BookTools } from './makeBook';
@@ -14,9 +15,10 @@ import {
 /** Everything in the album, newest first. */
 export async function loadAlbum(signal: AbortSignal): Promise<MomentItem[]> {
   const found = new Map<string, MomentItem>();
+  const everything: MomentQuery = { people: [], order: 'captured' };
   let cursor: string | null = null;
   do {
-    const page = await api.getMomentPage({ people: [], order: 'captured' }, cursor, 100);
+    const page = await api.getMomentPage(everything, cursor, 'older', 100);
     signal.throwIfAborted();
     for (const moment of page.moments) found.set(moment.id, moment);
     cursor = page.nextCursor;

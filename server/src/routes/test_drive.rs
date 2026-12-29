@@ -59,6 +59,10 @@ pub struct FakeDrive {
     pub lose_upload_answer: bool,
     /// Damages what is uploaded.
     pub spoil_uploads: bool,
+    /// Google does not accept the refresh token any more.
+    pub token_revoked: bool,
+    /// The account's space in bytes: (limit, used). None: no limit.
+    pub space: Option<(u64, u64)>,
     /// Does not know about folders with limited access.
     pub cannot_limit: bool,
     sessions: HashMap<String, Session>,
@@ -322,7 +326,29 @@ pub async fn start_fake_drive() -> (String, Drive) {
     let app = Router::new()
         .route(
             "/token",
-            post(|| async { Json(json!({ "access_token": "at", "expires_in": 3600 })) }),
+            post(|State(s): State<Drive>| async move {
+                if s.lock().token_revoked {
+                    let error = json!({ "error": "invalid_grant", "error_description": "Bad Request" });
+                    return (StatusCode::BAD_REQUEST, Json(error));
+                }
+                (StatusCode::OK, Json(json!({ "access_token": "at", "expires_in": 3600 })))
+            }),
+        )
+        .route(
+            "/drive/v3/about",
+            get(|State(s): State<Drive>, Query(q): Q| async move {
+                // Real Drive refuses the request without it.
+                assert_eq!(q["fields"], "storageQuota(limit,usage)");
+                let drive = s.lock();
+                if drive.fault == Some(Fault::Refuse) {
+                    return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                }
+                let mut quota = json!({ "usage": "0" });
+                if let Some((limit, used)) = drive.space {
+                    quota = json!({ "limit": limit.to_string(), "usage": used.to_string() });
+                }
+                Json(json!({ "storageQuota": quota })).into_response()
+            }),
         )
         .route(
             "/drive/v3/files/generateIds",
@@ -418,6 +444,7 @@ async fn read(
         return Json(json!({
             "name": node.name, "parents": [node.parent], "trashed": trashed,
             "size": node.content.len().to_string(), "mimeType": node.mime,
+            "md5Checksum": fake_md5(&node.content),
             "shared": drive.is_open_to_others(&id), "inheritedPermissionsDisabled": node.limited,
         }))
         .into_response();
@@ -433,6 +460,11 @@ async fn read(
             .into_response();
     }
     data.into_response()
+}
+
+/// Not a real MD5: the server only passes on what Drive says.
+pub fn fake_md5(content: &[u8]) -> String {
+    format!("md5 of {}", String::from_utf8_lossy(content))
 }
 
 async fn patch(

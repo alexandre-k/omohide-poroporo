@@ -16,9 +16,12 @@ use crate::{
     db::{self, MomentRow, UploadRow},
     error::AppError,
     notify::{MomentCreatedEvent, NotifyTargets},
+    search,
     state::AppState,
     storage::{DirectState, DirectUpload, UploadHint, UploadTarget, ext_from_mime},
 };
+
+use super::announcements::announce;
 
 #[derive(Debug, Serialize)]
 pub struct MemberDto {
@@ -68,8 +71,14 @@ pub struct ListMomentsQuery {
     pub media_type: Option<String>,
     #[serde(default)]
     pub order: MomentOrder,
-    /// `next_cursor` of the page before.
+    /// Words that the caption, the comments or the names of the people in it have to contain.
+    pub text: Option<String>,
+    /// Starts with the moments before this second instead of the newest.
+    pub before: Option<i64>,
+    /// `next_cursor` or, with `direction=newer`, `newer_cursor` of the page before.
     pub cursor: Option<String>,
+    #[serde(default)]
+    pub direction: Direction,
     pub limit: Option<i64>,
 }
 
@@ -83,12 +92,24 @@ pub enum MomentOrder {
     Posted,
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Direction {
+    #[default]
+    Older,
+    Newer,
+}
+
+/// Newest first, in either direction.
 #[derive(Debug, Serialize)]
 pub struct MomentPage {
     pub moments: Vec<MomentDto>,
     pub next_cursor: Option<String>,
-    /// How many moments match in all, on the first page only.
+    pub newer_cursor: Option<String>,
+    /// How many moments match in all, and how many of them are newer than this page. On the first
+    /// page only.
     pub total: Option<i64>,
+    pub newer: Option<i64>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -235,79 +256,134 @@ struct PageRow {
     row_id: i64,
 }
 
-/// One part of the album, newest first. The next one starts after the last moment of this one
-/// and not at a count, so posts that come or go in between neither repeat nor hide anything.
+/// One part of the album. The next one starts after the last moment of this one and not at a
+/// count, so posts that come or go in between neither repeat nor hide anything.
 async fn moment_page(state: &AppState, query: &ListMomentsQuery) -> Result<MomentPage, AppError> {
     let limit = query.limit.unwrap_or(30).clamp(1, 100) as usize;
+    let filters = Filters::new(state, query).await?;
     let column = match query.order {
         MomentOrder::Captured => "m.captured_at",
         MomentOrder::Posted => "m.created_at",
     };
+    let position = |row: &PageRow| {
+        let at = match query.order {
+            MomentOrder::Captured => row.moment.captured_at,
+            MomentOrder::Posted => row.moment.created_at,
+        };
+        format!("{at}.{}", row.row_id)
+    };
+    // Rows count from 1, so 0 stands before the first row of that second.
+    let start = match &query.cursor {
+        Some(cursor) => Some(parse_cursor(cursor)?),
+        None => query.before.map(|at| (at, 0)),
+    };
+    let beyond = |sql: &mut QueryBuilder<'_, Sqlite>, sign: &str| {
+        if let Some((at, row_id)) = start {
+            sql.push(format_args!(" AND ({column}, m.rowid) {sign} ("))
+                .push_bind(at)
+                .push(", ")
+                .push_bind(row_id)
+                .push(")");
+        }
+    };
 
-    let mut sql = QueryBuilder::new("SELECT m.*, m.rowid AS row_id FROM moments m WHERE TRUE");
-    push_filters(&mut sql, query);
-    if let Some(cursor) = &query.cursor {
-        let (at, row_id) = parse_cursor(cursor)?;
-        sql.push(format_args!(" AND ({column}, m.rowid) < ("))
-            .push_bind(at)
-            .push(", ")
-            .push_bind(row_id)
-            .push(")");
-    }
+    let (sign, sort) = match query.direction {
+        Direction::Older => ("<", "DESC"),
+        Direction::Newer => (">", "ASC"),
+    };
+    let mut sql = filters.select("m.*, m.rowid AS row_id");
+    beyond(&mut sql, sign);
     // One more than asked for tells whether there is a next page.
     sql.push(format_args!(
-        " ORDER BY {column} DESC, m.rowid DESC LIMIT {}",
+        " ORDER BY {column} {sort}, m.rowid {sort} LIMIT {}",
         limit + 1
     ));
     let mut rows: Vec<PageRow> = sql.build_query_as().fetch_all(&state.db).await?;
-
     let more = rows.len() > limit;
     rows.truncate(limit);
-    let next_cursor = rows.last().filter(|_| more).map(|last| {
-        let at = match query.order {
-            MomentOrder::Captured => last.moment.captured_at,
-            MomentOrder::Posted => last.moment.created_at,
-        };
-        format!("{at}.{}", last.row_id)
-    });
+    let onwards = rows.last().filter(|_| more).map(position);
 
-    let total = if query.cursor.is_none() {
-        let mut sql = QueryBuilder::new("SELECT COUNT(*) FROM moments m WHERE TRUE");
-        push_filters(&mut sql, query);
-        Some(sql.build_query_scalar().fetch_one(&state.db).await?)
-    } else {
-        None
+    let mut page = MomentPage {
+        moments: Vec::new(),
+        next_cursor: None,
+        newer_cursor: None,
+        total: None,
+        newer: None,
     };
-
+    if query.direction == Direction::Newer {
+        page.newer_cursor = onwards;
+        rows.reverse();
+    } else {
+        page.next_cursor = onwards;
+        if query.cursor.is_none() {
+            let mut sql = filters.select("COUNT(*)");
+            page.total = Some(sql.build_query_scalar().fetch_one(&state.db).await?);
+            let newer: i64 = if start.is_some() {
+                let mut sql = filters.select("COUNT(*)");
+                beyond(&mut sql, ">");
+                sql.build_query_scalar().fetch_one(&state.db).await?
+            } else {
+                0
+            };
+            page.newer = Some(newer);
+            page.newer_cursor = start
+                .filter(|_| newer > 0)
+                .map(|(at, _)| rows.first().map_or(format!("{at}.0"), position));
+        }
+    }
     let rows = rows.into_iter().map(|row| row.moment).collect();
-    Ok(MomentPage {
-        moments: hydrate_moments(state, rows).await?,
-        next_cursor,
-        total,
-    })
+    page.moments = hydrate_moments(state, rows).await?;
+    Ok(page)
 }
 
-fn push_filters(sql: &mut QueryBuilder<'_, Sqlite>, query: &ListMomentsQuery) {
-    let person = query.person.as_deref().unwrap_or_default();
-    let people: Vec<String> = person
-        .split(',')
-        .filter(|id| !id.is_empty())
-        .map(str::to_string)
-        .collect();
-    if !people.is_empty() {
-        sql.push(
-            " AND EXISTS (SELECT 1 FROM moment_people mp
-                          WHERE mp.moment_id = m.id AND mp.member_id IN (",
-        );
-        let mut ids = sql.separated(", ");
-        for id in people {
-            ids.push_bind(id);
-        }
-        sql.push("))");
+struct Filters {
+    people: Vec<String>,
+    media_type: Option<String>,
+    /// The ids that a text search found, as a JSON list.
+    found: Option<String>,
+}
+
+impl Filters {
+    async fn new(state: &AppState, query: &ListMomentsQuery) -> Result<Self, AppError> {
+        let found = match &query.text {
+            Some(text) => search::find_moments(&state.db, text).await?,
+            None => None,
+        };
+        let person = query.person.as_deref().unwrap_or_default();
+        let media_type = query.media_type.clone();
+        Ok(Self {
+            people: person
+                .split(',')
+                .filter(|id| !id.is_empty())
+                .map(str::to_string)
+                .collect(),
+            media_type: media_type.filter(|t| t == "photo" || t == "video"),
+            found: found.map(|ids| serde_json::json!(ids).to_string()),
+        })
     }
-    if let Some(media_type @ ("photo" | "video")) = query.media_type.as_deref() {
-        sql.push(" AND m.media_type = ")
-            .push_bind(media_type.to_string());
+
+    fn select(&self, columns: &str) -> QueryBuilder<'_, Sqlite> {
+        let mut sql = QueryBuilder::new(format!("SELECT {columns} FROM moments m WHERE TRUE"));
+        if !self.people.is_empty() {
+            sql.push(
+                " AND EXISTS (SELECT 1 FROM moment_people mp
+                              WHERE mp.moment_id = m.id AND mp.member_id IN (",
+            );
+            let mut ids = sql.separated(", ");
+            for id in &self.people {
+                ids.push_bind(id);
+            }
+            sql.push("))");
+        }
+        if let Some(media_type) = &self.media_type {
+            sql.push(" AND m.media_type = ").push_bind(media_type);
+        }
+        if let Some(found) = &self.found {
+            sql.push(" AND m.id IN (SELECT value FROM json_each(")
+                .push_bind(found)
+                .push("))");
+        }
+        sql
     }
 }
 
@@ -635,6 +711,10 @@ pub async fn commit_moment(
     }
 
     let now = Utc::now().timestamp();
+    // A camera with a wrong clock must not put a photo at the top of the timeline for years.
+    let captured_at = req
+        .captured_at
+        .filter(|taken| (1..=now + 24 * 3600).contains(taken));
     let moment_id = format!("m-{}", Uuid::new_v4().simple());
     let caption = req.caption.trim().to_string();
     let title: String = if caption.is_empty() {
@@ -667,7 +747,7 @@ pub async fn commit_moment(
     .bind(&upload.object_key)
     .bind(upload.thumb_object_key.filter(|_| req.has_thumb))
     .bind(&upload.mime_type)
-    .bind(req.captured_at.unwrap_or(now))
+    .bind(captured_at.unwrap_or(now))
     .bind(now)
     .execute(&mut *tx)
     .await?;
@@ -689,16 +769,7 @@ pub async fn commit_moment(
     state.album_sync.notify_one();
 
     if req.notify_subscribers {
-        create_and_dispatch_notifications(
-            &state,
-            &auth,
-            &moment_id,
-            &upload.media_type,
-            req.duration_sec,
-            &people,
-            &caption,
-        )
-        .await?;
+        announce(&state, &auth, std::slice::from_ref(&moment_id)).await?;
     }
 
     let row = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
@@ -709,41 +780,38 @@ pub async fn commit_moment(
     Ok(Json(hydrated.pop().unwrap()))
 }
 
-async fn create_and_dispatch_notifications(
+/// One notification, about one moment or several posted together.
+pub struct Announcement {
+    /// The one that is shown and linked.
+    pub moment_id: String,
+    pub target_label: String,
+    pub media_label: String,
+    pub is_video: bool,
+    pub caption: String,
+}
+
+/// False when this moment was announced before.
+pub async fn create_and_dispatch_notifications(
     state: &AppState,
     auth: &AuthMember,
-    moment_id: &str,
-    media_type: &str,
-    duration_sec: Option<i64>,
-    people: &[String],
-    caption: &str,
-) -> Result<(), AppError> {
-    let members = db::list_members(&state.db).await?;
-    let name_map: HashMap<&str, &str> = members
-        .iter()
-        .map(|m| (m.id.as_str(), m.short_name.as_str()))
-        .collect();
-
-    let target_label = people
-        .iter()
-        .filter_map(|id| name_map.get(id.as_str()).copied())
-        .collect::<Vec<_>>()
-        .join("と");
-    let media_label = if media_type == "video" {
-        let secs = duration_sec.unwrap_or(0).max(0);
-        format!("動画（{}:{:02}）", secs / 60, secs % 60)
-    } else {
-        "写真".to_string()
-    };
-
+    announcement: Announcement,
+) -> Result<bool, AppError> {
+    let Announcement {
+        moment_id,
+        target_label,
+        media_label,
+        is_video,
+        caption,
+    } = announcement;
     let notif_id = format!("n-{}", Uuid::new_v4().simple());
-    let thumb_url = thumb_url(state, moment_id);
-    sqlx::query(
+    let thumb_url = thumb_url(state, &moment_id);
+    let added = sqlx::query(
         "INSERT INTO notifications (id, moment_id, author_id, target_label, media_label, thumbnail_url, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)",
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
+         WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE moment_id = ?2 AND kind = 'added')",
     )
     .bind(&notif_id)
-    .bind(moment_id)
+    .bind(&moment_id)
     .bind(&auth.member.id)
     .bind(&target_label)
     .bind(&media_label)
@@ -751,6 +819,9 @@ async fn create_and_dispatch_notifications(
     .bind(Utc::now().timestamp())
     .execute(&state.db)
     .await?;
+    if added.rows_affected() == 0 {
+        return Ok(false);
+    }
 
     // Collect subscribed LINE recipients and whether ntfy is desired.
     let settings: Vec<(Option<String>, i64, i64, i64)> = sqlx::query_as(
@@ -778,13 +849,13 @@ async fn create_and_dispatch_notifications(
     }
 
     let event = MomentCreatedEvent {
-        moment_id: moment_id.to_string(),
+        deep_link: format!("{}/?moment={moment_id}", state.config.frontend_origin),
+        moment_id,
         author_name: auth.member.full_name.clone(),
         target_label,
         media_label,
-        is_video: media_type == "video",
-        caption: caption.to_string(),
-        deep_link: format!("{}/?moment={moment_id}", state.config.frontend_origin),
+        is_video,
+        caption,
     };
 
     state.notifier.spawn_send(
@@ -795,7 +866,7 @@ async fn create_and_dispatch_notifications(
         },
     );
 
-    Ok(())
+    Ok(true)
 }
 
 fn content_length(headers: &HeaderMap) -> Option<u64> {

@@ -7,6 +7,10 @@ const MAX_THUMB_DIM = 640;
 /** After this long the file goes without a preview picture. */
 const PHOTO_TIMEOUT_MS = 15_000;
 const VIDEO_TIMEOUT_MS = 10_000;
+/** After a video without a picture, the next ones get less: with many the waits would add up. */
+const NEXT_VIDEO_TIMEOUT_MS = 2_500;
+
+let lastVideoFailed = false;
 
 let thumbMime: string | undefined;
 
@@ -123,10 +127,15 @@ export async function createMediaThumbnail(file: File): Promise<PreparedThumbnai
           resolve({ blob: null });
           timeout.abort();
         },
-        isVideo ? VIDEO_TIMEOUT_MS : PHOTO_TIMEOUT_MS,
+        !isVideo
+          ? PHOTO_TIMEOUT_MS
+          : lastVideoFailed
+            ? NEXT_VIDEO_TIMEOUT_MS
+            : VIDEO_TIMEOUT_MS,
       );
     });
     const { blob } = await Promise.race([made, tooLate]);
+    if (isVideo) lastVideoFailed = blob === null;
     return { blob, durationSec };
   } catch {
     return { blob: null, durationSec };

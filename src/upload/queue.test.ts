@@ -1,0 +1,398 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'node:test';
+import { ApiError } from '../api/client';
+import type { MomentItem } from '../types';
+import { MAX_BATCH, UploadQueue, similarPost, type BatchResult, type QueueDeps } from './queue';
+import type { DuplicateMatches } from '../api/client';
+import { isFinal } from './sendFile';
+
+type Commit = Parameters<QueueDeps['api']['commitMoment']>[0];
+
+/** A server and a phone whose uploads finish when the test says so. */
+class World {
+  inits = 0;
+  commits: Commit[] = [];
+  announced: string[][] = [];
+  saved = new Map<string, string>();
+  running = new Map<string, { done: () => void; fail: (err: Error) => void }>();
+  mostAtOnce = 0;
+  autoSend = true;
+  offline = false;
+  refuse: (name: string) => Error | undefined = () => undefined;
+  refuseCommit: () => Error | undefined = () => undefined;
+  finished: BatchResult[] = [];
+  posted: string[] = [];
+
+  matches: DuplicateMatches[] | Error = [];
+  asked: Array<{ size_bytes: number; captured_at?: number }> = [];
+  hashed: string[] = [];
+
+  readonly deps: QueueDeps = {
+    api: {
+      findDuplicates: async (files) => {
+        this.asked = files;
+        if (this.matches instanceof Error) throw this.matches;
+        return this.matches;
+      },
+      initUpload: async () => ({
+        upload_id: `u-${this.inits++}`,
+        backend: 'gdrive',
+        media: { mode: 'direct', upload_url: 'https://drive.example' },
+        thumb: { mode: 'proxy', upload_url: '/thumb' },
+      }),
+      commitMoment: async (commit) => {
+        const err = this.refuseCommit();
+        if (err) throw err;
+        this.commits.push(commit);
+        return { id: `m-${commit.upload_id}` } as MomentItem;
+      },
+      announceMoments: async (ids) => {
+        if (this.offline) throw new Error('offline');
+        this.announced.push(ids);
+        return { ok: true, announced: true };
+      },
+    },
+    sendFile: (_init, file, _mime, onProgress, signal) => {
+      const err = this.refuse(file.name);
+      if (err) return Promise.reject(err);
+      if (this.autoSend) {
+        onProgress(file.size);
+        return Promise.resolve();
+      }
+      return new Promise((resolve, reject) => {
+        const end = (settle: () => void) => () => {
+          this.running.delete(file.name);
+          settle();
+        };
+        this.running.set(file.name, {
+          done: end(resolve),
+          fail: (reason) => end(() => reject(reason))(),
+        });
+        this.mostAtOnce = Math.max(this.mostAtOnce, this.running.size);
+        signal?.addEventListener('abort', end(() => reject(new Error('stopped'))));
+      });
+    },
+    withRetries: (run) => run(),
+    isFinal,
+    uploadBlob: async () => undefined,
+    createThumbnail: async () => ({ blob: new Blob(['small'], { type: 'image/webp' }) }),
+    thumbnailMimeType: () => 'image/webp',
+    readTakenAt: async (file) => ({ at: file.lastModified / 1000, source: 'camera' }),
+    md5: async (file) => {
+      this.hashed.push((file as File).name);
+      return `md5 of ${await file.text()}`;
+    },
+    storage: {
+      getItem: (key) => this.saved.get(key) ?? null,
+      setItem: (key, value) => void this.saved.set(key, value),
+      removeItem: (key) => void this.saved.delete(key),
+    },
+  };
+
+  queue(): UploadQueue {
+    const queue = new UploadQueue(this.deps);
+    queue.onFinished = (result) => this.finished.push(result);
+    queue.onPosted = (moment) => this.posted.push(moment.id);
+    return queue;
+  }
+}
+
+const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+const photo = (n: number) =>
+  new File([`photo ${n}`], `${n}.jpg`, { type: 'image/jpeg', lastModified: n * 1000 });
+const photos = (count: number) => Array.from({ length: count }, (_, i) => photo(i));
+const names = (queue: UploadQueue) => queue.getState().items.map((i) => i.file.name);
+
+let live: Set<string>;
+const { createObjectURL, revokeObjectURL } = URL;
+beforeEach(() => {
+  live = new Set();
+  let n = 0;
+  URL.createObjectURL = () => {
+    const url = `blob:${n++}`;
+    live.add(url);
+    return url;
+  };
+  URL.revokeObjectURL = (url) => void live.delete(url);
+});
+afterEach(() => Object.assign(URL, { createObjectURL, revokeObjectURL }));
+
+test('every picked file is posted, with one notification', async () => {
+  const world = new World();
+  const queue = world.queue();
+  queue.add([...photos(30), new File(['v'], 'v.mp4', { type: 'video/mp4' })]);
+  await settle();
+  assert.equal(world.commits.length, 0, 'nothing is posted before Post is pressed');
+  assert.ok(queue.getState().items.every((i) => i.status === 'sent' && i.previewUrl));
+
+  const [first, second] = queue.getState().items.map((i) => i.id);
+  queue.tag([first, second], 'sora', true);
+  queue.tag([first], 'taro', true);
+  queue.tag([second], 'sora', false);
+  queue.setCaption('運動会');
+  queue.setItemCaption(second, 'お弁当');
+  queue.post();
+  await settle();
+
+  assert.equal(world.commits.length, 31);
+  assert.deepEqual(world.commits[0].people, ['sora', 'taro']);
+  assert.deepEqual(world.commits[1].people, []);
+  assert.deepEqual(
+    world.commits.slice(0, 3).map((c) => c.caption),
+    ['運動会', 'お弁当', '運動会'],
+  );
+  assert.equal(world.commits[7].captured_at, 7);
+  assert.ok(world.commits.every((c) => !c.notify_subscribers && c.has_thumb));
+  assert.deepEqual(world.announced, [world.posted]);
+  assert.deepEqual(world.finished, [{ photos: 30, videos: 1, notification: 'told' }]);
+  assert.deepEqual(names(queue), []);
+  assert.equal(queue.getState().caption, '');
+  assert.equal(live.size, 0, 'no preview is left in memory');
+  assert.equal(world.saved.size, 0);
+});
+
+test('two files are sent at a time, and people can be tagged meanwhile', async () => {
+  const world = new World();
+  world.autoSend = false;
+  const queue = world.queue();
+  queue.add(photos(4));
+  await settle();
+  assert.deepEqual([...world.running.keys()], ['0.jpg', '1.jpg']);
+  queue.tag(queue.getState().items.map((i) => i.id), 'hanako', true);
+
+  // Posted while files are still on their way: each follows as it arrives.
+  queue.post();
+  world.running.get('1.jpg')!.done();
+  await settle();
+  assert.equal(world.commits.length, 1);
+  assert.equal(world.announced.length, 0);
+  while (world.running.size) {
+    [...world.running.values()][0].done();
+    await settle();
+  }
+  assert.equal(world.mostAtOnce, 2);
+  assert.ok(world.commits.every((c) => c.people[0] === 'hanako'));
+  assert.equal(world.announced[0].length, 4);
+});
+
+test('one bad file holds up nothing and follows later without a second notification', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.refuse = (name) => (name === '1.jpg' ? new Error('接続が切れました') : undefined);
+  queue.add(photos(3));
+  queue.post();
+  await settle();
+  assert.equal(world.commits.length, 2);
+  assert.deepEqual(names(queue), ['1.jpg']);
+  assert.equal(queue.getState().items[0].error, '接続が切れました');
+  assert.equal(queue.getState().posting, false);
+
+  world.refuse = () => undefined;
+  queue.post();
+  await settle();
+  assert.equal(world.commits.length, 3);
+  assert.equal(world.inits, 3, 'the upload that broke goes on');
+  assert.equal(world.announced.length, 1);
+  assert.deepEqual(
+    world.finished.map((r) => r.notification),
+    ['told', 'earlier'],
+  );
+});
+
+test('an upload the server refuses starts over when tried again', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.refuseCommit = () => new ApiError(400, '届いていません');
+  queue.add(photos(1));
+  queue.post();
+  await settle();
+  assert.equal(queue.getState().items[0].status, 'failed');
+  assert.equal(world.finished.length, 0);
+  world.refuseCommit = () => undefined;
+  queue.post();
+  await settle();
+  assert.equal(world.inits, 2);
+  assert.equal(world.commits.length, 1);
+  assert.equal(world.announced.length, 1);
+});
+
+test('when nothing gets through the rest is not tried', async () => {
+  const world = new World();
+  const queue = world.queue();
+  let tried = 0;
+  world.refuse = () => {
+    tried += 1;
+    return new Error('down');
+  };
+  queue.add(photos(50));
+  await settle();
+  assert.ok(tried <= 4, `${tried}`);
+  assert.ok(queue.getState().items.every((i) => i.status === 'failed'));
+});
+
+test('stopping keeps what is posted and leaves the rest', async () => {
+  const world = new World();
+  world.autoSend = false;
+  const queue = world.queue();
+  queue.add(photos(3));
+  await settle();
+  queue.post();
+  world.running.get('0.jpg')!.done();
+  await settle();
+  queue.stopPosting();
+  await settle();
+  assert.equal(queue.getState().posting, false);
+  assert.deepEqual(names(queue), ['1.jpg', '2.jpg']);
+  assert.deepEqual(world.announced, [['m-u-0']]);
+
+  // They go on being sent, but are not posted.
+  world.running.get('1.jpg')!.done();
+  await settle();
+  assert.equal(world.commits.length, 1);
+});
+
+test('stopping while a photo is being posted counts that photo', async () => {
+  const world = new World();
+  const queue = world.queue();
+  queue.add(photos(5));
+  await settle();
+  queue.post();
+  queue.stopPosting();
+  await settle();
+  assert.deepEqual(world.announced, [world.posted]);
+  assert.equal(world.posted.length + names(queue).length, 5);
+});
+
+const nothing: DuplicateMatches = { same_size: [], same_time: [] };
+const stored = (content: string): DuplicateMatches => ({
+  same_size: [{ image_url: '/in-album.webp', md5: `md5 of ${content}` }],
+  same_time: [],
+});
+
+test('a file the album has is left out, and can be added anyway', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.matches = [stored('photo 0'), stored('something else'), nothing];
+  queue.add([photo(0), photo(1), new File(['longer'], 'v.mov', { type: 'video/quicktime' })]);
+  await settle();
+  assert.deepEqual(names(queue), ['1.jpg', 'v.mov']);
+  const [skipped] = queue.getState().skipped;
+  assert.equal(skipped.file.name, '0.jpg');
+  assert.equal(skipped.imageUrl, '/in-album.webp');
+  assert.equal(world.inits, 2, 'the one left out was never sent');
+  assert.ok(!world.hashed.includes('v.mov'), 'another size needs no reading');
+
+  queue.addAnyway(skipped.id);
+  await settle();
+  assert.deepEqual(names(queue), ['1.jpg', 'v.mov', '0.jpg']);
+  assert.ok(queue.getState().items.every((i) => i.status === 'sent' && i.takenAt));
+  assert.equal(queue.getState().skipped.length, 0);
+});
+
+test('the same file under two names is taken once', async () => {
+  const world = new World();
+  const queue = world.queue();
+  queue.add([new File(['same'], 'a.jpg'), new File(['same'], 'b.jpg'), new File(['else'], 'c.jpg')]);
+  await settle();
+  assert.deepEqual(names(queue), ['a.jpg', 'c.jpg']);
+  assert.equal(queue.getState().skipped[0].imageUrl, null);
+});
+
+test('a post from the same second is only marked', async () => {
+  const world = new World();
+  const queue = world.queue();
+  const at = (duration_sec: number | null) => [{ image_url: '/x.webp', duration_sec }];
+  world.matches = [
+    { same_size: [], same_time: at(24) },
+    { same_size: [], same_time: at(80) },
+    { same_size: [], same_time: at(null) },
+  ];
+  queue.add(photos(3));
+  await settle();
+  assert.equal(world.asked[2].captured_at, 2);
+  const items = queue.getState().items.map((item) => ({ ...item, durationSec: 25 }));
+  assert.deepEqual(
+    items.map((item) => similarPost(item)?.imageUrl),
+    ['/x.webp', undefined, '/x.webp'],
+  );
+  queue.post();
+  await settle();
+  assert.equal(world.commits.length, 3);
+});
+
+test('without an answer about duplicates everything is taken', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.matches = new Error('down');
+  queue.add(photos(3));
+  queue.post();
+  await settle();
+  assert.equal(world.commits.length, 3);
+});
+
+test('a batch of nothing but duplicates ends quietly', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.matches = [stored('photo 0')];
+  queue.add(photos(1));
+  queue.post();
+  await settle();
+  const { posting, items, skipped } = queue.getState();
+  assert.deepEqual([posting, items.length, skipped.length], [false, 0, 1]);
+  assert.equal(world.announced.length + world.finished.length, 0);
+});
+
+test('a batch has a limit, and says what it left out', () => {
+  const world = new World();
+  world.autoSend = false;
+  const queue = world.queue();
+  queue.add(photos(MAX_BATCH + 20));
+  assert.equal(queue.getState().items.length, MAX_BATCH);
+  assert.match(queue.getState().pickNotice!, /100件まで.*20件は追加していません/);
+
+  queue.clear();
+  queue.add([photo(1), photo(1), new File(['x'], 'x.pdf', { type: 'application/pdf' })]);
+  assert.deepEqual(names(queue), ['1.jpg']);
+  assert.match(queue.getState().pickNotice!, /すでに選んである1件.*写真でも動画でもない1件/);
+  queue.add([photo(2)]);
+  assert.equal(queue.getState().pickNotice, null);
+});
+
+test('a removed file stops being sent', async () => {
+  const world = new World();
+  world.autoSend = false;
+  const queue = world.queue();
+  queue.add(photos(3));
+  await settle();
+  queue.remove(queue.getState().items[0].id);
+  await settle();
+  assert.deepEqual([...world.running.keys()], ['1.jpg', '2.jpg']);
+});
+
+test('a notification that could not go out goes out on the next visit', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.offline = true;
+  queue.add(photos(2));
+  queue.post();
+  await settle();
+  assert.equal(world.finished[0].notification, 'later');
+
+  world.offline = false;
+  await world.queue().announceLeftOver();
+  assert.deepEqual(world.announced, [world.posted]);
+  await world.queue().announceLeftOver();
+  assert.equal(world.announced.length, 1);
+});
+
+test('without the switch nobody is told, now or later', async () => {
+  const world = new World();
+  const queue = world.queue();
+  queue.setNotify(false);
+  queue.add(photos(2));
+  queue.post();
+  await settle();
+  await world.queue().announceLeftOver();
+  assert.equal(world.announced.length, 0);
+  assert.equal(world.finished[0].notification, 'off');
+});

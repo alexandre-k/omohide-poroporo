@@ -23,7 +23,7 @@ use crate::{
 };
 
 use super::{
-    DirectUploads, StorageProvider, UploadHint, UploadTarget, gdrive_album::Folder,
+    DirectUploads, StorageCheck, StorageProvider, UploadHint, UploadTarget, gdrive_album::Folder,
     gdrive_direct::Sessions,
 };
 
@@ -70,6 +70,8 @@ pub(super) struct DriveMetadata {
     pub size: Option<String>,
     #[serde(default, rename = "mimeType")]
     pub mime_type: String,
+    #[serde(rename = "md5Checksum")]
+    pub md5: Option<String>,
 }
 
 /// A file about to be uploaded.
@@ -122,6 +124,10 @@ impl GDriveStorage {
 
     pub(super) fn files_url(&self) -> String {
         format!("{}/drive/v3/files", self.api_url)
+    }
+
+    pub(super) fn about_url(&self) -> String {
+        format!("{}/drive/v3/about", self.api_url)
     }
 
     fn upload_url(&self) -> String {
@@ -240,7 +246,7 @@ impl GDriveStorage {
         let req = self
             .http
             .get(format!("{}/{id}", self.files_url()))
-            .query(&[("fields", "name,parents,trashed,size,mimeType")]);
+            .query(&[("fields", "name,parents,trashed,size,mimeType,md5Checksum")]);
         match self.request("lookup", req).await? {
             Some(resp) => resp
                 .json()
@@ -536,6 +542,15 @@ impl StorageProvider for GDriveStorage {
         deleted
     }
 
+    async fn stored_md5(&self, object_key: &str) -> Result<Option<String>, AppError> {
+        // Not a Drive id: the upload was reserved but never arrived.
+        if object_key.contains('/') {
+            return Ok(None);
+        }
+        let file = self.metadata(object_key).await?;
+        Ok(file.filter(|f| !f.trashed).and_then(|f| f.md5))
+    }
+
     async fn sync_album(&self) -> Result<(), AppError> {
         self.sync().await?;
         self.clear_abandoned_uploads().await
@@ -547,6 +562,10 @@ impl StorageProvider for GDriveStorage {
 
     fn backup_store(&self) -> Option<&dyn BackupStore> {
         Some(self)
+    }
+
+    async fn check(&self) -> Option<StorageCheck> {
+        Some(self.check_drive().await)
     }
 }
 
