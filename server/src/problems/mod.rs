@@ -175,7 +175,7 @@ impl Watch {
             "SELECT MIN(COUNT(*), MAX(COUNT(*) - 1, 1)) FROM subscriber_settings s
              JOIN members m ON m.id = s.member_id
              WHERE s.enabled = 1 AND s.notify_line = 1
-               AND m.retired = 0 AND m.line_user_id IS NOT NULL
+               AND m.retired = 0 AND m.can_login = 1 AND m.line_user_id IS NOT NULL
                AND m.id NOT IN (SELECT value FROM json_each(?))",
         )
         .bind(serde_json::json!(reached).to_string())

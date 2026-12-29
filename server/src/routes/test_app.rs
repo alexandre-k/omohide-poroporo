@@ -15,7 +15,6 @@ use crate::{
     auth::session::{SESSION_COOKIE_NAME, create_session},
     config::{Config, GDriveConfig, LineConfig, StorageBackendKind, hash_invite_code},
     db,
-    family::parse_members,
     notify::NotificationDispatcher,
     state::AppState,
     storage::gdrive::GDriveStorage,
@@ -41,12 +40,12 @@ pub async fn test_state(drive_base: &str, static_dir: Option<&str>) -> AppState 
         session_secret: "test".into(),
         session_ttl_days: 1,
         family_name: "見本家".into(),
-        family_members: parse_members(
+        family_members: Some(
             "hanako, owner, はなこ, 見本 花子\n\
              taro, member, たろう, 見本 太郎\n\
-             sora, album, そら, 見本 そら",
-        )
-        .unwrap(),
+             sora, album, そら, 見本 そら"
+                .into(),
+        ),
         family_invite_code_hash: hash_invite_code(INVITE_CODE),
         storage_backend: StorageBackendKind::GDrive,
         line: LineConfig {
@@ -64,7 +63,7 @@ pub async fn test_state(drive_base: &str, static_dir: Option<&str>) -> AppState 
     let db_file = std::env::temp_dir().join(format!("omohide-{}.db", uuid::Uuid::new_v4()));
     let db = db::init_pool(
         &format!("sqlite://{}?mode=rwc", db_file.display()),
-        &config.family_members,
+        config.family_members.as_deref(),
     )
     .await
     .unwrap();

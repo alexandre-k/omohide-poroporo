@@ -2,7 +2,7 @@ import type { MomentPager } from './utils/momentPages';
 
 export type MemberId = string;
 
-export type ScreenId = 'login' | 'timeline' | 'albums' | 'upload' | 'notifications';
+export type ScreenId = 'login' | 'timeline' | 'albums' | 'upload' | 'notifications' | 'family';
 
 export type MediaType = 'photo' | 'video';
 
@@ -22,6 +22,30 @@ export interface Family {
   momentCount: number;
   /** Google Drive keeps a deleted file in its trash for a while. S3 does not. */
   storesInDrive: boolean;
+}
+
+/** 'album': has an album but no login, like a small child. */
+export type FamilyRole = 'owner' | 'member' | 'album';
+
+/** Somebody in the family, as owners see them on the family screen. */
+export interface Person {
+  id: MemberId;
+  shortName: string;
+  /** Empty when nobody gave one. */
+  fullName: string;
+  role: FamilyRole;
+  avatar: string;
+  /** Has logged in with LINE and picked this name. */
+  joined: boolean;
+  /** Something in the album or a login belongs to them, so they can be put back. */
+  leavesTraces: boolean;
+  /** How many links stop working when they are removed. */
+  shareLinks: number;
+}
+
+export interface People {
+  members: Person[];
+  removed: Person[];
 }
 
 export interface JoinOption {
@@ -140,6 +164,10 @@ export interface DeleteRequest {
   title: string;
   details: string[];
   confirmLabel: string;
+  /** While it runs. Without it: 削除中... */
+  busyLabel?: string;
+  /** Takes nothing away, so the button is not red. */
+  harmless?: boolean;
   /** Throws an error whose message is meant for the person. */
   run: () => Promise<void>;
 }

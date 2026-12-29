@@ -19,10 +19,12 @@ use crate::{
         },
     },
     config::hash_invite_code,
-    db,
+    db::{self, Claim},
     error::AppError,
     state::AppState,
 };
+
+use super::family::tidy_names;
 
 #[derive(Debug, Deserialize)]
 pub struct LineStartQuery {
@@ -69,9 +71,19 @@ pub struct JoinOptionsRequest {
     pub invite_code: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct FoundRequest {
+    pub invite_code: String,
+    pub short_name: String,
+    #[serde(default)]
+    pub full_name: String,
+}
+
 #[derive(Debug, Serialize)]
 pub struct JoinOptionsResponse {
     pub family_name: String,
+    /// Nobody has started this album yet: whoever has the code becomes its first owner.
+    pub is_new: bool,
     pub members: Vec<JoinOptionDto>,
 }
 
@@ -284,7 +296,11 @@ pub async fn me(
     ))
 }
 
-fn check_invite_code(state: &AppState, ctx: &SessionContext, code: &str) -> Result<(), AppError> {
+async fn check_invite_code(
+    state: &AppState,
+    ctx: &SessionContext,
+    code: &str,
+) -> Result<(), AppError> {
     if ctx.member.is_some() {
         return Err(AppError::BadRequest(
             "Already linked to a family member".into(),
@@ -300,7 +316,17 @@ fn check_invite_code(state: &AppState, ctx: &SessionContext, code: &str) -> Resu
         state.join_limiter.record_failure(line_user_id);
         return Err(AppError::Forbidden("招待コードが正しくありません".into()));
     }
+    if !db::may_join(&state.db, line_user_id).await? {
+        return Err(shut_out());
+    }
     Ok(())
+}
+
+fn shut_out() -> AppError {
+    AppError::Forbidden(
+        "このLINEアカウントでは、いまはアルバムに参加できません。家族のオーナーに聞いてください。"
+            .into(),
+    )
 }
 
 /// Who can be picked when joining. Names are private, so the invite code comes first.
@@ -309,7 +335,8 @@ pub async fn join_options(
     ctx: SessionContext,
     Json(req): Json<JoinOptionsRequest>,
 ) -> Result<Json<JoinOptionsResponse>, AppError> {
-    check_invite_code(&state, &ctx, &req.invite_code)?;
+    check_invite_code(&state, &ctx, &req.invite_code).await?;
+    let is_new = !db::has_owner(&state.db).await?;
     let members = db::list_members(&state.db)
         .await?
         .into_iter()
@@ -325,6 +352,7 @@ pub async fn join_options(
         .collect();
     Ok(Json(JoinOptionsResponse {
         family_name: state.config.family_name.clone(),
+        is_new,
         members,
     }))
 }
@@ -334,7 +362,7 @@ pub async fn join_family(
     ctx: SessionContext,
     Json(req): Json<JoinRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    check_invite_code(&state, &ctx, &req.invite_code)?;
+    check_invite_code(&state, &ctx, &req.invite_code).await?;
 
     let member = db::get_member_by_id(&state.db, &req.member_id)
         .await?
@@ -352,16 +380,46 @@ pub async fn join_family(
         &ctx.session.line_picture_url,
     )
     .await?;
-    if !claimed {
-        return Err(AppError::Forbidden(
-            "このメンバーには既に別のLINEアカウントが紐づいています".into(),
-        ));
+    match claimed {
+        Claim::Done => {}
+        Claim::Unavailable => {
+            return Err(AppError::Forbidden(
+                "このメンバーには既に別のLINEアカウントが紐づいています".into(),
+            ));
+        }
+        Claim::ShutOut => return Err(shut_out()),
     }
     // Photos of a retired member may have moved to this one.
     state.album_sync.notify_one();
 
     Ok(Json(
         serde_json::json!({ "ok": true, "member_id": member.id }),
+    ))
+}
+
+/// Starts a new album. The invite code comes from the server's settings, so until the owner has
+/// passed it on nobody else can.
+pub async fn found_album(
+    State(state): State<AppState>,
+    ctx: SessionContext,
+    Json(req): Json<FoundRequest>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    check_invite_code(&state, &ctx, &req.invite_code).await?;
+    let names = tidy_names(&req.short_name, &req.full_name)?;
+    let member_id = db::found_album(
+        &state.db,
+        &names,
+        &ctx.session.line_user_id,
+        &ctx.session.line_picture_url,
+    )
+    .await?
+    .ok_or_else(|| {
+        AppError::Conflict(
+            "このアルバムはもう始まっています。画面を開き直して、お名前を選んでください。".into(),
+        )
+    })?;
+    Ok(Json(
+        serde_json::json!({ "ok": true, "member_id": member_id }),
     ))
 }
 

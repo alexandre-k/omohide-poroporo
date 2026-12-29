@@ -2,11 +2,14 @@ import type { SharedMoments } from '../shared/sharedLink';
 import type {
   Family,
   FamilyMember,
+  FamilyRole,
   JoinOption,
   MediaType,
   MemberId,
   MomentItem,
   NotificationItem,
+  People,
+  Person,
   Reactions,
   SubscriberDevice,
 } from '../types';
@@ -136,6 +139,28 @@ interface MemberDto {
   photo_count: number;
   video_count: number;
   subscribed: boolean;
+}
+
+interface PersonDto {
+  id: MemberId;
+  short_name: string;
+  full_name: string;
+  role: FamilyRole;
+  avatar: string;
+  joined: boolean;
+  leaves_traces: boolean;
+  share_links: number;
+}
+
+interface PeopleDto {
+  members: PersonDto[];
+  removed: PersonDto[];
+}
+
+export interface PersonInput {
+  short_name: string;
+  full_name: string;
+  role: FamilyRole;
 }
 
 export interface FamilyResponse {
@@ -312,12 +337,13 @@ export type Encryption =
   | { available: false }
   | {
       available: true;
-      /** For new files. */
       enabled: boolean;
       /** Older files are being brought in line with `enabled`. */
       converting: boolean;
       /** Tells which key it is, and opens nothing. */
       key: string;
+      /** The owner put a new key in front of the old one. `done`: the old one can go. */
+      key_change: 'running' | 'done' | null;
       total: number;
       encrypted: number;
       /** Photos and videos that are not in line with `enabled`. */
@@ -387,6 +413,20 @@ export function mapMemberDto(dto: MemberDto): FamilyMember {
     photoCount: dto.photo_count,
     videoCount: dto.video_count,
   };
+}
+
+function mapPeopleDto(dto: PeopleDto): People {
+  const person = (p: PersonDto): Person => ({
+    id: p.id,
+    shortName: p.short_name,
+    fullName: p.full_name,
+    role: p.role,
+    avatar: p.avatar,
+    joined: p.joined,
+    leavesTraces: p.leaves_traces,
+    shareLinks: p.share_links,
+  });
+  return { members: dto.members.map(person), removed: dto.removed.map(person) };
 }
 
 export function mapFamily(dto: FamilyResponse): Family {
@@ -520,7 +560,7 @@ export const api = {
     apiUrl(`/api/auth/line/start${share ? `?share=${encodeURIComponent(share)}` : ''}`),
   getMe: () => requestJson<AuthMeResponse>('/api/auth/me'),
   getJoinOptions: (invite_code: string) =>
-    requestJson<{ family_name: string; members: JoinOption[] }>('/api/auth/join/options', {
+    requestJson<{ family_name: string; is_new: boolean; members: JoinOption[] }>('/api/auth/join/options', {
       method: 'POST',
       body: JSON.stringify({ invite_code }),
     }),
@@ -529,13 +569,46 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ invite_code, member_id }),
     }),
+  /** Starts an album that nobody uses yet, as its first owner. */
+  foundAlbum: (invite_code: string, short_name: string, full_name: string) =>
+    requestJson<{ ok: boolean; member_id: string }>('/api/auth/found', {
+      method: 'POST',
+      body: JSON.stringify({ invite_code, short_name, full_name }),
+    }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getFamily: () => requestJson<FamilyResponse>('/api/family'),
+  // Each change answers with the family afterwards.
+  getPeople: async () => mapPeopleDto(await requestJson<PeopleDto>('/api/family/people')),
+  addPerson: async (input: PersonInput) =>
+    mapPeopleDto(
+      await requestJson<PeopleDto>('/api/family/people', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    ),
+  updatePerson: async (id: MemberId, input: PersonInput) =>
+    mapPeopleDto(
+      await requestJson<PeopleDto>(`/api/family/people/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    ),
+  removePerson: async (id: MemberId) =>
+    mapPeopleDto(
+      await requestJson<PeopleDto>(`/api/family/people/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+    ),
+  restorePerson: async (id: MemberId) =>
+    mapPeopleDto(
+      await requestJson<PeopleDto>(`/api/family/people/${encodeURIComponent(id)}/restore`, {
+        method: 'POST',
+      }),
+    ),
   getMomentPage: async (
     query: MomentQuery,
     cursor: string | null,
     direction: Direction = 'older',
-    limit?: number,
   ): Promise<MomentPage> => {
     const params = new URLSearchParams({ order: query.order });
     if (query.people.length > 0) params.set('person', query.people.join(','));
@@ -544,7 +617,6 @@ export const api = {
     if (cursor) params.set('cursor', cursor);
     else if (query.before !== undefined) params.set('before', String(query.before));
     if (direction === 'newer') params.set('direction', direction);
-    if (limit) params.set('limit', String(limit));
     const page = await requestJson<MomentPageDto>(`/api/moments?${params}`);
     return {
       moments: page.moments.map(mapMomentDto),

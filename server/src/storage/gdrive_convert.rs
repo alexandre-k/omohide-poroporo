@@ -1,5 +1,8 @@
-//! Brings files from before in line with the encryption setting, one after the other, when an
-//! owner asked for it.
+//! Brings files from before in line with the encryption setting, one after the other: by itself
+//! when encryption is on, and when an owner asked for it to get them back as they were.
+//!
+//! Nobody should notice. It keeps to a small part of the line, and nearly stops while someone
+//! looks at photos or sends new ones.
 //!
 //! Drive cannot change a file in place without losing the old one, so each file is copied under a
 //! new id, read back, opened and compared with the original. Only then the database points to the
@@ -7,8 +10,12 @@
 //! stays done, and a copy that was not finished is thrown away.
 
 use std::{
+    collections::HashSet,
     io,
-    sync::{Arc, Mutex},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
     time::{Duration, Instant},
 };
 
@@ -29,8 +36,18 @@ use super::{
     gdrive_encryption::{SEALED_MIME, SEALED_SUFFIX},
 };
 
-/// Leaves most of the line to the family. 100 GB take three and a half hours.
+/// While nobody uses the album. 100 GB take about seven hours: each byte goes to Drive and back.
 const BYTES_PER_SECOND: u64 = 8_000_000;
+/// While someone does. Enough to keep Drive from giving up on a file that is half sent.
+const BYTES_PER_SECOND_IN_USE: u64 = 250_000;
+/// How long someone counts as using it after a photo was read or a file arrived here.
+const IN_USE_FOR: Duration = Duration::from_secs(10);
+/// A phone sends to Drive directly, often through the same line at home, and is not heard here
+/// until it is done. This much a second is assumed, up to an hour.
+const PHONE_BYTES_PER_SECOND: u64 = 1_000_000;
+const UPLOADING_FOR_AT_MOST: Duration = Duration::from_secs(3600);
+/// Shorter waits than this would not be exact.
+const SHORTEST_WAIT: Duration = Duration::from_millis(10);
 /// New photos must always fit. The originals count until Drive's trash is emptied.
 const KEEP_FREE: u64 = 5_000_000_000;
 /// Drive is taken to be down after this many failures in a row, and the pass stops.
@@ -53,14 +70,65 @@ impl Passed {
     }
 }
 
-fn paced<S: Stream<Item = io::Result<Bytes>>>(body: S) -> impl Stream<Item = io::Result<Bytes>> {
-    let start = Instant::now();
-    let mut sent = 0;
+/// Knows whether someone is using the album right now.
+#[derive(Clone)]
+pub(super) struct Family {
+    start: Instant,
+    /// In milliseconds after `start`.
+    until: Arc<AtomicU64>,
+}
+
+impl Default for Family {
+    fn default() -> Self {
+        Self {
+            start: Instant::now(),
+            until: Arc::default(),
+        }
+    }
+}
+
+impl Family {
+    pub fn is_waiting(&self) {
+        self.uses_it_for(IN_USE_FOR);
+    }
+
+    pub fn is_uploading(&self, bytes: u64) {
+        let time = IN_USE_FOR + Duration::from_secs(bytes / PHONE_BYTES_PER_SECOND);
+        self.uses_it_for(time.min(UPLOADING_FOR_AT_MOST));
+    }
+
+    fn uses_it_for(&self, time: Duration) {
+        let until = (self.start.elapsed() + time).as_millis() as u64;
+        self.until.fetch_max(until, Ordering::Relaxed);
+    }
+
+    fn is_there(&self) -> bool {
+        (self.start.elapsed().as_millis() as u64) < self.until.load(Ordering::Relaxed)
+    }
+}
+
+/// Holds a stream back to what the family can spare. Looks at every piece anew, so it makes way
+/// in the middle of a long video too.
+fn paced<S: Stream<Item = io::Result<Bytes>>>(
+    body: S,
+    family: Family,
+) -> impl Stream<Item = io::Result<Bytes>> {
+    let mut owed = Duration::ZERO;
     body.then(move |part| {
-        sent += part.as_ref().map_or(0, |bytes| bytes.len() as u64);
-        let due = Duration::from_millis(sent * 1000 / BYTES_PER_SECOND);
+        let speed = match family.is_there() {
+            true => BYTES_PER_SECOND_IN_USE,
+            false => BYTES_PER_SECOND,
+        };
+        let bytes = part.as_ref().map_or(0, |bytes| bytes.len() as u64);
+        owed += Duration::from_micros(bytes * 1_000_000 / speed);
+        let wait = match owed >= SHORTEST_WAIT {
+            true => std::mem::take(&mut owed),
+            false => Duration::ZERO,
+        };
         async move {
-            tokio::time::sleep(due.saturating_sub(start.elapsed())).await;
+            if !wait.is_zero() {
+                tokio::time::sleep(wait).await;
+            }
             part
         }
     })
@@ -86,10 +154,10 @@ impl<E: Into<AppError>> From<E> for Failure {
     }
 }
 
-/// What is wrong with a file, as SQL over its Drive id. `?1`: encrypt; `?2`: the key for it.
-const NOT_IN_LINE: &str = "CASE WHEN ?1
-     THEN NOT EXISTS (SELECT 1 FROM drive_encrypted_files e WHERE e.drive_id = id AND e.recipient = ?2)
-     ELSE EXISTS (SELECT 1 FROM drive_encrypted_files e WHERE e.drive_id = id) END";
+/// What is wrong with a file, as SQL over its Drive id. `?1`: whether it should be encrypted.
+/// Which of the album's keys it has makes no difference: they all open.
+const NOT_IN_LINE: &str =
+    "?1 != EXISTS (SELECT 1 FROM drive_encrypted_files e WHERE e.drive_id = id)";
 
 /// A key with a slash was reserved but never uploaded.
 const FILES: &str = "SELECT m.id AS moment_id, m.created_at, m.object_key AS id FROM moments m
@@ -101,35 +169,46 @@ const FILES: &str = "SELECT m.id AS moment_id, m.created_at, m.object_key AS id 
 impl GDriveStorage {
     /// How many photos and videos are not as the setting wants them.
     pub(super) async fn moments_to_convert(&self, encrypt: bool) -> Result<i64, AppError> {
-        Ok(sqlx::query_scalar(&format!(
-            "SELECT COUNT(DISTINCT moment_id) FROM ({FILES}) WHERE {NOT_IN_LINE}"
-        ))
-        .bind(encrypt)
-        .bind(self.keys()?.current())
-        .fetch_one(&self.db)
-        .await?)
+        let files = self.not_in_line(encrypt).await?;
+        let moments: HashSet<_> = files.into_iter().map(|(moment, _)| moment).collect();
+        Ok(moments.len() as i64)
     }
 
     async fn files_to_convert(&self, encrypt: bool) -> Result<Vec<String>, AppError> {
-        let ids: Vec<String> = sqlx::query_scalar(&format!(
-            "SELECT id FROM ({FILES}) WHERE {NOT_IN_LINE} ORDER BY created_at, moment_id"
+        let files = self.not_in_line(encrypt).await?;
+        Ok(files.into_iter().map(|(_, id)| id).collect())
+    }
+
+    /// (moment, Drive id), oldest first, without files that are gone from Drive.
+    async fn not_in_line(&self, encrypt: bool) -> Result<Vec<(String, String)>, AppError> {
+        let files: Vec<(String, String)> = sqlx::query_as(&format!(
+            "SELECT moment_id, id FROM ({FILES}) WHERE {NOT_IN_LINE}
+             ORDER BY created_at, moment_id"
         ))
         .bind(encrypt)
-        .bind(self.keys()?.current())
         .fetch_all(&self.db)
         .await?;
         let gone = self.left_alone.lock().await;
-        Ok(ids.into_iter().filter(|id| !gone.contains(id)).collect())
+        Ok(files
+            .into_iter()
+            .filter(|(_, id)| !gone.contains(id))
+            .collect())
     }
 
-    /// One pass over everything that is not in line. Does nothing unless an owner asked for it.
+    /// One pass over everything that is not in line.
     pub(super) async fn convert_files(&self) -> Result<(), AppError> {
         let _one_at_a_time = self.conversion_lock.lock().await;
+        if !self.keys_settled.load(Ordering::Relaxed) {
+            self.keep_album_keys().await?;
+        }
         let settings = self.settings().await?;
-        if !settings.converting {
+        let encrypt = settings.enabled;
+        // With encryption on, a file that is not encrypted never has to wait for an owner: it may
+        // come from a page that was open since before.
+        if !settings.converting && !(encrypt && !self.files_to_convert(true).await?.is_empty()) {
+            *self.conversion_trouble.lock().await = None;
             return Ok(());
         }
-        let encrypt = settings.enabled;
         let (trouble, outcome) = match self.convert_pass(encrypt).await {
             Ok(()) | Err(Failure::Stopped) => (None, Ok(())),
             Err(Failure::NoSpace) => {
@@ -186,7 +265,7 @@ impl GDriveStorage {
     /// Fails when the owner stopped it or changed the setting, or when space runs out.
     async fn may_go_on(&self, encrypt: bool, size: u64) -> Result<(), Failure> {
         let settings = self.settings().await?;
-        if !settings.converting || settings.enabled != encrypt {
+        if settings.enabled != encrypt || !(encrypt || settings.converting) {
             return Err(Failure::Stopped);
         }
         match self.free_space().await? {
@@ -252,7 +331,10 @@ impl GDriveStorage {
         let original = self
             .content(id, old.as_ref().map(|f| &f.seal), size)
             .await?;
-        if let Err(e) = self.store_checked(copy, paced(original)).await {
+        if let Err(e) = self
+            .store_checked(copy, paced(original, self.family.clone()))
+            .await
+        {
             self.drop_unfinished_copies().await?;
             return Err(e.into());
         }
@@ -306,7 +388,8 @@ impl GDriveStorage {
 
         let stored = Passed::default();
         let read = async {
-            let mut content = self.content(&id, copy.seal, copy.size).await?;
+            let content = self.content(&id, copy.seal, copy.size).await?;
+            let mut content = Box::pin(paced(content, self.family.clone()));
             while let Some(part) = content.next().await {
                 stored.add(&part.map_err(|e| AppError::Storage(format!("read-back: {e}")))?);
             }
@@ -429,5 +512,44 @@ pub(super) fn converted_name(name: &str, encrypted: bool) -> String {
         format!("{plain}{SEALED_SUFFIX}")
     } else {
         plain.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn it_makes_way_for_the_family_in_the_middle_of_a_file() {
+        let family = Family::default();
+        let part = || Ok(Bytes::from(vec![0; 100_000]));
+        let mut body = Box::pin(paced(
+            futures_util::stream::iter([part(), part(), part()]),
+            family.clone(),
+        ));
+        let mut next = async || {
+            let start = Instant::now();
+            body.next().await.unwrap().unwrap();
+            start.elapsed().as_millis()
+        };
+        assert!((12..200).contains(&next().await));
+        family.is_waiting();
+        assert!(next().await >= 400);
+        // Nobody is there any more.
+        family.until.store(0, Ordering::Relaxed);
+        assert!((12..200).contains(&next().await));
+    }
+
+    #[test]
+    fn a_long_video_on_its_way_from_a_phone_counts_until_it_is_there() {
+        let family = Family::default();
+        assert!(!family.is_there());
+        family.is_uploading(300_000_000);
+        // Looking at a photo meanwhile does not end it.
+        family.is_waiting();
+        let until = family.until.load(Ordering::Relaxed);
+        assert!((310_000..311_000).contains(&until), "{until}");
+        family.is_uploading(u64::MAX);
+        assert!(family.until.load(Ordering::Relaxed) < 3_601_000);
     }
 }

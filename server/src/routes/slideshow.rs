@@ -5,10 +5,11 @@ use std::collections::HashMap;
 
 use axum::{Json, extract::State};
 use serde::Serialize;
+use sqlx::FromRow;
 
 use crate::{auth::session::AuthMember, error::AppError, state::AppState};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, FromRow)]
 pub struct SlideshowItem {
     pub id: String,
     #[serde(rename = "type")]
@@ -19,6 +20,7 @@ pub struct SlideshowItem {
     pub day: String,
     /// False when nobody knows the day it was taken, and `day` is only good for sorting.
     pub day_known: bool,
+    #[sqlx(skip)]
     pub people: Vec<String>,
     /// Without a preview, `?variant=thumb` has nothing for a video and the whole original for a
     /// photo.
@@ -44,33 +46,18 @@ pub async fn list_items(
         people.entry(moment_id).or_default().push(member_id);
     }
 
-    let rows: Vec<(String, String, Option<i64>, String, String, bool, bool)> = sqlx::query_as(
+    let mut items: Vec<SlideshowItem> = sqlx::query_as(
         "SELECT id, media_type, duration_sec, caption,
-                date(captured_at, 'unixepoch', '+9 hours'),
-                date_is_guess = 0 AND captured_at != created_at,
-                thumb_object_key IS NOT NULL
+                date(captured_at, 'unixepoch', '+9 hours') AS day,
+                date_is_guess = 0 AND captured_at != created_at AS day_known,
+                thumb_object_key IS NOT NULL AS has_thumb
          FROM moments
          ORDER BY captured_at, created_at, id",
     )
     .fetch_all(&state.db)
     .await?;
-
-    Ok(Json(
-        rows.into_iter()
-            .map(
-                |(id, media_type, duration_sec, caption, day, day_known, has_thumb)| {
-                    SlideshowItem {
-                        people: people.remove(&id).unwrap_or_default(),
-                        id,
-                        media_type,
-                        duration_sec,
-                        caption,
-                        day,
-                        day_known,
-                        has_thumb,
-                    }
-                },
-            )
-            .collect(),
-    ))
+    for item in &mut items {
+        item.people = people.remove(&item.id).unwrap_or_default();
+    }
+    Ok(Json(items))
 }

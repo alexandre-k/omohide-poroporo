@@ -21,7 +21,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 
 ## Features
 
-- **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
+- **Private Family Space (Single-Family)** — Relatives join with an invite code, and owners [add and remove people](#your-family) in the album, so only the family can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
   - On an iPhone, the LINE app opens its answer in the default browser, wherever the login started, and only the browser that started it can finish it. A login from Safari or Chrome that lands elsewhere therefore shows one button that goes back there. From any other browser, people log in once more where they landed.
 - **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
@@ -42,7 +42,6 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **When and Where** — The timeline goes by the date in the photo itself, and shows the town it was taken in with a small map ([where that comes from](#dates-and-places)).
 - **On This Day** — A message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
 - **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. A link opens only for people who joined the album ([what it shows](#share-links)).
-- **Year Book as a PDF** — Stills taken from the year's videos, photos and captions on A4 pages, ready to print, with a QR code beside each video that plays it for signed-in family. The browser makes it from the originals, so the server only streams files (with `s3`, the bucket's CORS rules must let the album's site read them).
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
 ---
@@ -118,24 +117,38 @@ cp .env.example .env
 
 #### Your family
 
-`FAMILY_MEMBERS` lists the people in the album, one per line, as `id, role, short name`. A full name can follow, but does not have to:
+`FAMILY_NAME` is the album's name, and the only thing about your family in the settings. The people are managed in the album.
 
-```text
-hanako, owner, はなこ, 見本 花子
-taro, member, たろう, 見本 太郎
-sora, album, そら
-```
+**Starting a new album.** Nobody is in it yet. Log in with LINE and enter `FAMILY_INVITE_CODE`: the first person to do so becomes the owner, so do that before you give the code to anyone else. Everybody without the code sees only the login page.
 
-| Role | Logs in with LINE | Has an album, can be tagged |
+**Adding and removing people.** An owner opens アルバム → 家族を編集.
+
+| | Logs in with LINE | Has an album, can be tagged |
 |---|---|---|
-| `owner` | yes, and can [edit and delete](#editing-and-deleting) what anyone made (at least one is needed) | yes |
-| `member` | yes | yes |
-| `album` | no (a small child, for example) | yes |
+| オーナー | yes, manages the family, and can [edit and delete](#editing-and-deleting) what anyone made | yes |
+| ログインする | yes | yes |
+| ログインしない | no (a small child, for example) | yes |
 
-- The `id` (`a-z`, `0-9`, `-`) ties photos to a person, so keep it once it is in use. Names and roles can change at any time; the server applies the list when it starts.
-- The album shows the short name everywhere. The full name helps people find themselves when they join, and the search finds it too.
-- Someone taken off the list can no longer log in, and their photos stay. If they join again under another `id`, their uploads move with them.
-- Names are shown only after the invite code, so keep `FAMILY_MEMBERS`, `FAMILY_NAME` and `FAMILY_INVITE_CODE` in a secret and out of this public repository. The server does not start without `FAMILY_MEMBERS` and `FAMILY_INVITE_CODE`.
+- The album shows the short name (呼び名) everywhere. A full name can be added; it helps people find themselves when they join, and the search finds it too.
+- Whoever is added with a login gets the album's address and the invite code from you, logs in with LINE and picks their name. Only then can they be made an owner, because until then anyone with the code could pick that name.
+- Owners cannot remove themselves or change their own role. Another owner does that, so there is always one left.
+
+**What removing somebody does**
+
+| Ends at once | Stays |
+|---|---|
+| Their logins on every phone, and joining again with the same LINE account | Every photo and video, in the album and in Drive. Nothing moves there |
+| Notifications and LINE messages to them | What they posted, their comments and hearts, with their name |
+| The share links they made, and those to their album | Their tags, hidden until they are put back |
+| Their album in the list, and their name as someone to tag | |
+
+- 「戻す」 on the same screen puts them back: the album, the tags and the login with the same LINE account. Ended share links stay ended.
+- Somebody without a photo, comment or login is simply gone.
+- Somebody who should stay out still knows the invite code. With another LINE account they could take a name that nobody has picked yet, so change `FAMILY_INVITE_CODE` as well. That affects nobody who has joined.
+
+Names are shown only after the invite code, so keep `FAMILY_NAME` and `FAMILY_INVITE_CODE` in a secret and out of this public repository. The server does not start without `FAMILY_INVITE_CODE`.
+
+**Coming from `FAMILY_MEMBERS`.** Older versions listed the people in that setting. The first start of a version with the family screen takes the list over, with everyone's logins, photos, tags and comments, and writes `the family moved from FAMILY_MEMBERS into the album` in the log. After that the setting is ignored and can be removed. Going back to an older version then takes a [database copy](#restoring) from before, and the setting.
 
 ### 2. Google Drive refresh token (one-time, when `STORAGE_BACKEND=gdrive`)
 
@@ -176,7 +189,7 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 ```
 
 - A photo goes under the person tagged in it. With several people it is stored once, with the first of them in the family list, and the others get a shortcut. With no one tagged it goes under whoever uploaded it.
-- Folder names are the short names in `FAMILY_MEMBERS` and follow a change there. Dates and times are Japanese time.
+- Folder names are the short names in the album and follow a change there. Dates and times are Japanese time.
 - Filing happens in the background after the post. The server files whatever is not in place yet when it starts, after every post or delete, and every 10 minutes, so photos from an older version move in by themselves and a Drive error only delays it.
 - Files keep their Drive id, so you can rename or move files and folders in Drive yourself; the app still plays them and does not move them back. Moving a file to the trash removes it from the app too, once Drive empties the trash.
 - A photo deleted in the app goes to Drive's trash, where the owner of the Drive can get it back for 30 days.
@@ -196,7 +209,7 @@ The "…" on a photo or video saves the original, edits its caption, the people 
 
 - 「保存」 in the same menu gives anyone in the family the original in full quality, named by its date. On an iPhone or iPad it goes through the share sheet into Photos; a file over 50 MB goes to the Files app instead, so that it never has to fit in memory. A share link shows photos but does not offer the original as a download.
 - Editing follows the same rule as deleting a photo. The server enforces both.
-- A person disappears from the album list only when `FAMILY_MEMBERS` no longer lists them.
+- A person disappears from the album list only when an owner [removes them](#your-family).
 - Taking a file out of Drive's trash does not put it back in the app. Post it again.
 - With `STORAGE_BACKEND=s3` there is no trash, and a deleted file is gone at once.
 
@@ -380,16 +393,17 @@ A link opens a page of its own (`/?share=<token>`), in Japanese, and only for fa
 
 ## Encryption
 
-Google encrypts what it stores, but holds the key. With this turned on, the album encrypts photos, videos, previews and the nightly database copy with **your** key first, so Google cannot look into them. It is off until an owner turns it on, and needs `STORAGE_BACKEND=gdrive`.
+Google encrypts what it stores, but holds the key. With this turned on, the album encrypts photos, videos, previews and the nightly database copies with **your** key first, so Google cannot look into them. It is off until an owner turns it on, and needs `STORAGE_BACKEND=gdrive`.
 
 | | |
 |---|---|
 | **What changes** | Encrypted files end in `.age` and open in the album, no longer in the Google Drive app. Uploads still go straight to Drive, videos still play from anywhere, and share links work as before. |
 | **What Google still sees** | File names (the date and time taken), the folders with the short names of the people, sizes, when files came and how many there are. They stay readable on purpose: opened with nothing but the key, the files are still sorted by person and month. |
-| **Who can open the files** | Whoever has the key. The server has it, so this is no protection from someone who controls the server. A browser only ever gets the key of the one file it is uploading. |
+| **Who can open the files** | Whoever has the key and access to the Drive. The server has it, so this is no protection from someone who controls the server. A browser only ever gets the key of the one file it is uploading. |
+| **The keys** | The album makes keys of its own for the files. They are in one small file, `アプリ用データ/album-keys.age`, that only your key opens. So [your key can change](#changing-the-key) in seconds, however many photos there are. |
 | **If the key is lost** | Every encrypted photo, video and backup is lost with it. Nobody can bring them back. |
 
-Each file is an ordinary [age](https://age-encryption.org/v1) file with a random key of its own, so the [`age`](https://github.com/FiloSottile/age) tool opens it without the album.
+Each file is an ordinary [age](https://age-encryption.org/v1) file with a random key of its own, so the [`age`](https://github.com/FiloSottile/age) tool opens it [without the album](#without-the-album).
 
 ### Making the key
 
@@ -418,41 +432,64 @@ Each file is an ordinary [age](https://age-encryption.org/v1) file with a random
          - {file: apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml, key: DRIVE_ENCRYPTION_KEY}
    ```
 
-4. In the album, an owner opens 通知 and turns on 「新しい写真・動画を暗号化」. The question before it shows the public key: compare it with the one from step 2.
+4. In the album, an owner opens 通知 and turns on 「写真・動画を暗号化」. The question before it shows the public key: compare it with the one from step 2.
 
 The key alone changes nothing. A post-quantum key (`age-keygen -pq`, age 1.3 or newer) works too; then every computer that is to open the files needs such a version.
 
 ### Older photos
 
-They stay as they are until an owner presses 「これまでの分も暗号化する」. The server then goes through them one by one, also after a restart, and can be stopped at any time. It stores the encrypted copy, downloads it again, opens it and compares it with the original. Only then the album uses the copy and the original goes to Drive's trash. Older database copies are encrypted too.
+Once it is on, everything that is not encrypted yet is encrypted in the background, one file after the other, also after a restart. 通知 shows how many are left. A file that slips in unencrypted later, for example from a page that was open since before, is picked up too.
 
-- The originals stay in Drive's trash for 30 days, where Google can still read them and they count toward the storage. Empty the trash yourself to end both sooner. Converting pauses when less than 5 GB would be left.
-- It sends at most 8 MB/s so that the family does not notice, which is about three and a half hours for 100 GB. It also downloads each file twice, once to encrypt it and once to check the copy.
-- A database copy from before the conversion points to the originals. Once they are gone from the trash, restore only copies made after it.
+The server stores the encrypted copy, downloads it again, opens it and compares it with the original. Only then the album uses the copy and the original goes to Drive's trash. Older database copies are encrypted too.
+
+- **Nobody should notice.** It uses at most 8 MB/s (100 GB take about seven hours), and nearly stops while someone looks at photos or sends new ones.
+- **Space:** the originals stay in Drive's trash for 30 days, where Google can still read them and they count toward the storage. Empty the trash yourself to end both sooner. It pauses when less than 5 GB would be left, and goes on by itself.
+- A database copy from before a photo was encrypted points to its original. Once that is gone from the trash, restore only copies made after it.
+
+### Changing the key
+
+No photo is encrypted again. The server only locks `album-keys.age` with the new key.
+
+1. Make a new key and put it into your password manager, as [above](#making-the-key):
+
+   ```bash
+   age-keygen -o omohide-key-new.txt
+   ```
+
+2. In `DRIVE_ENCRYPTION_KEY`, put the new `AGE-SECRET-KEY-1...` **in front of** the old one, with a space between them. Keep the old one for now: without it the server cannot open the album's keys and does not start.
+
+3. After the restart, 通知 says that the change is done, usually within a minute. Then remove the old key from `DRIVE_ENCRYPTION_KEY`. It opens nothing in the Drive any more, and you need no copy of it.
+
+New photos also get a new album key from then on. So somebody who had the old key and a copy of the old `album-keys.age` cannot open what came after the change. What they could open before stays readable to them, as with every change of a key.
+
+Files that were encrypted before the album had `album-keys.age` (the first version, 29 December 2026) still open with the old key itself. To end that, turn encryption off, press 「元の形に戻す」, and turn it on again.
 
 ### Turning it off
 
-New files are stored as they are again. Encrypted ones still open in the album, **as long as the key stays where it is**; 「元の形に戻す」 turns them back into ordinary files. Encrypted database copies stay encrypted, so keep the key at least until they are gone (a year).
+New files are stored as they are again. Encrypted ones still open in the album, **as long as the key stays where it is**; 「元の形に戻す」 turns them back into ordinary files, and can be stopped at any time. Encrypted database copies stay encrypted, so keep the key at least until they are gone (a year).
 
 ### Without the album
 
-Download the folder おもひでぽろぽろ from Drive, unpack it and run this inside it. It puts the opened file next to each encrypted one:
+Download the folder おもひでぽろぽろ from Drive, unpack it and run this inside it. The first command opens the album's keys with yours. The second puts the opened file next to each encrypted one:
 
 ```bash
-find . -name '*.age' -exec sh -c 'for f; do age -d -i "$0" -o "${f%.age}" "$f"; done' ~/omohide-key.txt {} +
+age -d -i ~/omohide-key.txt -o ~/album-keys.txt アプリ用データ/album-keys.age
+find . -name '*.age' ! -name album-keys.age -exec sh -c 'for f; do age -d -i "$0" -o "${f%.age}" "$f"; done' ~/album-keys.txt {} +
 ```
 
 One file, for example a database copy to [restore](#restoring):
 
 ```bash
-age -d -i ~/omohide-key.txt -o omohide-2026-12-29.db omohide-2026-12-29.db.age
+age -d -i ~/album-keys.txt -o omohide-2026-12-29.db omohide-2026-12-29.db.age
 ```
+
+`album-keys.txt` opens everything, so delete it when you are done.
 
 ### When the key is missing or wrong
 
 The server does not start, names the public key it needs, and changes nothing. Put the key back from your copy.
 
-To change to a **new key**, put the new one in the first line of `DRIVE_ENCRYPTION_KEY` and leave the old one in the line below. New files get the new key and old ones still open. 「これまでの分も暗号化する」 then moves the older files to the new key as well. The old one can be taken off the server after that, but keep your copy of it: older database copies open only with it.
+If `album-keys.age` disappears from Drive, the server puts it back at the next start or that night. Please do not delete it: without it and without the server, your key alone opens nothing.
 
 ---
 
@@ -539,7 +576,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── on_this_day.rs # Daily LINE message with photos from past years
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
 │       ├── encryption/   # Files that only the album's key opens (age format)
-│       ├── family.rs     # FAMILY_MEMBERS parser
+│       ├── family.rs     # Roles, and the parser for the old FAMILY_MEMBERS
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher
 │       ├── push/         # The album's own notifications (Web Push)
 │       ├── routes/       # REST API endpoints + Range media streaming

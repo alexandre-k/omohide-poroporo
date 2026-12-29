@@ -6,7 +6,7 @@ import { ProblemBanner } from './ProblemBanner';
 import { SafeImage } from './SafeImage';
 
 interface AppShellProps {
-  activeScreen: Exclude<ScreenId, 'login'>;
+  activeScreen: Exclude<ScreenId, 'login' | 'family'>;
   currentUser: FamilyMember;
   unreadCount: number;
   activeSubscriberCount: number;
@@ -30,7 +30,7 @@ export function AppShell({
 }: AppShellProps) {
   const { name: familyName } = useFamily();
   const navItems: Array<{
-    id: Exclude<ScreenId, 'login'>;
+    id: Exclude<ScreenId, 'login' | 'family'>;
     label: string;
     icon: string;
     desktopOnly?: boolean;

@@ -40,6 +40,8 @@ pub(super) enum Folder {
     Unposted,
     /// See `gdrive_backup`.
     Backups,
+    /// The folder around the ones above. Holds the album's keys, see `gdrive_keys`.
+    App,
     Person {
         id: String,
         name: String,
@@ -73,6 +75,7 @@ impl Folder {
                 step("app", "アプリ用データ"),
                 step("app/backups", "データベースのバックアップ"),
             ]),
+            Folder::App => path.push(step("app", "アプリ用データ")),
             Folder::Person { id, name, month } => {
                 path.extend([step(&person_key(id), name), step(&self.key(), month)])
             }
@@ -85,6 +88,7 @@ impl Folder {
             Folder::Thumbs => "app/thumbs".into(),
             Folder::Unposted => "app/unposted".into(),
             Folder::Backups => "app/backups".into(),
+            Folder::App => "app".into(),
             Folder::Person { id, month, .. } => format!("{}/{month}", person_key(id)),
         }
     }
@@ -514,7 +518,7 @@ impl GDriveStorage {
         Ok(())
     }
 
-    /// Follows a new name in FAMILY_MEMBERS.
+    /// Follows a new name in the family list.
     async fn rename_folder(&self, key: &str, name: &str) -> Result<(), AppError> {
         let row: Option<(String,)> =
             sqlx::query_as("SELECT drive_id FROM drive_folders WHERE key = ? AND name != ?")

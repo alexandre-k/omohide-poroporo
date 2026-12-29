@@ -9,7 +9,7 @@
 
 use std::ops::Range;
 
-use anyhow::{Context, bail};
+use anyhow::Context;
 use async_trait::async_trait;
 use axum::{
     body::Body,
@@ -20,7 +20,7 @@ use bytes::Bytes;
 use futures_util::{Stream, StreamExt, stream::BoxStream};
 
 use crate::{
-    encryption::{Keyring, Seal, pieces::Stretch},
+    encryption::{Seal, pieces::Stretch},
     error::AppError,
 };
 
@@ -52,7 +52,8 @@ struct EncryptedFileRow {
 pub(super) struct Settings {
     pub enabled: bool,
     pub converting: bool,
-    recipient: Option<String>,
+    /// The public part of the key for new files.
+    pub recipient: Option<String>,
 }
 
 pub(super) fn storage_error(what: &str) -> impl Fn(anyhow::Error) -> AppError {
@@ -89,12 +90,6 @@ fn asked(range_header: Option<&str>, size: u64) -> Asked {
 }
 
 impl GDriveStorage {
-    pub(super) fn keys(&self) -> Result<&Keyring, AppError> {
-        self.cfg.encryption_keys.as_deref().ok_or_else(|| {
-            AppError::Storage("the file is encrypted, and DRIVE_ENCRYPTION_KEY is not set".into())
-        })
-    }
-
     pub(super) async fn settings(&self) -> Result<Settings, AppError> {
         Ok(
             sqlx::query_as("SELECT enabled, converting, recipient FROM drive_encryption")
@@ -105,53 +100,6 @@ impl GDriveStorage {
 
     pub(super) async fn encrypts_new_files(&self) -> Result<bool, AppError> {
         Ok(self.settings().await?.enabled)
-    }
-
-    /// Refuses to start with a key that does not fit the files, before anything is written with
-    /// it or a photo fails to open.
-    pub async fn check_keys(&self) -> anyhow::Result<()> {
-        let settings = self.settings().await?;
-        let mut needed: Vec<(String, i64)> = sqlx::query_as(
-            "SELECT recipient, COUNT(*) FROM drive_encrypted_files GROUP BY recipient",
-        )
-        .fetch_all(&self.db)
-        .await?;
-        if settings.enabled
-            && let Some(recipient) = &settings.recipient
-            && !needed.iter().any(|(r, _)| r == recipient)
-        {
-            needed.push((recipient.clone(), 0));
-        }
-        let keys = self.cfg.encryption_keys.as_deref();
-        for (recipient, files) in needed {
-            if keys.is_some_and(|k| k.has(&recipient)) {
-                continue;
-            }
-            let problem = match keys {
-                None => "is not set".to_string(),
-                Some(k) => format!("holds another key ({})", k.current()),
-            };
-            bail!(
-                "DRIVE_ENCRYPTION_KEY {problem}, but the album uses the key {recipient}, and \
-                 {files} files in Google Drive open only with it. Put that key back from your \
-                 copy. To change to a new key, put the new one in the first line and leave the \
-                 old one below it. Nothing was changed. See \"Encryption\" in the README."
-            );
-        }
-        if let Some(keys) = keys
-            && settings.enabled
-            && settings.recipient.as_deref() != Some(keys.current())
-        {
-            tracing::info!(
-                key = keys.current(),
-                "new files are encrypted with a new key"
-            );
-            sqlx::query("UPDATE drive_encryption SET recipient = ?")
-                .bind(keys.current())
-                .execute(&self.db)
-                .await?;
-        }
-        Ok(())
     }
 
     /// None: the file is stored as it is.
@@ -311,10 +259,12 @@ impl GDriveStorage {
             .unwrap_or_else(|_| HeaderValue::from_static(SEALED_MIME));
         let length = range.end - range.start;
         let id_for_log = id.to_string();
+        let family = self.family.clone();
         let content = self
             .opened_bytes(id, &file.seal, range, size)
             .await?
             .inspect(move |part| {
+                family.is_waiting();
                 if let Err(e) = part {
                     tracing::error!(error = %e, drive_id = id_for_log, "could not open a file");
                 }
@@ -340,23 +290,37 @@ impl GDriveStorage {
         if stored_size != Some(seal.stored_size(size).to_string().as_str()) {
             return Ok(false);
         }
-        let mut begin = self.stored_bytes(id, 0..seal.header.len() as u64).await?;
-        let mut header = Vec::new();
-        while let Some(part) = begin.next().await {
-            let part = part.map_err(|e| AppError::Storage(format!("Drive download: {e}")))?;
-            header.extend_from_slice(&part);
-        }
-        if header != seal.header {
-            return Ok(false);
-        }
-        for range in [0..size.min(1), size.saturating_sub(1)..size] {
-            let mut pieces = Box::pin(self.opened_bytes(id, seal, range, size).await?);
-            while let Some(piece) = pieces.next().await {
-                match piece {
-                    Ok(_) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return Ok(false),
-                    Err(e) => return Err(AppError::Storage(format!("Drive download: {e}"))),
-                }
+        // At the same time, because someone is waiting for their post.
+        let header = async {
+            let mut begin = self.stored_bytes(id, 0..seal.header.len() as u64).await?;
+            let mut header = Vec::new();
+            while let Some(part) = begin.next().await {
+                let part = part.map_err(|e| AppError::Storage(format!("Drive download: {e}")))?;
+                header.extend_from_slice(&part);
+            }
+            Ok(header == seal.header)
+        };
+        let (header, first, last) = tokio::try_join!(
+            header,
+            self.piece_opens(id, seal, 0..size.min(1), size),
+            self.piece_opens(id, seal, size.saturating_sub(1)..size, size),
+        )?;
+        Ok(header && first && last)
+    }
+
+    async fn piece_opens(
+        &self,
+        id: &str,
+        seal: &Seal,
+        range: Range<u64>,
+        size: u64,
+    ) -> Result<bool, AppError> {
+        let mut pieces = Box::pin(self.opened_bytes(id, seal, range, size).await?);
+        while let Some(piece) = pieces.next().await {
+            match piece {
+                Ok(_) => {}
+                Err(e) if e.kind() == std::io::ErrorKind::InvalidData => return Ok(false),
+                Err(e) => return Err(AppError::Storage(format!("Drive download: {e}"))),
             }
         }
         Ok(true)
@@ -381,13 +345,15 @@ impl GDriveStorage {
         .fetch_one(&self.db)
         .await
         .context("count the encrypted files")?;
+        let left = self.moments_to_convert(settings.enabled).await?;
         Ok(EncryptionStatus {
             enabled: settings.enabled,
-            converting: settings.converting,
-            key: self.keys()?.current().to_string(),
+            converting: settings.converting || (settings.enabled && left > 0),
+            key: self.owner_keys()?.current().to_string(),
+            key_change: self.key_change().await?,
             total,
             encrypted,
-            left: self.moments_to_convert(settings.enabled).await?,
+            left,
             trouble: *self.conversion_trouble.lock().await,
         })
     }
@@ -404,15 +370,18 @@ impl FileEncryption for GDriveStorage {
     }
 
     async fn set_enabled(&self, enabled: bool) -> Result<(), AppError> {
-        // Files from before change only when an owner asks for it, whichever way it goes.
-        sqlx::query(
-            "UPDATE drive_encryption
-             SET enabled = ?1, converting = 0, recipient = CASE WHEN ?1 THEN ?2 ELSE recipient END",
-        )
-        .bind(enabled)
-        .bind(self.keys()?.current())
-        .execute(&self.db)
-        .await?;
+        if enabled {
+            // The keys must be safe in Drive before the first file needs them.
+            self.settle_keys(true).await?;
+        }
+        // Turned on, it goes for everything. Turned off, encrypted files stay as they are until
+        // an owner asks for it.
+        sqlx::query("UPDATE drive_encryption SET enabled = ?1, converting = ?1")
+            .bind(enabled)
+            .execute(&self.db)
+            .await?;
+        *self.conversion_trouble.lock().await = None;
+        self.conversion_wake.notify_one();
         Ok(())
     }
 

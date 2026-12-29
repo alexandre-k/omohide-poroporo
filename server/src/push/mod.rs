@@ -354,7 +354,7 @@ impl Push {
             "SELECT m.id, m.line_user_id
              FROM subscriber_settings s
              JOIN members m ON m.id = s.member_id
-             WHERE s.enabled = 1 AND m.retired = 0
+             WHERE s.enabled = 1 AND m.retired = 0 AND m.can_login = 1
                AND m.id != (SELECT author_id FROM moments WHERE id = ?)",
         )
         .bind(moment_id)
