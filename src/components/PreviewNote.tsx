@@ -41,8 +41,8 @@ const NOTES = {
 };
 
 /**
- * Says why a video that has not played yet, or a photo, shows no picture. Over the upper part of it, so that
- * the browser's play button in the middle stays free, and taps go through to the video.
+ * Says why a photo, or a video that has not played yet, shows no picture. Over the upper part of
+ * it, so that the browser's play button in the middle stays free, and taps go through.
  */
 export function PreviewNote({ about }: { about: keyof typeof NOTES }) {
   const { icon, title, hint } = NOTES[about];
