@@ -139,7 +139,10 @@ async fn only_the_author_or_an_owner_changes_a_post() {
         assert_eq!(edited, expected);
     }
     assert_eq!(ids(&album).await, sorted(&[&by_owner, &by_taro]));
-    assert_eq!(get(&album, "/api/moments").await["moments"][0]["caption"], "");
+    assert_eq!(
+        get(&album, "/api/moments").await["moments"][0]["caption"],
+        ""
+    );
 
     let own = format!("/api/moments/{}", by_taro.id);
     let edited = send(&album, &taro, "PATCH", &own, change.clone()).await;
