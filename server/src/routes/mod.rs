@@ -31,6 +31,8 @@ mod reaction_tests;
 mod test_app;
 #[cfg(test)]
 mod test_drive;
+#[cfg(test)]
+mod timeline_tests;
 
 use axum::{
     Json, Router,
@@ -100,7 +102,9 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/moments/{id}",
-            patch(edits::update_moment).delete(deletes::delete_moment),
+            get(moments::get_moment)
+                .patch(edits::update_moment)
+                .delete(deletes::delete_moment),
         )
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
         // Hearts & comments
