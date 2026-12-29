@@ -1,0 +1,139 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE_NAME: ghcr.io/${{ github.repository }}
+
+jobs:
+  test:
+    name: Verify tests before deploy
+    uses: ./.github/workflows/ci.yml
+
+  build-and-push-api:
+    name: Build & push Rust API image (GHCR)
+    needs: test
+    runs-on: ubuntu-latest
+    outputs:
+      image_ref: ${{ steps.meta.outputs.image_ref }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: docker/setup-buildx-action@v3
+
+      - name: Log in to GHCR
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Extract Docker metadata
+        id: docker_meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE_NAME }}
+          tags: |
+            type=sha,prefix=
+            type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
+
+      - name: Build and push image
+        id: build
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: Dockerfile
+          push: true
+          tags: ${{ steps.docker_meta.outputs.tags }}
+          labels: ${{ steps.docker_meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Record pinned image ref
+        id: meta
+        run: |
+          SHORT_SHA="${GITHUB_SHA::12}"
+          echo "image_ref=${IMAGE_NAME}:${SHORT_SHA}@${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
+          echo "Pushed ${IMAGE_NAME}@${{ steps.build.outputs.digest }}"
+
+  deploy-frontend:
+    name: Build & deploy frontend (CDN)
+    needs: test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - name: Install dependencies
+        run: bun install
+
+      - name: Build static SPA
+        env:
+          VITE_API_BASE_URL: ${{ vars.VITE_API_BASE_URL || 'https://omohide-poroporo.packetwraith.site' }}
+        run: bun run build
+
+      - name: Upload built SPA artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: frontend-dist
+          path: dist/
+
+      - name: Deploy to Cloudflare Pages
+        if: env.CLOUDFLARE_API_TOKEN != '' && env.CLOUDFLARE_ACCOUNT_ID != ''
+        uses: cloudflare/wrangler-action@v3
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy dist --project-name=${{ vars.CF_PAGES_PROJECT || 'omohide-poroporo' }}
+
+  update-gitops:
+    name: Pin image digest in homelab-gitops
+    needs: build-and-push-api
+    if: env.GITOPS_REPO_TOKEN != ''
+    runs-on: ubuntu-latest
+    env:
+      GITOPS_REPO_TOKEN: ${{ secrets.GITOPS_REPO_TOKEN }}
+      GITOPS_REPO: ${{ vars.GITOPS_REPO || 'alexandre-k/homelab-gitops' }}
+      NEW_IMAGE: ${{ needs.build-and-push-api.outputs.image_ref }}
+    steps:
+      - name: Checkout homelab-gitops
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ env.GITOPS_REPO }}
+          token: ${{ env.GITOPS_REPO_TOKEN }}
+          path: gitops
+
+      - name: Update deployment image reference
+        working-directory: gitops
+        run: |
+          FILE="apps/omohide-poroporo/deployment.yaml"
+          sed -i -E "s|image: ghcr\.io/alexandre-k/omohide-poroporo:.*|image: ${NEW_IMAGE}|" "$FILE"
+          if git diff --quiet "$FILE"; then
+            echo "Image already up to date."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add "$FILE"
+          git commit -m "chore(omohide-poroporo): bump image to ${NEW_IMAGE##*:}"
+          git push
