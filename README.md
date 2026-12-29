@@ -331,6 +331,17 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 
 ---
 
+## Slideshow on a TV or Tablet
+
+**アルバム → スライドショー** plays the album's videos and photos full screen, one after another, for one person, one year or everything. `/?slideshow` opens it directly, for a shortcut on a tablet's home screen.
+
+- **Keys:** left and right for the previous and next one, OK to pause, back to end. Media keys work too.
+- **On a TV:** the easiest way is to play it on an iPad or iPhone and send the screen to an Apple TV or AirPlay TV, or to connect a computer or tablet with a cable. Nobody has to log in on the TV then.
+- **In a TV's own browser:** the app needs a Chrome 111 or Safari 16.4 generation browser (Tailwind v4), which Samsung and LG TVs have from their 2025 models on. Someone has to log in with LINE there.
+- A video that the device cannot play (HEVC from an iPhone, in some browsers) is shown as a picture for a few seconds, and the show goes on.
+
+---
+
 ## Project Layout
 
 ```text
@@ -338,6 +349,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 ├── src/                  # React 19 + Vite + Tailwind v4 SPA
 │   ├── api/client.ts     # Typed API client + XHR upload progress
 │   ├── components/       # Timeline, Albums, Upload, Login, Notifications, Modals
+│   ├── slideshow/        # Full-screen slideshow for a TV or tablet
 │   └── utils/media.ts    # Client-side WebP thumbnailing & video duration extraction
 ├── server/               # Rust (axum) backend
 │   ├── migrations/       # Single-family SQLite schema

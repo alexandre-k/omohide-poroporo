@@ -15,6 +15,7 @@ import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { albumDeletion, momentsDeletion } from './deletion';
 import { FamilyProvider } from './family';
+import { Slideshow } from './slideshow/Slideshow';
 import type {
   DeleteRequest,
   Family,
@@ -68,6 +69,10 @@ export default function App() {
         (a, b) => b.capturedAt - a.capturedAt || b.createdAt - a.createdAt,
       ),
     [postedMoments],
+  );
+  // A tablet's home screen can open the slideshow directly, at /?slideshow
+  const [slideshowOpen, setSlideshowOpen] = useState(() =>
+    new URLSearchParams(window.location.search).has('slideshow'),
   );
 
   const loadAppData = useCallback(async () => {
@@ -503,6 +508,7 @@ export default function App() {
             onOpenLightbox={handleOpenLightbox}
             onDeleteMoments={handleRequestDeleteMoments}
             onDeleteAlbum={handleRequestDeleteAlbum}
+            onOpenSlideshow={() => setSlideshowOpen(true)}
           />
         )}
 
@@ -568,6 +574,8 @@ export default function App() {
       {deleteRequest && (
         <ConfirmDeleteModal request={deleteRequest} onClose={() => setDeleteRequest(null)} />
       )}
+
+      {slideshowOpen && <Slideshow onClose={() => setSlideshowOpen(false)} />}
     </FamilyProvider>
   );
 }

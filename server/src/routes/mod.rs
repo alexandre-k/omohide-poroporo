@@ -7,6 +7,7 @@ pub mod notifications;
 pub mod on_this_day;
 pub mod reactions;
 pub mod shares;
+pub mod slideshow;
 
 #[cfg(test)]
 mod album_folder_tests;
@@ -24,6 +25,8 @@ mod family_tests;
 mod on_this_day_tests;
 #[cfg(test)]
 mod reaction_tests;
+#[cfg(test)]
+mod slideshow_tests;
 #[cfg(test)]
 mod test_app;
 #[cfg(test)]
@@ -114,6 +117,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/uploads/{id}/thumb", put(moments::upload_proxy_thumb))
         // Media streaming / presigned redirect
         .route("/api/media/{id}", get(media::get_media))
+        .route("/api/slideshow", get(slideshow::list_items))
         // Notifications & subscribers
         .route("/api/notifications", get(notifications::list_notifications))
         .route(
