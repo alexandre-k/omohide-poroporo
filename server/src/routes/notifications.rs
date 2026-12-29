@@ -23,6 +23,7 @@ pub struct NotificationDto {
     /// How many gave a heart besides the author, who was the last.
     pub other_hearts: i64,
     pub unread: bool,
+    pub can_delete: bool,
     pub created_at: i64,
 }
 
@@ -60,7 +61,8 @@ pub async fn list_notifications(
                 (SELECT COUNT(*) FROM hearts h
                  WHERE n.kind = 'hearts' AND h.moment_id = n.moment_id
                    AND h.member_id NOT IN (n.author_id, n.recipient_id)) AS other_hearts,
-                nr.read_at IS NULL AS unread, n.created_at
+                nr.read_at IS NULL AS unread,
+                (n.recipient_id IS NOT NULL OR n.author_id = ?1 OR ?2) AS can_delete, n.created_at
          FROM notifications n
          JOIN members m ON m.id = n.author_id
          LEFT JOIN comments c ON c.id = n.comment_id
@@ -70,6 +72,7 @@ pub async fn list_notifications(
          LIMIT 100",
     )
     .bind(&auth.member.id)
+    .bind(auth.member.role == "owner")
     .fetch_all(&state.db)
     .await?;
 

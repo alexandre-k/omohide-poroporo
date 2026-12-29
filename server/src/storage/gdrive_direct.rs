@@ -122,13 +122,7 @@ impl GDriveStorage {
         if posted {
             return Ok(());
         }
-        let req = self
-            .http
-            .patch(format!("{}/{id}", self.files_url()))
-            .query(&[("fields", "id")])
-            .json(&json!({ "trashed": true }));
-        // None: it never arrived.
-        self.request("move to the trash", req).await?;
+        self.trash_file(id).await?;
         for sql in [
             "DELETE FROM drive_files WHERE drive_id = ?",
             "DELETE FROM drive_uploads WHERE drive_id = ?",

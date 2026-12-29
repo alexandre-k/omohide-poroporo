@@ -379,7 +379,7 @@ export class UploadQueue {
       const tooLate = new Promise<never>((_, reject) => {
         setTimeout(() => reject(new Error('too late')), CHECK_TIMEOUT_MS);
       });
-      return await Promise.race([this.deps.api.findDuplicates(picked), tooLate]);
+      return (await Promise.race([this.deps.api.findDuplicates(picked), tooLate])) ?? [];
     } catch {
       // Without an answer everything is taken: a photo twice is better than one missing.
       return [];
