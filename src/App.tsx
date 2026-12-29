@@ -21,6 +21,11 @@ import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { albumDeletion, momentsDeletion } from './deletion';
 import { FamilyProvider } from './family';
+import { NotifyInvitation, NotifySetting } from './notify/NotifyCards';
+import { NotifyGuide } from './notify/NotifyGuide';
+import { useFreshAlbum } from './notify/useFreshAlbum';
+import { useNotify } from './notify/useNotify';
+import { Slideshow } from './slideshow/Slideshow';
 import { countLabel, notificationLabel } from './upload/labels';
 import type { BatchResult } from './upload/queue';
 import { useUploadQueue } from './upload/useUploadQueue';
@@ -74,8 +79,17 @@ export default function App() {
   // The photos from past years load on their own, so an edit or a delete has them load again.
   const [memoriesVersion, setMemoriesVersion] = useState(0);
 
+  // A tablet's home screen can open the slideshow directly, at /?slideshow
+  const [slideshowOpen, setSlideshowOpen] = useState(() =>
+    new URLSearchParams(window.location.search).has('slideshow'),
+  );
   // Lives here and not in the upload screen, so that it goes on while other screens are open.
   const uploadQueue = useUploadQueue();
+
+  const notify = useNotify(authenticated ? currentUserId : null);
+  useFreshAlbum(
+    useCallback(() => uploadQueue.getState().items.length > 0, [uploadQueue]),
+  );
 
   const loadAppData = useCallback(async () => {
     const [loadedFamily, loadedNotifs, loadedSubs] = await Promise.all([
@@ -444,6 +458,8 @@ export default function App() {
           ) : undefined
         }
       >
+        {screen === 'timeline' && <NotifyInvitation notify={notify} />}
+
         {screen === 'timeline' && !isNarrowed(timelineView) && !timelineView.jump && (
           <OnThisDaySection
             key={memoriesVersion}
@@ -487,6 +503,7 @@ export default function App() {
             }
             onDeleteMoments={handleRequestDeleteMoments}
             onDeleteAlbum={handleRequestDeleteAlbum}
+            onOpenSlideshow={() => setSlideshowOpen(true)}
           />
         )}
 
@@ -501,6 +518,8 @@ export default function App() {
             }}
           />
         )}
+
+        {screen === 'notifications' && <NotifySetting notify={notify} />}
 
         {screen === 'notifications' && (
           <NotificationsScreen
@@ -520,6 +539,8 @@ export default function App() {
           />
         )}
       </AppShell>
+
+      {notify && <NotifyGuide notify={notify} />}
 
       <ShareSheetModal
         payload={sharePayload}
@@ -553,6 +574,8 @@ export default function App() {
       {deleteRequest && (
         <ConfirmDeleteModal request={deleteRequest} onClose={() => setDeleteRequest(null)} />
       )}
+
+      {slideshowOpen && <Slideshow onClose={() => setSlideshowOpen(false)} />}
     </FamilyProvider>
   );
 }

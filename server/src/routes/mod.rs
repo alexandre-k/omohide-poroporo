@@ -8,9 +8,11 @@ pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
 pub mod problems;
+pub mod push;
 pub mod reactions;
 pub mod shared_media;
 pub mod shares;
+pub mod slideshow;
 
 #[cfg(test)]
 mod album_folder_tests;
@@ -33,11 +35,15 @@ mod on_this_day_tests;
 #[cfg(test)]
 mod problem_tests;
 #[cfg(test)]
+mod push_tests;
+#[cfg(test)]
 mod reaction_tests;
 #[cfg(test)]
 mod search_tests;
 #[cfg(test)]
 mod share_tests;
+#[cfg(test)]
+mod slideshow_tests;
 #[cfg(test)]
 mod test_app;
 #[cfg(test)]
@@ -139,6 +145,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/uploads/{id}/thumb", put(moments::upload_proxy_thumb))
         // Media streaming / presigned redirect
         .route("/api/media/{id}", get(media::get_media))
+        .route("/api/slideshow", get(slideshow::list_items))
         // Notifications & subscribers
         .route("/api/notifications", get(notifications::list_notifications))
         .route(
@@ -158,6 +165,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/subscribers/{member_id}",
             patch(notifications::update_subscriber),
         )
+        // Notifications on this phone, and signing in the album on its home screen
+        .route("/api/push", get(push::status))
+        .route(
+            "/api/push/subscription",
+            put(push::subscribe).delete(push::unsubscribe),
+        )
+        .route("/api/push/received/{id}", post(push::received))
+        .route("/api/auth/number", post(push::pairing_number))
+        .route("/api/auth/number/redeem", post(push::redeem_number))
         .route("/api/problems", get(problems::list_problems))
         // Share links
         .route(

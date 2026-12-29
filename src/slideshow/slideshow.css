@@ -1,0 +1,268 @@
+/*
+ * Written by hand, outside Tailwind's layers: the browsers built into TVs are often years old and
+ * ignore everything inside a layer. Sizes follow the screen, to be read from a sofa.
+ */
+.ss {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: 60;
+  overflow: hidden;
+  outline: none;
+  background: #1d1412;
+  color: #ffedea;
+  font-family: "Plus Jakarta Sans", "Noto Sans JP", sans-serif;
+  font-size: 16px;
+  font-size: max(16px, 2.4vmin);
+}
+
+.ss p,
+.ss h2,
+.ss h3 {
+  margin: 0;
+}
+
+.ss .material-symbols-outlined {
+  font-size: 1.5em !important;
+}
+
+.ss-still-hands,
+.ss-still-hands * {
+  cursor: none;
+}
+
+/* The show */
+
+.ss-stage,
+.ss-deck,
+.ss-backdrop,
+.ss-still,
+.ss-photo,
+.ss-video {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+}
+
+.ss-deck,
+.ss-photo,
+.ss-video {
+  opacity: 0;
+  transition: opacity 700ms ease;
+}
+
+.ss-on,
+.ss-deck[data-shows="photo"] .ss-photo,
+.ss-deck[data-shows="video"] .ss-video {
+  opacity: 1;
+}
+
+.ss-backdrop {
+  opacity: 0.35;
+}
+
+.ss-still,
+.ss-photo,
+.ss-video {
+  object-fit: contain;
+}
+
+/* An image that has not loaded would show a broken frame. */
+.ss-still:not([src]),
+.ss-photo:not([src]) {
+  visibility: hidden;
+}
+
+.ss-words {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  padding: 14vmin 5vw 5vh;
+  background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
+  transition: opacity 500ms ease;
+  pointer-events: none;
+}
+
+.ss-day {
+  font-size: 18px;
+  font-size: max(18px, 3.2vmin);
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.ss-caption {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 32em;
+  font-size: 24px;
+  font-size: max(24px, 4.8vmin);
+  font-weight: 700;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+}
+
+.ss-hint {
+  opacity: 0.85;
+}
+
+.ss-controls {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  padding: 4vh 4vw 10vmin;
+  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
+  transition: opacity 300ms ease;
+}
+
+.ss-position {
+  margin: 0.4em 0.8em;
+  font-variant-numeric: tabular-nums;
+}
+
+.ss-away {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.ss-sound {
+  position: absolute;
+  right: 4vw;
+  bottom: 5vh;
+}
+
+.ss-message {
+  position: relative;
+  max-width: 30em;
+  margin: 30vh auto 0 !important;
+  padding: 0 5vw;
+  text-align: center;
+}
+
+.ss-message .ss-row {
+  justify-content: center;
+  margin-top: 1em;
+}
+
+/* Buttons */
+
+.ss-button,
+.ss-choice {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin: 0.4em;
+  padding: 0.5em 1.1em;
+  border: 2px solid rgba(255, 237, 234, 0.35);
+  border-radius: 999px;
+  background: rgba(58, 45, 43, 0.85);
+  color: inherit;
+  font-family: inherit;
+  font-size: inherit;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.ss-button span + span {
+  margin-left: 0.35em;
+}
+
+.ss-choice[aria-pressed="true"] {
+  border-color: #ffb4a7;
+  background: #ffb4a7;
+  color: #3a1a14;
+}
+
+/* On a TV the outline is the only pointer there is. */
+.ss-button:focus,
+.ss-choice:focus {
+  outline: 4px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* The start screen */
+
+.ss-chooser {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  padding: 5vh 6vw;
+  background: #1d1412;
+}
+
+.ss-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 1em;
+}
+
+.ss-top h2 {
+  font-size: 1.6em;
+  font-weight: 700;
+}
+
+.ss-chooser h3 {
+  margin: 0.8em 0.4em 0.2em;
+  font-weight: 600;
+  opacity: 0.8;
+}
+
+.ss-row {
+  display: flex;
+  flex-wrap: wrap;
+}
+
+.ss-avatar {
+  width: 1.8em;
+  height: 1.8em;
+  margin-left: -0.5em;
+  margin-right: 0.5em;
+  border-radius: 50%;
+  object-fit: cover;
+  overflow: hidden;
+}
+
+.ss-start {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 1.6em;
+}
+
+.ss-start .ss-button {
+  margin-right: 1em;
+  padding: 0.7em 1.8em;
+  border-color: #b84a39;
+  background: #b84a39;
+  color: #ffffff;
+  font-size: 1.25em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ss-deck,
+  .ss-photo,
+  .ss-video,
+  .ss-words,
+  .ss-controls {
+    transition: none;
+  }
+}
