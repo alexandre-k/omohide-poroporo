@@ -1,14 +1,24 @@
-import { useLayoutEffect, useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { api } from '../api/client';
 import { useFamily } from '../family';
 import type { MemberId, MomentItem, ToastBanner } from '../types';
-import { groupByDay } from '../utils/dates';
-import type { MomentOrder, MomentPager } from '../utils/momentPages';
+import { formatMomentDates, groupByDay } from '../utils/dates';
+import { nearestDay, type MomentOrder, type MomentPager } from '../utils/momentPages';
+import {
+  inOrder,
+  isNarrowed,
+  narrow,
+  toQuery,
+  WHOLE_TIMELINE,
+  type TimelineView,
+} from '../utils/timelineView';
 import { useMomentPages } from '../utils/useMomentPages';
 import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
 import { LoadMore } from './LoadMore';
 import { ReactionButtons } from './ReactionButtons';
 import { SafeImage } from './SafeImage';
+import { TimelineSearch } from './TimelineSearch';
 
 interface TimelineFilterStripProps {
   selectedPeople: MemberId[];
@@ -87,17 +97,36 @@ export function TimelineFilterStrip({
   );
 }
 
+const PILL =
+  'px-gutter-md py-gutter-xs rounded-full border font-label text-label-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+const PILL_ON = 'bg-light-primary text-light-on-primary border-light-primary';
+const PILL_OFF =
+  'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary';
+
 const ORDERS: Array<{ id: MomentOrder; label: string }> = [
   { id: 'captured', label: '撮影日順' },
   { id: 'posted', label: '追加した順' },
 ];
 
+const dayLabel = (day: Date) => formatMomentDates(day.getTime() / 1000).shortDate;
+
+/** Keeps the photo in view where it is when newer ones are put on top of the list. */
+function useKeepPlace(moments: MomentItem[]) {
+  const last = useRef<{ firstId?: string; height: number }>({ height: 0 });
+  useLayoutEffect(() => {
+    const firstId = moments[0]?.id;
+    const height = document.documentElement.scrollHeight;
+    const before = last.current;
+    last.current = { firstId, height };
+    if (!before.firstId || before.firstId === firstId) return;
+    if (moments.some((m) => m.id === before.firstId)) window.scrollBy(0, height - before.height);
+  });
+}
+
 interface TimelineScreenProps {
   pager: MomentPager;
-  order: MomentOrder;
-  onOrderChange: (order: MomentOrder) => void;
-  selectedPeople: MemberId[];
-  onClearPeopleFilter: () => void;
+  view: TimelineView;
+  onViewChange: (view: TimelineView) => void;
   onAddMoment: () => void;
   toastBanner: ToastBanner | null;
   onDismissToast: () => void;
@@ -109,10 +138,8 @@ interface TimelineScreenProps {
 
 export function TimelineScreen({
   pager,
-  order,
-  onOrderChange,
-  selectedPeople,
-  onClearPeopleFilter,
+  view,
+  onViewChange,
   onAddMoment,
   toastBanner,
   onDismissToast,
@@ -126,14 +153,27 @@ export function TimelineScreen({
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
   const pages = useMomentPages(pager);
-  const { moments, total, hasMore } = pages;
-  const everyone = selectedPeople.length === 0;
-  const empty = moments.length === 0 && !hasMore;
+  const { moments, total, hasMore, newer } = pages;
+  const { people, text, order, jump } = view;
+  const everything = !isNarrowed(view);
+  const empty = moments.length === 0 && !hasMore && newer === 0;
+  const [searching, setSearching] = useState(false);
+  useKeepPlace(moments);
 
   // Before the browser paints, so that the list of another choice never flashes up.
   useLayoutEffect(() => {
-    pager.show({ people: selectedPeople, order });
-  }, [pager, selectedPeople, order]);
+    pager.show(toQuery(view));
+  }, [pager, view]);
+
+  const goToDay = async (day: Date) => {
+    const from = inOrder(view, 'captured');
+    const shown = await nearestDay(api.getMomentPage, toQuery(from), day);
+    if (!shown) return false;
+    const missed = shown.getTime() === day.getTime() ? undefined : day;
+    onViewChange({ ...from, jump: { shown, missed } });
+    setSearching(false);
+    return true;
+  };
 
   const groupedDays = useMemo(() => groupByDay(moments, order), [moments, order]);
 
@@ -157,10 +197,11 @@ export function TimelineScreen({
     if (items.length > 0) onShareMoments(items);
   };
 
-  const filterNames = selectedPeople.map((p) => byId.get(p)?.shortName).join('・');
+  const filterNames = people.map((p) => byId.get(p)?.shortName).join('・');
 
   return (
-    <div className="flex flex-col gap-gutter-xl animate-surface-enter">
+    // `useKeepPlace` does what some browsers do by themselves with overflow-anchor.
+    <div className="flex flex-col gap-gutter-xl animate-surface-enter [overflow-anchor:none]">
       {/* Live Notification Toast */}
       {toastBanner && (
         <div
@@ -207,14 +248,16 @@ export function TimelineScreen({
       )}
 
       {/* Active Filter Status Bar */}
-      {!everyone && (
+      {!everything && (
         <div className="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant">
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            {filterNames} の思い出を表示中{(moments.length > 0 || empty) && `（${total}件）`}
+            {filterNames && `${filterNames} の`}
+            {text ? `「${text}」の検索結果` : '思い出を表示中'}
+            {(moments.length > 0 || empty) && `（${total}件）`}
           </span>
           <button
             type="button"
-            onClick={onClearPeopleFilter}
+            onClick={() => onViewChange(inOrder(WHOLE_TIMELINE, order))}
             className="font-label text-label-md text-light-primary hover:underline whitespace-nowrap"
           >
             すべて表示
@@ -222,30 +265,85 @@ export function TimelineScreen({
         </div>
       )}
 
-      {!empty && (
-        <div role="group" aria-label="並び順" className="flex items-center gap-gutter-sm">
-          {ORDERS.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              aria-pressed={order === option.id}
-              onClick={() => onOrderChange(option.id)}
-              className={`px-gutter-md py-gutter-xs rounded-full border font-label text-label-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-                order === option.id
-                  ? 'bg-light-primary text-light-on-primary border-light-primary'
-                  : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary'
-              }`}
-            >
-              {option.label}
-            </button>
-          ))}
+      {!(empty && everything) && (
+        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div role="group" aria-label="並び順" className="flex items-center gap-gutter-sm">
+            {ORDERS.map((option) => (
+              <button
+                key={option.id}
+                type="button"
+                aria-pressed={order === option.id}
+                onClick={() => onViewChange(inOrder(view, option.id))}
+                className={`${PILL} ${order === option.id ? PILL_ON : PILL_OFF}`}
+              >
+                {option.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            aria-expanded={searching}
+            onClick={() => setSearching((prev) => !prev)}
+            className={`${PILL} inline-flex items-center gap-gutter-xs ${
+              searching ? PILL_ON : PILL_OFF
+            }`}
+          >
+            <Icon name="search" size={16} />
+            <span>さがす</span>
+          </button>
         </div>
+      )}
+
+      {searching && (
+        <TimelineSearch
+          text={text}
+          onSearch={(words) => {
+            onViewChange(narrow(view, { text: words }));
+            setSearching(false);
+          }}
+          onGoToDay={goToDay}
+        />
+      )}
+
+      {jump && (
+        <div
+          role="status"
+          className="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant"
+        >
+          <span className="font-body text-body-sm text-light-on-surface-variant">
+            {jump.missed
+              ? `${dayLabel(jump.missed)}の思い出はありません。いちばん近い${dayLabel(jump.shown)}から表示しています。`
+              : `${dayLabel(jump.shown)}から前の思い出を表示しています。`}
+          </span>
+          <button
+            type="button"
+            onClick={() => onViewChange({ ...view, jump: null })}
+            className="font-label text-label-md text-light-primary hover:underline whitespace-nowrap"
+          >
+            最新に戻る
+          </button>
+        </div>
+      )}
+
+      {newer > 0 && (
+        <button
+          type="button"
+          onClick={pager.loadNewer}
+          disabled={pages.newerStatus === 'loading'}
+          className={`self-center ${PILL} ${PILL_OFF}`}
+        >
+          {pages.newerStatus === 'loading'
+            ? '読み込み中...'
+            : pages.newerStatus === 'failed'
+              ? '読み込めませんでした。もう一度読み込む'
+              : `これより新しい思い出を見る（${newer}件）`}
+        </button>
       )}
 
       {/* Empty State */}
       {empty ? (
         <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
-          {everyone ? (
+          {everything ? (
             <FamilyPrints arrangement="trio" className="w-60" />
           ) : (
             <div className="w-12 h-12 rounded-full bg-light-surface-container-low text-light-primary flex items-center justify-center">
@@ -254,22 +352,26 @@ export function TimelineScreen({
           )}
           <div className="flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
-              {everyone
+              {everything
                 ? 'まだ思い出がありません'
                 : '該当する思い出が見つかりませんでした'}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              {everyone
+              {everything
                 ? '最初の写真や動画を追加しましょう。'
-                : 'フィルターを解除して、家族全員のタイムラインを表示してください。'}
+                : text
+                  ? '別の言葉でさがすか、すべての思い出を表示してください。'
+                  : 'フィルターを解除して、家族全員のタイムラインを表示してください。'}
             </p>
           </div>
           <button
             type="button"
-            onClick={everyone ? onAddMoment : onClearPeopleFilter}
+            onClick={
+              everything ? onAddMoment : () => onViewChange(inOrder(WHOLE_TIMELINE, order))
+            }
             className="px-gutter-lg py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors"
           >
-            {everyone ? '思い出を追加' : 'すべて表示'}
+            {everything ? '思い出を追加' : 'すべて表示'}
           </button>
         </section>
       ) : (
@@ -288,10 +390,11 @@ export function TimelineScreen({
                   {group.label}
                 </h2>
                 <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                  {/* The last day may go on in the next part. */}
+                  {/* The first and the last day may go on in the next part. */}
                   {[
                     group.subtitle,
-                    hasMore && groupIdx === groupedDays.length - 1
+                    (hasMore && groupIdx === groupedDays.length - 1) ||
+                    (newer > 0 && groupIdx === 0)
                       ? ''
                       : `${group.items.length}件`,
                   ]

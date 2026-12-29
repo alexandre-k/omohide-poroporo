@@ -24,6 +24,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
 - **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
+- **Search** — Find a photo by a word in its caption or comments or by a name, however it is typed (かめら, カメラ, ｶﾒﾗ), or go straight to a day.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).

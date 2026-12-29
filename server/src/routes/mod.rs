@@ -21,6 +21,8 @@ mod on_this_day_tests;
 #[cfg(test)]
 mod reaction_tests;
 #[cfg(test)]
+mod search_tests;
+#[cfg(test)]
 mod test_app;
 #[cfg(test)]
 mod test_drive;

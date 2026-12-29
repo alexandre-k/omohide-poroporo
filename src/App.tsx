@@ -23,7 +23,8 @@ import type {
   SubscriberDevice,
   ToastBanner,
 } from './types';
-import { MomentPager, type MomentOrder } from './utils/momentPages';
+import { MomentPager } from './utils/momentPages';
+import { inOrder, isNarrowed, narrow, WHOLE_TIMELINE } from './utils/timelineView';
 
 export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
@@ -41,12 +42,11 @@ export default function App() {
   const [family, setFamily] = useState<Family | null>(null);
   const [timelinePager] = useState(() => new MomentPager(api.getMomentPage));
   const [albumPager] = useState(() => new MomentPager(api.getMomentPage));
-  const [timelineOrder, setTimelineOrder] = useState<MomentOrder>('captured');
+  const [timelineView, setTimelineView] = useState(WHOLE_TIMELINE);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [subscribers, setSubscribers] = useState<SubscriberDevice[]>([]);
   const [subscribedAlbumIds, setSubscribedAlbumIds] = useState<MemberId[]>([]);
 
-  const [selectedPeopleFilter, setSelectedPeopleFilter] = useState<MemberId[]>([]);
   const [activeAlbumMemberId, setActiveAlbumMemberId] = useState<MemberId | null>(null);
   const [toastBanner, setToastBanner] = useState<ToastBanner | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareSheetPayload | null>(null);
@@ -69,8 +69,7 @@ export default function App() {
   /** Shows one post, wherever it is in the album, over the posts that were added around it. */
   const openMoment = useCallback(
     async (id: string, showComments = false) => {
-      setSelectedPeopleFilter([]);
-      setTimelineOrder('posted');
+      setTimelineView(inOrder(WHOLE_TIMELINE, 'posted'));
       setScreen('timeline');
       try {
         setLightboxPayload({
@@ -138,13 +137,13 @@ export default function App() {
   const activeSubscriberCount = subscribers.filter((s) => s.enabled).length;
 
   const handleTogglePersonFilter = (person: MemberId | 'all') => {
-    if (person === 'all') {
-      setSelectedPeopleFilter([]);
-      return;
-    }
-    setSelectedPeopleFilter((prev) =>
-      prev.includes(person) ? prev.filter((id) => id !== person) : [...prev, person],
-    );
+    setTimelineView((view) => {
+      if (person === 'all') return narrow(view, { people: [] });
+      const people = view.people.includes(person)
+        ? view.people.filter((id) => id !== person)
+        : [...view.people, person];
+      return narrow(view, { people });
+    });
   };
 
   const handleOpenMemberAlbum = (memberId: MemberId) => {
@@ -384,13 +383,13 @@ export default function App() {
         headerExtras={
           screen === 'timeline' ? (
             <TimelineFilterStrip
-              selectedPeople={selectedPeopleFilter}
+              selectedPeople={timelineView.people}
               onTogglePerson={handleTogglePersonFilter}
             />
           ) : undefined
         }
       >
-        {screen === 'timeline' && selectedPeopleFilter.length === 0 && (
+        {screen === 'timeline' && !isNarrowed(timelineView) && !timelineView.jump && (
           <OnThisDaySection
             onOpenLightbox={(items, index) =>
               setLightboxPayload({ moment: items[index], pager: MomentPager.holding(items) })
@@ -401,10 +400,8 @@ export default function App() {
         {screen === 'timeline' && (
           <TimelineScreen
             pager={timelinePager}
-            order={timelineOrder}
-            onOrderChange={setTimelineOrder}
-            selectedPeople={selectedPeopleFilter}
-            onClearPeopleFilter={() => setSelectedPeopleFilter([])}
+            view={timelineView}
+            onViewChange={setTimelineView}
             onAddMoment={() => handleNavigate('upload')}
             toastBanner={toastBanner}
             onDismissToast={() => setToastBanner(null)}
@@ -438,8 +435,7 @@ export default function App() {
             onMomentCreated={handleMomentCreated}
             onViewTimeline={() => {
               // Old photos would be far down by date taken; here they are on top.
-              setTimelineOrder('posted');
-              setSelectedPeopleFilter([]);
+              setTimelineView(inOrder(WHOLE_TIMELINE, 'posted'));
               handleNavigate('timeline');
             }}
           />

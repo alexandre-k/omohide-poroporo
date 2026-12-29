@@ -7,6 +7,7 @@ mod family;
 mod notify;
 mod on_this_day;
 mod routes;
+mod search;
 mod state;
 mod storage;
 

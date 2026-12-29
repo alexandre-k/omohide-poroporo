@@ -14,7 +14,7 @@ interface MediaLightboxModalProps {
   onShareMoment: (moment: MomentItem) => void;
 }
 
-/** How many posts before the last loaded one the next part is fetched. */
+/** How many posts before the first or the last loaded one the next part is fetched. */
 const LOAD_AHEAD = 5;
 
 export function MediaLightboxModal({
@@ -33,6 +33,11 @@ export function MediaLightboxModal({
   useEffect(() => {
     if (nearEnd) pager.loadMore();
   }, [pager, nearEnd, index, pages.moments.length]);
+
+  const nearStart = index >= 0 && index < LOAD_AHEAD;
+  useEffect(() => {
+    if (nearStart) pager.loadNewer();
+  }, [pager, nearStart, index, pages.moments.length]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -134,7 +139,7 @@ export function MediaLightboxModal({
             </button>
 
             <span className="font-mono text-mono-sm text-light-inverse-on-surface/75 tabular-nums">
-              {index < 0 ? '1 / 1' : `${index + 1} / ${pages.total}`}
+              {index < 0 ? '1 / 1' : `${pages.newer + index + 1} / ${pages.total}`}
             </span>
 
             <button
