@@ -68,12 +68,16 @@ export default function App() {
 
   /** Shows one post, wherever it is in the album, over the posts that were added around it. */
   const openMoment = useCallback(
-    async (id: string) => {
+    async (id: string, showComments = false) => {
       setSelectedPeopleFilter([]);
       setTimelineOrder('posted');
       setScreen('timeline');
       try {
-        setLightboxPayload({ moment: await api.getMoment(id), pager: timelinePager });
+        setLightboxPayload({
+          moment: await api.getMoment(id),
+          pager: timelinePager,
+          showComments,
+        });
       } catch (err) {
         setToastBanner(
           err instanceof ApiError && err.status === 404
@@ -255,7 +259,7 @@ export default function App() {
       prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n)),
     );
     void api.markNotificationRead(notif.id).catch(() => undefined);
-    if (notif.momentId) void openMoment(notif.momentId);
+    if (notif.momentId) void openMoment(notif.momentId, notif.kind === 'comment');
     else setScreen('timeline');
   };
 
@@ -406,6 +410,9 @@ export default function App() {
             onDismissToast={() => setToastBanner(null)}
             onOpenMemberAlbum={handleOpenMemberAlbum}
             onOpenLightbox={(moment) => setLightboxPayload({ moment, pager: timelinePager })}
+            onOpenComments={(moment) =>
+              setLightboxPayload({ moment, pager: timelinePager, showComments: true })
+            }
             onShareMoments={(items) => void handleShareMoments(items)}
           />
         )}
@@ -462,7 +469,9 @@ export default function App() {
         <MediaLightboxModal
           payload={lightboxPayload}
           onClose={() => setLightboxPayload(null)}
-          onMomentChange={(moment) => setLightboxPayload({ ...lightboxPayload, moment })}
+          onMomentChange={(moment) =>
+            setLightboxPayload({ ...lightboxPayload, moment, showComments: false })
+          }
           onShareMoment={(moment) => void handleShareMoments([moment])}
         />
       )}

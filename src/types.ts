@@ -54,8 +54,27 @@ export interface MomentItem {
   createdAt: number;
 }
 
+export interface MomentComment {
+  id: string;
+  authorName: string;
+  authorAvatar: string;
+  body: string;
+  timestampLabel: string;
+  canDelete: boolean;
+}
+
+export interface Reactions {
+  /** The signed-in person gave a heart. */
+  hearted: boolean;
+  /** Everyone else who did. */
+  heartNames: string[];
+  comments: MomentComment[];
+}
+
 export interface NotificationItem {
   id: string;
+  /** A new photo, or an answer to the signed-in person's own photo. */
+  kind: 'added' | 'comment' | 'hearts';
   momentId?: string;
   authorName: string;
   authorAvatar: string;
@@ -63,6 +82,9 @@ export interface NotificationItem {
   mediaLabel: string;
   timestampLabel: string;
   thumbnailUrl: string;
+  comment?: string;
+  /** How many gave a heart besides the author. */
+  otherHearts: number;
   unread: boolean;
 }
 
@@ -93,6 +115,7 @@ export interface LightboxPayload {
   /** The list to page through. A post that isn't loaded in it is shown on its own. */
   pager: MomentPager;
   titleOverride?: string;
+  showComments?: boolean;
 }
 
 export interface ToastBanner {
