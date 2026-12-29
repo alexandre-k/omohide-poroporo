@@ -129,6 +129,12 @@ pub async fn run(pool: &SqlitePool, store: &dyn BackupStore, day: NaiveDate) -> 
     Ok(Outcome::Saved { name, removed })
 }
 
+/// Whether the copy that is due at `now` is there.
+pub async fn is_stored(store: &dyn BackupStore, now: DateTime<Utc>) -> Result<bool, AppError> {
+    let name = file_name(backup_day(now));
+    Ok(store.list_backups().await?.iter().any(|b| b.name == name))
+}
+
 /// A temporary file, removed when dropped.
 struct TempCopy(PathBuf);
 
@@ -186,10 +192,13 @@ fn day_of(name: &str) -> Option<NaiveDate> {
     (file_name(day) == name).then_some(day)
 }
 
+pub fn japan(time: DateTime<Utc>) -> DateTime<FixedOffset> {
+    time.with_timezone(&FixedOffset::east_opt(JST_OFFSET_SECS).expect("valid offset"))
+}
+
 /// The day a copy made at `now` counts for: days change at 03:00 in Japan.
-fn backup_day(now: DateTime<Utc>) -> NaiveDate {
-    let jst = FixedOffset::east_opt(JST_OFFSET_SECS).expect("valid offset");
-    (now.with_timezone(&jst) - TimeDelta::hours(BACKUP_HOUR)).date_naive()
+pub fn backup_day(now: DateTime<Utc>) -> NaiveDate {
+    (japan(now) - TimeDelta::hours(BACKUP_HOUR)).date_naive()
 }
 
 fn next_backup_time(now: DateTime<Utc>) -> DateTime<Utc> {
