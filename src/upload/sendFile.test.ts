@@ -70,7 +70,8 @@ class FakeRequest {
   }
 }
 
-const original = { ...globalThis, setTimeout: globalThis.setTimeout, fetch: globalThis.fetch };
+const { setTimeout, fetch, window, document } = globalThis;
+const original = { setTimeout, fetch, window, document };
 
 beforeEach(() => {
   sent = [];
@@ -105,7 +106,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  Object.assign(globalThis, { setTimeout: original.setTimeout, fetch: original.fetch });
+  // Other test files run in the same process, and some have a window of their own.
+  Object.assign(globalThis, original);
 });
 
 const nothingYet = { stored: false, received: 0, upload_url: DRIVE };
