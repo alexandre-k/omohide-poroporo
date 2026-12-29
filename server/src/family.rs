@@ -1,14 +1,18 @@
-//! The family, as configured in `FAMILY_MEMBERS`: one person per line,
-//! `id, role, short name, full name`. The full name can be left out. The names are private, so errors
-//! name the line only.
+//! The people in the album. Owners manage them in the album (see `routes::family`).
+//!
+//! Before that they were a setting, `FAMILY_MEMBERS`: one person per line,
+//! `id, role, short name, full name`. The full name can be left out. An album from that time reads
+//! it once more, so the parser stays. The names are private, so errors name the line only.
 
 use std::collections::HashSet;
 
 use anyhow::{Result, bail};
+use serde::{Deserialize, Serialize};
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum FamilyRole {
-    /// Can log in, and can edit and delete what anyone made.
+    /// Can log in, can edit and delete what anyone made, and manages the family.
     Owner,
     /// Can log in.
     Member,

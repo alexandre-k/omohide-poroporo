@@ -873,7 +873,7 @@ pub async fn create_and_dispatch_notifications(
         "SELECT m.line_user_id, s.enabled, s.notify_line, s.notify_ntfy
          FROM subscriber_settings s
          JOIN members m ON m.id = s.member_id
-         WHERE s.enabled = 1 AND m.retired = 0 AND m.id != ?",
+         WHERE s.enabled = 1 AND m.retired = 0 AND m.can_login = 1 AND m.id != ?",
     )
     .bind(&auth.member.id)
     .fetch_all(&state.db)

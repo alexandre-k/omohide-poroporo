@@ -21,7 +21,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 
 ## Features
 
-- **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
+- **Private Family Space (Single-Family)** — Relatives join with an invite code, and owners [add and remove people](#your-family) in the album, so only the family can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
   - On an iPhone, the LINE app opens its answer in the default browser, wherever the login started, and only the browser that started it can finish it. A login from Safari or Chrome that lands elsewhere therefore shows one button that goes back there. From any other browser, people log in once more where they landed.
 - **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
@@ -118,24 +118,38 @@ cp .env.example .env
 
 #### Your family
 
-`FAMILY_MEMBERS` lists the people in the album, one per line, as `id, role, short name`. A full name can follow, but does not have to:
+`FAMILY_NAME` is the album's name, and the only thing about your family in the settings. The people are managed in the album.
 
-```text
-hanako, owner, はなこ, 見本 花子
-taro, member, たろう, 見本 太郎
-sora, album, そら
-```
+**Starting a new album.** Nobody is in it yet. Log in with LINE and enter `FAMILY_INVITE_CODE`: the first person to do so becomes the owner, so do that before you give the code to anyone else. Everybody without the code sees only the login page.
 
-| Role | Logs in with LINE | Has an album, can be tagged |
+**Adding and removing people.** An owner opens アルバム → 家族を編集.
+
+| | Logs in with LINE | Has an album, can be tagged |
 |---|---|---|
-| `owner` | yes, and can [edit and delete](#editing-and-deleting) what anyone made (at least one is needed) | yes |
-| `member` | yes | yes |
-| `album` | no (a small child, for example) | yes |
+| オーナー | yes, manages the family, and can [edit and delete](#editing-and-deleting) what anyone made | yes |
+| ログインする | yes | yes |
+| ログインしない | no (a small child, for example) | yes |
 
-- The `id` (`a-z`, `0-9`, `-`) ties photos to a person, so keep it once it is in use. Names and roles can change at any time; the server applies the list when it starts.
-- The album shows the short name everywhere. The full name helps people find themselves when they join, and the search finds it too.
-- Someone taken off the list can no longer log in, and their photos stay. If they join again under another `id`, their uploads move with them.
-- Names are shown only after the invite code, so keep `FAMILY_MEMBERS`, `FAMILY_NAME` and `FAMILY_INVITE_CODE` in a secret and out of this public repository. The server does not start without `FAMILY_MEMBERS` and `FAMILY_INVITE_CODE`.
+- The album shows the short name (呼び名) everywhere. A full name can be added; it helps people find themselves when they join, and the search finds it too.
+- Whoever is added with a login gets the album's address and the invite code from you, logs in with LINE and picks their name. Only then can they be made an owner, because until then anyone with the code could pick that name.
+- Owners cannot remove themselves or change their own role. Another owner does that, so there is always one left.
+
+**What removing somebody does**
+
+| Ends at once | Stays |
+|---|---|
+| Their logins on every phone, and joining again with the same LINE account | Every photo and video, in the album and in Drive. Nothing moves there |
+| Notifications and LINE messages to them | What they posted, their comments and hearts, with their name |
+| The share links they made, and those to their album | Their tags, hidden until they are put back |
+| Their album in the list, and their name as someone to tag | |
+
+- 「戻す」 on the same screen puts them back: the album, the tags and the login with the same LINE account. Ended share links stay ended.
+- Somebody without a photo, comment or login is simply gone.
+- Somebody who should stay out still knows the invite code. With another LINE account they could take a name that nobody has picked yet, so change `FAMILY_INVITE_CODE` as well. That affects nobody who has joined.
+
+Names are shown only after the invite code, so keep `FAMILY_NAME` and `FAMILY_INVITE_CODE` in a secret and out of this public repository. The server does not start without `FAMILY_INVITE_CODE`.
+
+**Coming from `FAMILY_MEMBERS`.** Older versions listed the people in that setting. The first start of a version with the family screen takes the list over, with everyone's logins, photos, tags and comments, and writes `the family moved from FAMILY_MEMBERS into the album` in the log. After that the setting is ignored and can be removed. Going back to an older version then takes a [database copy](#restoring) from before, and the setting.
 
 ### 2. Google Drive refresh token (one-time, when `STORAGE_BACKEND=gdrive`)
 
@@ -176,7 +190,7 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 ```
 
 - A photo goes under the person tagged in it. With several people it is stored once, with the first of them in the family list, and the others get a shortcut. With no one tagged it goes under whoever uploaded it.
-- Folder names are the short names in `FAMILY_MEMBERS` and follow a change there. Dates and times are Japanese time.
+- Folder names are the short names in the album and follow a change there. Dates and times are Japanese time.
 - Filing happens in the background after the post. The server files whatever is not in place yet when it starts, after every post or delete, and every 10 minutes, so photos from an older version move in by themselves and a Drive error only delays it.
 - Files keep their Drive id, so you can rename or move files and folders in Drive yourself; the app still plays them and does not move them back. Moving a file to the trash removes it from the app too, once Drive empties the trash.
 - A photo deleted in the app goes to Drive's trash, where the owner of the Drive can get it back for 30 days.
@@ -196,7 +210,7 @@ The "…" on a photo or video saves the original, edits its caption, the people 
 
 - 「保存」 in the same menu gives anyone in the family the original in full quality, named by its date. On an iPhone or iPad it goes through the share sheet into Photos; a file over 50 MB goes to the Files app instead, so that it never has to fit in memory. A share link shows photos but does not offer the original as a download.
 - Editing follows the same rule as deleting a photo. The server enforces both.
-- A person disappears from the album list only when `FAMILY_MEMBERS` no longer lists them.
+- A person disappears from the album list only when an owner [removes them](#your-family).
 - Taking a file out of Drive's trash does not put it back in the app. Post it again.
 - With `STORAGE_BACKEND=s3` there is no trash, and a deleted file is gone at once.
 
@@ -559,7 +573,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── on_this_day.rs # Daily LINE message with photos from past years
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
 │       ├── encryption/   # Files that only the album's key opens (age format)
-│       ├── family.rs     # FAMILY_MEMBERS parser
+│       ├── family.rs     # Roles, and the parser for the old FAMILY_MEMBERS
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher
 │       ├── push/         # The album's own notifications (Web Push)
 │       ├── routes/       # REST API endpoints + Range media streaming

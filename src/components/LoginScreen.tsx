@@ -5,6 +5,7 @@ import { browserFacts, isSavedOnApple } from '../notify/place';
 import type { JoinOption, MemberId } from '../types';
 import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
+import { NameFields } from './NameFields';
 import { SafeImage } from './SafeImage';
 
 interface LoginScreenProps {
@@ -24,6 +25,9 @@ export function LoginScreen({
 }: LoginScreenProps) {
   // The server lists the family only for the right invite code.
   const [joinOptions, setJoinOptions] = useState<JoinOption[] | null>(null);
+  /** Nobody uses this album yet: this person starts it. */
+  const [isNew, setIsNew] = useState(false);
+  const [names, setNames] = useState({ shortName: '', fullName: '' });
   const [selectedAccountId, setSelectedAccountId] = useState<MemberId | null>(null);
   const [inviteCode, setInviteCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -53,7 +57,16 @@ export function LoginScreen({
       return;
     }
     if (!joinOptions) {
-      void submit(async () => setJoinOptions((await api.getJoinOptions(code)).members));
+      void submit(async () => {
+        const options = await api.getJoinOptions(code);
+        setIsNew(options.is_new);
+        setJoinOptions(options.members);
+      });
+    } else if (isNew) {
+      void submit(async () => {
+        await api.foundAlbum(code, names.shortName, names.fullName);
+        onJoinSuccess();
+      });
     } else if (selectedAccountId) {
       void submit(async () => {
         await api.joinFamily(code, selectedAccountId);
@@ -150,7 +163,9 @@ export function LoginScreen({
                     {lineDisplayName ? `${lineDisplayName}さん、` : ''}ようこそ
                   </h2>
                   <p className="font-body text-body-md text-light-on-surface-variant">
-                    {joinOptions
+                    {isNew
+                      ? 'このアルバムは、まだだれも使っていません。あなたが最初のオーナーになります。家族は、あとから追加できます。'
+                      : joinOptions
                       ? 'お名前を選んでください。'
                       : '家族の招待コードを入力してください。'}
                   </p>
@@ -177,6 +192,8 @@ export function LoginScreen({
                       className="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest h-12 px-gutter-md font-body text-body-lg text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
                     />
                   </div>
+                ) : isNew ? (
+                  <NameFields value={names} onChange={setNames} />
                 ) : (
                   <div role="group" aria-label="あなたのお名前" className="flex flex-col gap-gutter-sm">
                     {joinOptions.map((option) => {
@@ -238,11 +255,22 @@ export function LoginScreen({
 
                 <button
                   type="button"
-                  disabled={submitting || (joinOptions !== null && !selectedAccountId)}
+                  disabled={
+                    submitting ||
+                    (isNew
+                      ? names.shortName.trim() === ''
+                      : joinOptions !== null && !selectedAccountId)
+                  }
                   onClick={handleJoin}
                   className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-50 transition-colors"
                 >
-                  <span>{submitting ? '確認中...' : joinOptions ? 'アルバムに参加' : '次へ'}</span>
+                  <span>{submitting
+                      ? '確認中...'
+                      : isNew
+                        ? 'アルバムをはじめる'
+                        : joinOptions
+                          ? 'アルバムに参加'
+                          : '次へ'}</span>
                   <Icon name="arrow_forward" size={20} />
                 </button>
 

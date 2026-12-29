@@ -19,7 +19,10 @@ use crate::{
 async fn album() -> AppState {
     let state = test_state("http://unused", None).await;
     for (id, line_id) in [("hanako", "U-hanako"), ("taro", "U-taro")] {
-        assert!(db::claim_member(&state.db, id, line_id, "").await.unwrap());
+        assert_eq!(
+            db::claim_member(&state.db, id, line_id, "").await.unwrap(),
+            db::Claim::Done
+        );
     }
     state
 }

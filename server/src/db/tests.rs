@@ -71,9 +71,7 @@ async fn old_database() -> String {
 
 #[tokio::test]
 async fn fresh_database_holds_exactly_the_configured_family() {
-    let pool = init_pool(&temp_db_url(), &parse_members(FAMILY).unwrap())
-        .await
-        .unwrap();
+    let pool = init_pool(&temp_db_url(), Some(FAMILY)).await.unwrap();
     let members = list_members(&pool).await.unwrap();
     let got: Vec<_> = members
         .iter()
@@ -94,9 +92,7 @@ async fn fresh_database_holds_exactly_the_configured_family() {
 async fn a_migration_with_a_lower_number_can_arrive_later() {
     let url = temp_db_url();
     migrate(&url, |version| version != 3).await.close().await;
-    let pool = init_pool(&url, &parse_members(FAMILY).unwrap())
-        .await
-        .unwrap();
+    let pool = init_pool(&url, Some(FAMILY)).await.unwrap();
     assert_eq!(
         strings(
             &pool,
@@ -109,9 +105,7 @@ async fn a_migration_with_a_lower_number_can_arrive_later() {
 
 #[tokio::test]
 async fn the_timeline_is_read_from_an_index() {
-    let pool = init_pool(&temp_db_url(), &parse_members(FAMILY).unwrap())
-        .await
-        .unwrap();
+    let pool = init_pool(&temp_db_url(), Some(FAMILY)).await.unwrap();
     for (column, index) in [
         ("captured_at", "idx_moments_captured_at"),
         ("created_at", "idx_moments_created_at"),
@@ -130,8 +124,7 @@ async fn the_timeline_is_read_from_an_index() {
 #[tokio::test]
 async fn upgrade_drops_the_sample_family_and_joining_brings_the_uploads_along() {
     let url = old_database().await;
-    let family = parse_members(FAMILY).unwrap();
-    let pool = init_pool(&url, &family).await.unwrap();
+    let pool = init_pool(&url, Some(FAMILY)).await.unwrap();
 
     // Before the person has picked who they are: nothing lost, no made-up name left.
     assert_eq!(
@@ -167,10 +160,11 @@ async fn upgrade_drops_the_sample_family_and_joining_brings_the_uploads_along() 
             .is_none()
     );
 
-    assert!(
+    assert_eq!(
         claim_member(&pool, "hanako", "U-real", "https://line.test/new")
             .await
-            .unwrap()
+            .unwrap(),
+        Claim::Done
     );
     let me = get_member_by_line_id(&pool, "U-real")
         .await
@@ -201,7 +195,7 @@ async fn upgrade_drops_the_sample_family_and_joining_brings_the_uploads_along() 
     );
 
     // The next start changes nothing.
-    sync_members(&pool, &family).await.unwrap();
+    prepare_family(&pool, Some(FAMILY)).await.unwrap();
     assert_eq!(
         strings(&pool, "SELECT id FROM members ORDER BY sort_order").await,
         ["hanako", "taro", "sora"]
@@ -211,10 +205,11 @@ async fn upgrade_drops_the_sample_family_and_joining_brings_the_uploads_along() 
 
 #[tokio::test]
 async fn a_member_can_be_renamed_removed_and_put_back_without_losing_anything() {
-    let pool = init_pool(&temp_db_url(), &parse_members(FAMILY).unwrap())
-        .await
-        .unwrap();
-    assert!(claim_member(&pool, "taro", "U-2", "").await.unwrap());
+    let pool = init_pool(&temp_db_url(), Some(FAMILY)).await.unwrap();
+    assert_eq!(
+        claim_member(&pool, "taro", "U-2", "").await.unwrap(),
+        Claim::Done
+    );
     exec(
         &pool,
         "INSERT INTO moments (id, author_id, media_type, title, caption, storage_backend, object_key, mime_type, captured_at, created_at)
@@ -261,17 +256,26 @@ async fn a_member_can_be_renamed_removed_and_put_back_without_losing_anything() 
 
 #[tokio::test]
 async fn a_member_held_by_another_account_cannot_be_claimed() {
-    let pool = init_pool(&old_database().await, &parse_members(FAMILY).unwrap())
+    let pool = init_pool(&old_database().await, Some(FAMILY))
         .await
         .unwrap();
-    assert!(claim_member(&pool, "hanako", "U-other", "").await.unwrap());
-    assert!(!claim_member(&pool, "hanako", "U-real", "").await.unwrap());
+    assert_eq!(
+        claim_member(&pool, "hanako", "U-other", "").await.unwrap(),
+        Claim::Done
+    );
+    assert_eq!(
+        claim_member(&pool, "hanako", "U-real", "").await.unwrap(),
+        Claim::Unavailable
+    );
     // The refused attempt left the earlier uploads where they were.
     assert_eq!(
         strings(&pool, "SELECT DISTINCT author_id FROM moments").await,
         ["maya"]
     );
-    assert!(claim_member(&pool, "taro", "U-real", "").await.unwrap());
+    assert_eq!(
+        claim_member(&pool, "taro", "U-real", "").await.unwrap(),
+        Claim::Done
+    );
 }
 
 /// Features are merged in any order, so a later number can reach the live database first.
@@ -301,10 +305,11 @@ async fn a_migration_that_arrives_after_a_later_one_is_still_applied() {
 #[tokio::test]
 async fn hearts_and_comments_survive_leaving_the_list_and_joining_as_someone_else() {
     let url = temp_db_url();
-    let pool = init_pool(&url, &parse_members(FAMILY).unwrap())
-        .await
-        .unwrap();
-    assert!(claim_member(&pool, "taro", "U-taro", "").await.unwrap());
+    let pool = init_pool(&url, Some(FAMILY)).await.unwrap();
+    assert_eq!(
+        claim_member(&pool, "taro", "U-taro", "").await.unwrap(),
+        Claim::Done
+    );
     exec(
         &pool,
         "INSERT INTO moments (id, author_id, media_type, title, caption, storage_backend, object_key, mime_type, captured_at, created_at)
@@ -335,9 +340,137 @@ async fn hearts_and_comments_survive_leaving_the_list_and_joining_as_someone_els
     let renamed =
         parse_members("hanako, owner, はなこ, 見本 花子\njiro, member, じろう, 見本 次郎").unwrap();
     sync_members(&pool, &renamed).await.unwrap();
-    assert!(claim_member(&pool, "jiro", "U-taro", "").await.unwrap());
+    assert_eq!(
+        claim_member(&pool, "jiro", "U-taro", "").await.unwrap(),
+        Claim::Done
+    );
     for table in ["hearts", "comments"] {
         let sql = format!("SELECT member_id FROM {table}");
         assert_eq!(strings(&pool, &sql).await, ["jiro"], "{table}");
     }
+}
+
+/// A database as the version before the family moved into the album left it.
+async fn database_with_the_setting() -> String {
+    let url = temp_db_url();
+    let pool = migrate(&url, |version| version < 16).await;
+    sync_members(&pool, &parse_members(FAMILY).unwrap())
+        .await
+        .unwrap();
+    exec(
+        &pool,
+        "UPDATE members SET line_user_id = 'U-' || id WHERE can_login = 1;
+         UPDATE subscriber_settings SET enabled = 0 WHERE member_id = 'taro';
+         INSERT INTO sessions (id_hash, member_id, line_user_id, expires_at, created_at)
+           VALUES ('phone', 'taro', 'U-taro', 9999999999, 1);
+         INSERT INTO moments (id, author_id, media_type, title, caption, storage_backend, object_key, mime_type, captured_at, created_at)
+           VALUES ('m-1', 'taro', 'video', 't', 'c', 'gdrive', 'k', 'video/mp4', 1, 1);
+         INSERT INTO moment_people VALUES ('m-1', 'sora'), ('m-1', 'taro');
+         INSERT INTO comments VALUES ('c-1', 'm-1', 'hanako', 'いいね', 1);
+         INSERT INTO hearts VALUES ('m-1', 'hanako', 1);",
+    )
+    .await;
+    pool.close().await;
+    url
+}
+
+/// Everything about the family that must not change by itself.
+async fn family_state(pool: &SqlitePool) -> Vec<String> {
+    let mut all = Vec::new();
+    for sql in [
+        "SELECT id || short_name || full_name || role || can_login || retired || sort_order
+                || COALESCE(line_user_id, '-') FROM members ORDER BY id",
+        "SELECT member_id || enabled || role_label FROM subscriber_settings ORDER BY 1",
+        "SELECT id_hash || member_id FROM sessions",
+        "SELECT id || author_id FROM moments",
+        "SELECT moment_id || member_id FROM moment_people ORDER BY 1",
+        "SELECT id || member_id || body FROM comments",
+        "SELECT moment_id || member_id FROM hearts",
+    ] {
+        all.extend(strings(pool, sql).await);
+    }
+    all
+}
+
+#[tokio::test]
+async fn the_family_moves_from_the_setting_into_the_album_once() {
+    let url = database_with_the_setting().await;
+    let before = {
+        let pool = migrate(&url, |version| version < 16).await;
+        family_state(&pool).await
+    };
+    let pool = init_pool(&url, Some(FAMILY)).await.unwrap();
+    assert_eq!(family_state(&pool).await, before);
+
+    // Changed in the album: taro is removed, sora renamed, somebody added.
+    exec(
+        &pool,
+        "UPDATE members SET retired = 1, removed_at = 5 WHERE id = 'taro';
+         UPDATE members SET short_name = 'そらちゃん' WHERE id = 'sora';",
+    )
+    .await;
+    let mut tx = pool.begin().await.unwrap();
+    let names = Names {
+        short: "うめ".into(),
+        full: String::new(),
+    };
+    let ume = add_member(&mut tx, &names, FamilyRole::Member)
+        .await
+        .unwrap();
+    tx.commit().await.unwrap();
+    assert!(ume.len() <= 32 && ume.starts_with("p-"));
+    let changed = family_state(&pool).await;
+    pool.close().await;
+
+    // Whatever the setting says from now on, and once it is gone.
+    for setting in [Some(FAMILY), None, Some("not a family"), Some(FAMILY)] {
+        let pool = init_pool(&url, setting).await.unwrap();
+        assert_eq!(family_state(&pool).await, changed, "{setting:?}");
+        pool.close().await;
+    }
+}
+
+#[tokio::test]
+async fn an_older_database_keeps_its_family_also_when_the_setting_is_gone_already() {
+    let url = database_with_the_setting().await;
+    let pool = init_pool(&url, None).await.unwrap();
+    assert_eq!(
+        strings(
+            &pool,
+            "SELECT id FROM members WHERE retired = 0 ORDER BY sort_order"
+        )
+        .await,
+        ["hanako", "taro", "sora"]
+    );
+    assert!(has_owner(&pool).await.unwrap());
+    // From here on the setting is not looked at either.
+    pool.close().await;
+    let pool = init_pool(&url, Some("jiro, owner, じろう")).await.unwrap();
+    assert!(get_member_by_id(&pool, "jiro").await.unwrap().is_none());
+}
+
+#[tokio::test]
+async fn a_mistake_in_the_setting_stops_the_start_before_anything_changes() {
+    let url = database_with_the_setting().await;
+    assert!(init_pool(&url, Some("hanako, boss, はなこ")).await.is_err());
+    let pool = SqlitePool::connect(&url).await.unwrap();
+    assert_eq!(
+        strings(
+            &pool,
+            "SELECT name FROM sqlite_master WHERE name = 'family_list'"
+        )
+        .await,
+        [""; 0]
+    );
+}
+
+#[tokio::test]
+async fn an_album_without_the_setting_waits_for_its_first_owner() {
+    let url = temp_db_url();
+    let pool = init_pool(&url, None).await.unwrap();
+    assert!(!has_owner(&pool).await.unwrap());
+    pool.close().await;
+    // Nobody started it, so the setting still counts.
+    let pool = init_pool(&url, Some(FAMILY)).await.unwrap();
+    assert!(has_owner(&pool).await.unwrap());
 }

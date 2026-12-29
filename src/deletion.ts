@@ -5,7 +5,14 @@ import {
   type AlbumDeletionPreview,
   type ShareLink,
 } from './api/client';
-import type { DeleteRequest, FamilyMember, MomentItem, NotificationItem } from './types';
+import type {
+  DeleteRequest,
+  FamilyMember,
+  MomentItem,
+  NotificationItem,
+  People,
+  Person,
+} from './types';
 
 const RETRY = '削除できませんでした。もう一度お試しください。';
 
@@ -115,6 +122,58 @@ export function albumDeletion(
       }
       await onDeleted();
     },
+  };
+}
+
+/** Takes a person off the family list. No photo is deleted, here or in Drive. */
+export function personRemoval(person: Person, onRemoved: (people: People) => void): DeleteRequest {
+  const name = person.shortName;
+  return {
+    title: `${name}を家族から外しますか？`,
+    details: [
+      ...(person.joined
+        ? [`${name}はすぐにログアウトされ、アルバムを見られなくなります。お知らせも届きません。`]
+        : person.role === 'album'
+          ? []
+          : [`${name}は、このアルバムに参加できなくなります。`]),
+      ...(person.leavesTraces
+        ? [
+            `写真や動画は、1件も消えません。${name}のアルバムと、写っている人としての名前だけが表示されなくなります。`,
+            ...(person.joined ? [`${name}が投稿した写真やコメントは、名前と一緒に残ります。`] : []),
+          ]
+        : []),
+      ...(person.shareLinks > 0
+        ? [
+            `${name}が作った共有リンクと、${name}のアルバムの共有リンク（合わせて${person.shareLinks}件）は使えなくなります。`,
+          ]
+        : []),
+      person.leavesTraces
+        ? 'あとから戻せます。共有リンク以外は、元どおりになります。'
+        : 'まだ写真も参加の記録もないので、名前は残りません。必要になったら、また追加してください。',
+    ],
+    confirmLabel: '家族から外す',
+    busyLabel: '外しています...',
+    run: async () => onRemoved(await api.removePerson(person.id)),
+  };
+}
+
+export function personRestoration(
+  person: Person,
+  onRestored: (people: People) => void,
+): DeleteRequest {
+  const name = person.shortName;
+  return {
+    title: `${name}を家族に戻しますか？`,
+    details: [
+      `${name}のアルバムと、写っている人としての名前が、また表示されます。`,
+      ...(person.role === 'album'
+        ? []
+        : [`${name}は、前と同じLINEアカウントでまたログインできるようになります。`]),
+    ],
+    confirmLabel: '家族に戻す',
+    busyLabel: '戻しています...',
+    harmless: true,
+    run: async () => onRestored(await api.restorePerson(person.id)),
   };
 }
 

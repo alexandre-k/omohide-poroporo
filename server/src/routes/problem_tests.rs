@@ -39,7 +39,10 @@ impl Album {
         let (base, drive) = start_fake_drive().await;
         let state = test_state(&base, None).await;
         for (id, line_id) in [("hanako", "U-hanako"), ("taro", "U-taro")] {
-            assert!(db::claim_member(&state.db, id, line_id, "").await.unwrap());
+            assert_eq!(
+                db::claim_member(&state.db, id, line_id, "").await.unwrap(),
+                db::Claim::Done
+            );
         }
         let disk = Arc::new(Mutex::new(Space {
             free: 50 * GB,
@@ -440,10 +443,11 @@ async fn an_owner_who_has_not_joined_yet_hears_of_it_after_joining() {
     album.pass(60).await;
     assert!(album.heard().is_empty());
     let db = &album.state.db;
-    assert!(
+    assert_eq!(
         db::claim_member(db, "hanako", "U-hanako", "")
             .await
-            .unwrap()
+            .unwrap(),
+        db::Claim::Done
     );
     album.pass(20).await;
     assert_eq!(album.titles(), [CUT_OFF]);

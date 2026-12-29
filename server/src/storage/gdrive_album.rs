@@ -518,7 +518,7 @@ impl GDriveStorage {
         Ok(())
     }
 
-    /// Follows a new name in FAMILY_MEMBERS.
+    /// Follows a new name in the family list.
     async fn rename_folder(&self, key: &str, name: &str) -> Result<(), AppError> {
         let row: Option<(String,)> =
             sqlx::query_as("SELECT drive_id FROM drive_folders WHERE key = ? AND name != ?")
