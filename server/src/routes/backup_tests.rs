@@ -318,17 +318,18 @@ async fn the_app_cannot_serve_a_copy() {
         .lock()
         .id_at(&format!("{FOLDER}/omohide-2026-12-29.db"));
     let cookie = session_cookie(&state, Some("hanako"), "U1").await;
+    let visitor = session_cookie(&state, None, "U-visitor").await;
     let app = build_router(state);
     let share = json!({ "scope": "moment", "target_ids": [id] });
     let req = request("POST", "/api/shares", &cookie);
     let share = json_of(call(&app, req, Body::from(share.to_string())).await).await;
     let token = share["token"].as_str().unwrap();
     let shared = format!("/api/s/{token}");
-    let shared = json_of(call(&app, request("GET", &shared, ""), Body::empty()).await).await;
+    let shared = json_of(call(&app, request("GET", &shared, &visitor), Body::empty()).await).await;
     assert_eq!(shared["moments"], json!([]));
     for (uri, cookie) in [
         (format!("/api/media/{id}"), cookie.as_str()),
-        (format!("/api/media/{id}?share={token}"), ""),
+        (format!("/api/media/{id}?share={token}"), visitor.as_str()),
     ] {
         let res = call(&app, request("GET", &uri, cookie), Body::empty()).await;
         assert!(res.status().is_client_error(), "{}", res.status());

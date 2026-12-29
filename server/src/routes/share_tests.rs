@@ -22,17 +22,21 @@ struct Album {
     state: AppState,
     drive: Drive,
     cookie: String,
+    /// Logged in with LINE, but not in the family.
+    visitor: String,
 }
 
 async fn album() -> Album {
     let (base, drive) = start_fake_drive().await;
     let state = test_state(&base, None).await;
     let cookie = session_cookie(&state, Some("hanako"), "U1").await;
+    let visitor = session_cookie(&state, None, "U-visitor").await;
     Album {
         app: build_router(state.clone()),
         state,
         drive,
         cookie,
+        visitor,
     }
 }
 
@@ -74,7 +78,7 @@ impl Album {
     }
 
     async fn visit(&self, uri: &str) -> Response {
-        call(&self.app, request("GET", uri, ""), Body::empty()).await
+        call(&self.app, request("GET", uri, &self.visitor), Body::empty()).await
     }
 
     async fn open(&self, link: &Value) -> Response {
@@ -176,7 +180,7 @@ async fn a_link_opens_only_what_it_was_made_for() {
         // Nor does it open the door to anything else.
         for uri in ["/api/moments", "/api/family", "/api/media/m-1"] {
             let res = a.visit(&format!("{uri}?token={token}")).await;
-            assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{uri}");
+            assert!(!res.status().is_success(), "{uri}");
         }
     }
 }
@@ -298,7 +302,7 @@ async fn videos_lose_where_they_were_taken_and_can_still_be_wound() {
         ("bytes=30-59".to_string(), 30, 60),
         (format!("bytes={}-", total - 25), total - 25, total),
     ] {
-        let req = request("GET", &uris[0], "").header(header::RANGE, &range);
+        let req = request("GET", &uris[0], &a.visitor).header(header::RANGE, &range);
         let res = call(&a.app, req, Body::empty()).await;
         assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
         assert_eq!(
@@ -324,4 +328,75 @@ async fn a_failing_drive_tells_a_visitor_no_details() {
     let res = a.visit(&uri).await;
     assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
     assert_eq!(text_of(res).await, r#"{"error":"Internal server error"}"#);
+}
+
+#[tokio::test]
+async fn a_link_shows_nothing_without_a_login() {
+    let a = album().await;
+    a.post("m-1", "photo", "taro", &jpeg("m-1"), None).await;
+    let link = a.share("moment", &["m-1"]).await;
+    let page = format!("/api/s/{}", link["token"].as_str().unwrap());
+    let media = a.urls(&link, "media_url").await.remove(0);
+    let small = a.urls(&link, "image_url").await.remove(0);
+    let open = |uri: String, cookie: String| {
+        let app = a.app.clone();
+        async move { call(&app, request("GET", &uri, &cookie), Body::empty()).await }
+    };
+
+    for uri in [&page, &media, &small] {
+        for cookie in ["", "omohide_session=made-up"] {
+            let res = open(uri.clone(), cookie.into()).await;
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{uri}");
+            let text = text_of(res).await;
+            assert_eq!(text, r#"{"error":"LINEでログインしてください。"}"#);
+        }
+        for cookie in [&a.visitor, &a.cookie] {
+            let res = open(uri.clone(), cookie.clone()).await;
+            assert_eq!(res.status(), StatusCode::OK, "{uri}");
+        }
+    }
+
+    // Nobody has to log in just to read that the link has ended.
+    sqlx::raw_sql("UPDATE share_links SET revoked_at = 1")
+        .execute(&a.state.db)
+        .await
+        .unwrap();
+    let res = open(page, String::new()).await;
+    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
+async fn a_login_from_a_link_goes_back_to_it() {
+    let a = album().await;
+    let get = |uri: String, cookie: String| {
+        let app = a.app.clone();
+        async move { call(&app, request("GET", &uri, &cookie), Body::empty()).await }
+    };
+    for (start, back) in [
+        (
+            "?share=a-b_c",
+            "https://album.test/?share=a-b_c&auth_error=no",
+        ),
+        // Whatever stands there stays one value of our own address.
+        (
+            "?share=x%26y%3D%2F%2Fevil.test",
+            "https://album.test/?share=x%26y%3D%2F%2Fevil.test&auth_error=no",
+        ),
+        ("", "https://album.test/?auth_error=no"),
+    ] {
+        let res = get(format!("/api/auth/line/start{start}"), String::new()).await;
+        let to_line = res.headers()[header::LOCATION].to_str().unwrap();
+        assert!(
+            !to_line.contains("a-b_c"),
+            "LINE learns the link: {to_line}"
+        );
+        let state = to_line.split("&state=").nth(1).unwrap();
+        let state = state.split('&').next().unwrap();
+        let cookie = res.headers()[header::SET_COOKIE].to_str().unwrap();
+        let cookie = cookie.split(';').next().unwrap().to_string();
+
+        let uri = format!("/api/auth/line/callback?error=no&state={state}");
+        let res = get(uri, cookie).await;
+        assert_eq!(res.headers()[header::LOCATION], back);
+    }
 }

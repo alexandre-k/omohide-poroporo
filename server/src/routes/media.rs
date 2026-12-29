@@ -33,7 +33,7 @@ pub async fn get_media(
         && query.download.is_none()
     {
         let thumb = query.variant.as_deref() == Some("thumb");
-        return shared_media::get(&state, token, &moment_id, thumb, &headers).await;
+        return shared_media::get(&state, &jar, token, &moment_id, thumb, &headers).await;
     }
     let session = load_session_from_jar(&state, &jar).await?;
     if session.and_then(|s| s.member).is_none() {

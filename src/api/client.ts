@@ -505,7 +505,9 @@ export function uploadBlobWithProgress(
 }
 
 export const api = {
-  lineLoginUrl: () => apiUrl('/api/auth/line/start'),
+  /** `share`: the share link to come back to. */
+  lineLoginUrl: (share?: string) =>
+    apiUrl(`/api/auth/line/start${share ? `?share=${encodeURIComponent(share)}` : ''}`),
   getMe: () => requestJson<AuthMeResponse>('/api/auth/me'),
   getJoinOptions: (invite_code: string) =>
     requestJson<{ family_name: string; members: JoinOption[] }>('/api/auth/join/options', {

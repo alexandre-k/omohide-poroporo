@@ -657,10 +657,11 @@ async fn a_share_link_plays_an_encrypted_video_without_its_position() {
     let link = json_of(album.post("/api/shares", share).await).await;
     let uri = format!("/api/s/{}", link["token"].as_str().unwrap());
     let visitor = Album {
-        cookie: String::new(),
+        cookie: session_cookie(&album.state, None, "U-visitor").await,
         ..album
     };
-    let shared = json_of(call(&visitor.app, request("GET", &uri, ""), Body::empty()).await).await;
+    let req = request("GET", &uri, &visitor.cookie);
+    let shared = json_of(call(&visitor.app, req, Body::empty()).await).await;
     let url = shared["moments"][0]["media_url"].as_str().unwrap();
     let url = url.replace("https://album.test", "");
     let (status, _, whole) = visitor.read(&url, None).await;

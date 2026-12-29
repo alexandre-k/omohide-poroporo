@@ -4,11 +4,15 @@ use axum::{
     Json,
     extract::{Path, State},
 };
+use axum_extra::extract::cookie::CookieJar;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    auth::{line::random_url_safe, session::AuthMember},
+    auth::{
+        line::random_url_safe,
+        session::{AuthMember, load_session_from_jar},
+    },
     db::{self, MomentRow},
     error::AppError,
     state::AppState,
@@ -156,9 +160,10 @@ pub struct SharedMoments {
 
 pub async fn resolve_share(
     State(state): State<AppState>,
+    jar: CookieJar,
     Path(token): Path<String>,
 ) -> Result<Json<SharedMoments>, AppError> {
-    let link = ShareLink::open(&state, &token).await?;
+    let link = ShareLink::open(&state, &jar, &token).await?;
     let api = &state.config.api_base_url;
     let moments = link
         .moments(&state)
@@ -195,8 +200,9 @@ pub struct ShareLink {
 }
 
 impl ShareLink {
-    /// The messages are shown to the visitor.
-    pub async fn open(state: &AppState, token: &str) -> Result<Self, AppError> {
+    /// Opens for whoever is logged in with LINE, in the family or not. The messages are shown to
+    /// the visitor; a link that has ended says so before it asks anyone to log in.
+    pub async fn open(state: &AppState, jar: &CookieJar, token: &str) -> Result<Self, AppError> {
         let row: ShareRow = sqlx::query_as("SELECT * FROM share_links WHERE token = ?")
             .bind(token)
             .fetch_optional(&state.db)
@@ -209,6 +215,11 @@ impl ShareLink {
         }
         if row.expires_at < Utc::now().timestamp() {
             return Err(AppError::Forbidden("このリンクの期限が切れました。".into()));
+        }
+        if load_session_from_jar(state, jar).await?.is_none() {
+            return Err(AppError::Unauthorized(
+                "LINEでログインしてください。".into(),
+            ));
         }
         Ok(Self {
             scope: row.scope,
