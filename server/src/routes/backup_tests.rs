@@ -318,7 +318,7 @@ async fn the_app_cannot_serve_a_copy() {
         .lock()
         .id_at(&format!("{FOLDER}/omohide-2026-12-29.db"));
     let cookie = session_cookie(&state, Some("hanako"), "U1").await;
-    let visitor = session_cookie(&state, None, "U-visitor").await;
+    let visitor = session_cookie(&state, Some("taro"), "U-visitor").await;
     let app = build_router(state);
     let share = json!({ "scope": "moment", "target_ids": [id] });
     let req = request("POST", "/api/shares", &cookie);

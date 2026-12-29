@@ -6,7 +6,7 @@ import { SharedView, type SharedState } from './SharedPage';
 import { itemsLabel, lastDayLabel, type SharedMoment } from './sharedLink';
 
 const page = (state: SharedState) =>
-  renderToStaticMarkup(<SharedView state={state} onRetry={() => undefined} />);
+  renderToStaticMarkup(<SharedView state={state} onRetry={() => undefined} onJoin={() => undefined} />);
 const moment = (type: 'photo' | 'video', id: string): SharedMoment => ({
   type,
   image_url: `/api/media/${id}?share=t&variant=thumb`,
@@ -23,7 +23,7 @@ test('a visitor sees every shared photo and until when', () => {
   assert.equal(html.match(/<img /g)?.length, 2);
   assert.match(html, /src="\/api\/media\/b\?share=t&amp;variant=thumb"/);
   // Only pictures and buttons: nothing leads into the album.
-  assert.doesNotMatch(html, /<a |家族/);
+  assert.doesNotMatch(html, /<a /);
 });
 
 test('a visitor logs in first, and is told when that did not work', () => {
@@ -34,6 +34,13 @@ test('a visitor logs in first, and is told when that did not work', () => {
   assert.match(first, /LINEでログインしてください/);
   assert.doesNotMatch(first, /ログインできませんでした|<img /);
   assert.match(page({ step: 'login', url, failed: true }), /ログインできませんでした/);
+});
+
+test('someone who has not joined the album sees no photo, and how to join', () => {
+  const html = page({ step: 'join' });
+  assert.match(html, /家族だけが見られます/);
+  assert.match(html, /<button.*招待コードを入力する/);
+  assert.doesNotMatch(html, /<img |<a /);
 });
 
 test('a visitor is told what is wrong with a link', () => {

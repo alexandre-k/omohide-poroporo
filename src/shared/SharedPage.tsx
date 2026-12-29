@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, ApiError } from '../api/client';
 import { Icon } from '../components/Icon';
+import { LoginScreen } from '../components/LoginScreen';
 import { SharedPicture } from './SharedPicture';
 import { SharedViewer } from './SharedViewer';
 import { itemsLabel, lastDayLabel, type SharedMoments } from './sharedLink';
@@ -10,11 +11,13 @@ export type SharedState =
   | { step: 'open'; shared: SharedMoments }
   /** `failed`: they come back from a login that did not work. */
   | { step: 'login'; url: string; failed: boolean }
+  /** Logged in, but not in the family yet. */
+  | { step: 'join' }
   /** The link is unknown or has ended, and `message` says which. */
   | { step: 'closed'; message: string }
   | { step: 'failed' };
 
-/** What someone outside the family sees of a share link: after a LINE login, only the photos. */
+/** What a share link opens: only its photos, and only for people who joined the album. */
 export function SharedPage({ token }: { token: string }) {
   const [state, setState] = useState<SharedState>({ step: 'loading' });
 
@@ -27,7 +30,9 @@ export function SharedPage({ token }: { token: string }) {
       if (status === 401) {
         const failed = new URLSearchParams(window.location.search).has('auth_error');
         setState({ step: 'login', url: api.lineLoginUrl(token), failed });
-      } else if (err instanceof ApiError && (status === 403 || status === 404)) {
+      } else if (status === 403) {
+        setState({ step: 'join' });
+      } else if (err instanceof ApiError && (status === 404 || status === 410)) {
         setState({ step: 'closed', message: err.message });
       } else {
         setState({ step: 'failed' });
@@ -40,10 +45,35 @@ export function SharedPage({ token }: { token: string }) {
     void load();
   }, [load]);
 
-  return <SharedView state={state} onRetry={() => void load()} />;
+  const [joining, setJoining] = useState(false);
+  if (state.step === 'join' && joining) {
+    const handleLogout = async () => {
+      await api.logout().catch(() => undefined);
+      setJoining(false);
+      await load();
+    };
+    return (
+      <LoginScreen
+        needsOnboarding
+        onJoinSuccess={() => void load()}
+        onLogout={() => void handleLogout()}
+      />
+    );
+  }
+  return (
+    <SharedView state={state} onRetry={() => void load()} onJoin={() => setJoining(true)} />
+  );
 }
 
-export function SharedView({ state, onRetry }: { state: SharedState; onRetry: () => void }) {
+export function SharedView({
+  state,
+  onRetry,
+  onJoin,
+}: {
+  state: SharedState;
+  onRetry: () => void;
+  onJoin: () => void;
+}) {
   return (
     <div className="min-h-screen w-full bg-light-surface text-light-on-surface flex flex-col">
       <header className="flex items-center gap-gutter-sm px-page-margin py-gutter-md border-b border-light-outline-variant">
@@ -75,6 +105,12 @@ export function SharedView({ state, onRetry }: { state: SharedState; onRetry: ()
           </a>
         </Notice>
       )}
+      {state.step === 'join' && (
+        <Notice icon="lock" title="この写真は、家族だけが見られます。">
+          はじめての方は、家族の招待コードでアルバムに参加すると見られます。
+          <NoticeButton onClick={onJoin}>招待コードを入力する</NoticeButton>
+        </Notice>
+      )}
       {state.step === 'closed' && (
         <Notice icon="link_off" title={state.message}>
           写真を見たいときは、リンクを送ってくれた人に聞いてください。
@@ -83,13 +119,7 @@ export function SharedView({ state, onRetry }: { state: SharedState; onRetry: ()
       {state.step === 'failed' && (
         <Notice icon="cloud_off" title="写真を読み込めませんでした。">
           通信状況を確認して、もう一度お試しください。
-          <button
-            type="button"
-            onClick={onRetry}
-            className="block mx-auto mt-gutter-lg px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
-          >
-            もう一度読み込む
-          </button>
+          <NoticeButton onClick={onRetry}>もう一度読み込む</NoticeButton>
         </Notice>
       )}
       {state.step === 'open' && state.shared.moments.length === 0 && (
@@ -113,6 +143,18 @@ function Notice({ icon, title, children }: { icon: string; title: string; childr
         {children}
       </div>
     </main>
+  );
+}
+
+function NoticeButton({ onClick, children }: { onClick: () => void; children: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="block mx-auto mt-gutter-lg px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+    >
+      {children}
+    </button>
   );
 }
 
@@ -169,7 +211,7 @@ function SharedGallery({ shared }: { shared: SharedMoments }) {
       </ul>
 
       <p className="mt-auto pt-gutter-lg font-body text-body-sm text-light-on-surface-variant text-center text-pretty">
-        リンクを知っている人は、LINEでログインすると見られます。ほかの人には送らないでください。
+        このページは、アルバムに参加している家族だけが見られます。
       </p>
 
       {open !== null && (
