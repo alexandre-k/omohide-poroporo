@@ -120,25 +120,36 @@ export function MemberAlbumsScreen({
         className="flex flex-col gap-gutter-lg animate-surface-enter"
       >
         <div className="flex flex-col gap-gutter-xs">
-          <div className="flex items-center justify-between gap-gutter-sm">
-            <h2
-              id="albums-heading"
-              className="font-headline text-headline-md text-light-on-surface"
-            >
-              家族ごとのアルバム
-            </h2>
+          <h2
+            id="albums-heading"
+            className="font-headline text-headline-md text-light-on-surface"
+          >
+            家族ごとのアルバム
+          </h2>
+          <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
+            写っている人ごとに、自動で分かれます。
+          </p>
+          <div className="flex flex-wrap gap-gutter-sm pt-gutter-xs">
+            {me.isOwner && (
+              <button
+                type="button"
+                onClick={onOpenFamily}
+                className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              >
+                <Icon name="group" size={20} />
+                <span className="font-label text-label-md">家族を編集</span>
+              </button>
+            )}
             <button
               type="button"
               onClick={onOpenSlideshow}
-              className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap"
+              className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
             >
               <Icon name="filter_frames" size={20} />
               <span className="font-label text-label-md">フォトフレーム</span>
             </button>
           </div>
-          <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-            写っている人ごとに、自動で分かれます。
-          </p>
+          {!me.isOwner && <WhoEditsTheFamily owners={members.filter((m) => m.isOwner)} />}
         </div>
 
         {/* 2-Column Mobile / 4-Column Desktop Member Album Grid */}
@@ -194,23 +205,11 @@ export function MemberAlbumsScreen({
         </div>
 
         {/* Shared Account Summary Strip */}
-        <div className="bg-light-surface-container rounded-lg px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-sm flex-wrap">
-          <div className="flex items-center gap-gutter-sm">
-            <Icon name="auto_awesome" size={20} className="text-light-primary" />
-            <span className="font-body text-body-md text-light-on-surface tabular-nums">
-              家族{members.length}人 · {momentCount}件の思い出
-            </span>
-          </div>
-          {me.isOwner && (
-            <button
-              type="button"
-              onClick={onOpenFamily}
-              className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-            >
-              <Icon name="group" size={20} />
-              <span className="font-label text-label-md">家族を編集</span>
-            </button>
-          )}
+        <div className="bg-light-surface-container rounded-lg px-gutter-lg py-gutter-md flex items-center gap-gutter-sm">
+          <Icon name="auto_awesome" size={20} className="text-light-primary" />
+          <span className="font-body text-body-md text-light-on-surface tabular-nums">
+            家族{members.length}人 · {momentCount}件の思い出
+          </span>
         </div>
       </section>
     );
@@ -439,5 +438,15 @@ export function MemberAlbumsScreen({
         </div>
       )}
     </section>
+  );
+}
+
+/** Without this, somebody who is not an owner looks for a button that is not there. */
+export function WhoEditsTheFamily({ owners }: { owners: FamilyMember[] }) {
+  if (owners.length === 0) return null;
+  return (
+    <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
+      家族の追加や名前の変更は、オーナー（{owners.map((o) => o.shortName).join('、')}）ができます。
+    </p>
   );
 }

@@ -16,6 +16,7 @@ import { Icon } from './components/Icon';
 import { LoginScreen } from './components/LoginScreen';
 import { MediaLightboxModal } from './components/MediaLightboxModal';
 import { MemberAlbumsScreen } from './components/MemberAlbumsScreen';
+import { NewVersionNotice } from './components/NewVersionNotice';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { SaveOriginalModal } from './components/SaveOriginalModal';
 import { ShareSheetModal } from './components/ShareSheetModal';
@@ -93,11 +94,12 @@ export default function App() {
   const uploadQueue = useUploadQueue();
 
   const notify = useNotify(authenticated ? currentUserId : null);
-  useFreshAlbum(
-    // The frame keeps itself up to date.
+  const isViewing = slideshow !== null || lightboxPayload !== null;
+  const newVersion = useFreshAlbum(
+    // The frame looks for new photos itself.
     useCallback(
-      () => slideshow !== null || uploadQueue.getState().items.length > 0,
-      [uploadQueue, slideshow],
+      () => isViewing || uploadQueue.getState().items.length > 0,
+      [uploadQueue, isViewing],
     ),
   );
 
@@ -494,6 +496,7 @@ export default function App() {
         {screen !== 'upload' && (
           // Under the bar for what is selected, which takes the same place.
           <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md z-20 pointer-events-none">
+            <NewVersionNotice show={newVersion} queue={uploadQueue} />
             <ConnectionNotice queue={uploadQueue} />
           </div>
         )}

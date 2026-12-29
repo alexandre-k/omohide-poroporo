@@ -121,7 +121,7 @@ cp .env.example .env
 
 **Starting a new album.** Nobody is in it yet. Log in with LINE and enter `FAMILY_INVITE_CODE`: the first person to do so becomes the owner, so do that before you give the code to anyone else. Everybody without the code sees only the login page.
 
-**Adding and removing people.** An owner opens アルバム → 家族を編集.
+**Adding and removing people.** An owner opens アルバム → 家族を編集. Everybody else reads there who the owners are.
 
 | | Logs in with LINE | Has an album, can be tagged |
 |---|---|---|
@@ -286,6 +286,8 @@ Every push to `main` runs [`deploy.yml`](./.github/workflows/deploy.yml): checks
 | `GITOPS_REPO_TOKEN` | Fine-grained GitHub token for `homelab-gitops` only, **Contents: read and write** |
 
 App credentials (LINE, Google Drive) and the family's names live in `homelab-gitops`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml`.
+
+**On the phones.** A page that stays open looks for a new version when somebody comes back to it, and every ten minutes. After a minute or more elsewhere it loads the new version by itself, unless a dialog, a photo or an upload is open. Otherwise it shows 「アルバムが新しくなりました」 with a button. A running photo frame stays as it is until it is closed.
 
 ---
 

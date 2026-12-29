@@ -139,6 +139,7 @@ interface MemberDto {
   photo_count: number;
   video_count: number;
   subscribed: boolean;
+  is_owner: boolean;
 }
 
 interface PersonDto {
@@ -412,6 +413,7 @@ export function mapMemberDto(dto: MemberDto): FamilyMember {
     albumLink: dto.album_link,
     photoCount: dto.photo_count,
     videoCount: dto.video_count,
+    isOwner: dto.is_owner,
   };
 }
 

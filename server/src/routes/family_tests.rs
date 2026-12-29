@@ -81,6 +81,14 @@ async fn joining_with_the_code_links_the_chosen_member() {
     assert_eq!(profile["member"]["full_name"], "見本 太郎");
     let family = json_of(call(&app, request("GET", "/api/family", &me), Body::empty()).await).await;
     assert_eq!(family["members"].as_array().unwrap().len(), 3);
+    let owners: Vec<_> = family["members"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["is_owner"] == true)
+        .map(|m| m["short_name"].as_str().unwrap())
+        .collect();
+    assert_eq!(owners, ["はなこ"]);
     assert_eq!(family["moment_count"], 0);
 
     let taken = call(&app, post("/api/auth/join", &other), code_body(INVITE_CODE)).await;
