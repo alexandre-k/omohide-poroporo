@@ -287,9 +287,9 @@ Every push to `main` runs [`deploy.yml`](./.github/workflows/deploy.yml): checks
 
 App credentials (LINE, Google Drive) and the family's names live in `homelab-gitops`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml`.
 
----
-
 **On the phones.** A page that stays open looks for a new version when somebody comes back to it, and every ten minutes. After a minute or more elsewhere it loads the new version by itself, unless a dialog, a photo or an upload is open. Otherwise it shows 「アルバムが新しくなりました」 with a button. A running photo frame stays as it is until it is closed.
+
+---
 
 ## When Something Breaks
 
