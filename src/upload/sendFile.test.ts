@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import type { InitUploadResponse, ResumeUploadResponse } from '../api/client';
+import { ApiError, type InitUploadResponse, type ResumeUploadResponse } from '../api/client';
 import { PART_BYTES } from './encrypt';
-import { sendFile } from './sendFile';
+import { connection } from './connection';
+import { sendFile, withRetries } from './sendFile';
 import { FILE_KEY } from './testFileKey';
 
 const DRIVE = 'https://drive.example/session/1';
@@ -27,12 +28,17 @@ interface Sent {
 }
 
 /** What each request does: how many bytes leave, then a status, or nothing for a lost line. */
-let network: (sent: Sent) => { moved: number; status?: number };
+let network: (sent: Sent) => { moved: number; status?: number; hangs?: boolean };
 let resume: () => ResumeUploadResponse | number;
 let sent: Sent[];
 let asked: number;
+/** Whether our own server answers when it is asked if the album can be reached. */
+let reachable: boolean;
+let page: EventTarget & { hidden: boolean };
+let browser: EventTarget;
 
 class FakeRequest {
+  static onSend?: (request: FakeRequest) => void;
   upload: Record<string, (ev: { loaded: number }) => void> = {};
   onload?: () => void;
   onerror?: () => void;
@@ -52,9 +58,11 @@ class FakeRequest {
     sent.push(request);
     // Our cookie must not go to Google.
     assert.equal(this.withCredentials, !this.url.startsWith('https://drive.example'));
-    const { moved, status } = network(request);
+    const { moved, status, hangs } = network(request);
+    FakeRequest.onSend?.(this);
     queueMicrotask(() => {
       if (moved) this.upload.onprogress({ loaded: moved });
+      if (hangs) return;
       if (status === undefined) return this.onerror?.();
       this.status = status;
       this.onload?.();
@@ -67,15 +75,25 @@ const original = { ...globalThis, setTimeout: globalThis.setTimeout, fetch: glob
 beforeEach(() => {
   sent = [];
   asked = 0;
+  FakeRequest.onSend = undefined;
+  reachable = true;
+  page = Object.assign(new EventTarget(), { hidden: false });
+  browser = new EventTarget();
   resume = () => {
     throw new Error('nobody should ask');
   };
   Object.assign(globalThis, {
     XMLHttpRequest: FakeRequest,
-    document: { hidden: false },
+    document: page,
+    window: browser,
     setTimeout: (run: () => void, ms: number) => original.setTimeout(run, ms / 1000),
     fetch: async (url: string) => {
+      if (url === '/api/auth/me') {
+        if (!reachable) throw new TypeError('Failed to fetch');
+        return Response.json({ authenticated: false });
+      }
       assert.equal(url, '/api/uploads/u-1/resume');
+      if (!reachable) throw new TypeError('Failed to fetch');
       asked += 1;
       const answer = resume();
       return typeof answer === 'number'
@@ -221,4 +239,147 @@ test('it gives up when Drive never keeps what it takes', async () => {
   resume = () => nothingYet;
   await assert.rejects(sendFile(sealedInit, video, 'video/mp4', () => undefined));
   assert.ok(sent.length <= 12);
+});
+
+// Without a network. Time runs a thousand times faster here.
+
+const minutes = (n: number) => new Promise((resolve) => original.setTimeout(resolve, n * 60));
+
+test('ten minutes without a network fail nothing, and the rest follows by itself', async () => {
+  network = () => {
+    if (sent.length > 1) return { moved: 6, status: 200 };
+    reachable = false;
+    return { moved: 6 };
+  };
+  resume = () => ({ stored: false, received: 4, upload_url: DRIVE });
+  const told: unknown[] = [];
+  const stop = connection.subscribe(() => told.push(connection.getTrouble()));
+  const done = sendFile(init, file, 'video/mp4', () => undefined);
+  await minutes(10);
+  assert.equal(connection.getTrouble(), 'unreachable', 'the phone believes to be online');
+  assert.equal(sent.length, 1, 'no try is wasted meanwhile');
+  reachable = true;
+  await done;
+  stop();
+  assert.deepEqual(told, ['unreachable', null]);
+  assert.deepEqual(
+    sent.map((s) => s.range),
+    ['bytes 0-9/10', 'bytes 4-9/10'],
+  );
+});
+
+test('a network that comes and goes uses up no tries', async () => {
+  // Every try dies with the network, which is back a moment later, ten times over.
+  network = () => {
+    if (sent.length > 10) return { moved: 10, status: 200 };
+    reachable = false;
+    original.setTimeout(() => (reachable = true), 5);
+    return { moved: 0 };
+  };
+  resume = () => nothingYet;
+  await sendFile(init, file, 'video/mp4', () => undefined);
+  assert.equal(sent.length, 11);
+  assert.ok(sent.every((s) => s.url === DRIVE), 'and is no reason to go through our server');
+});
+
+test('back online, it goes on at once', async () => {
+  network = () => {
+    if (sent.length > 1) return { moved: 10, status: 200 };
+    reachable = false;
+    Object.defineProperty(navigator, 'onLine', { value: false, configurable: true });
+    return { moved: 0 };
+  };
+  resume = () => nothingYet;
+  const done = sendFile(init, file, 'video/mp4', () => undefined);
+  await minutes(3);
+  assert.equal(connection.getTrouble(), 'offline');
+  reachable = true;
+  browser.dispatchEvent(new Event('online'));
+  await new Promise((resolve) => original.setTimeout(resolve, 1));
+  assert.equal(connection.getTrouble(), null);
+  await done;
+});
+
+test('an upload that hangs without a word is noticed, and ended once the network is back', async () => {
+  network = () => {
+    if (sent.length === 1) {
+      reachable = false;
+      return { moved: 3, hangs: true };
+    }
+    return { moved: 6, status: 200 };
+  };
+  resume = () => ({ stored: false, received: 4, upload_url: DRIVE });
+  const done = sendFile(init, file, 'video/mp4', () => undefined);
+  await minutes(0.5);
+  assert.equal(connection.getTrouble(), 'unreachable');
+  reachable = true;
+  await done;
+  assert.equal(sent.length, 2);
+});
+
+test('a slow upload is left alone', async () => {
+  network = () => ({ moved: 1, hangs: true });
+  resume = () => nothingYet;
+  let slow: FakeRequest | undefined;
+  FakeRequest.onSend = (request) => (slow = request);
+  const done = sendFile(init, file, 'video/mp4', () => undefined);
+  await minutes(1);
+  assert.equal(connection.getTrouble(), null);
+  slow!.status = 200;
+  slow!.onload!();
+  await done;
+  assert.equal(sent.length, 1);
+});
+
+test('a locked phone uses up no tries either', async () => {
+  network = () => {
+    if (sent.length > 8) return { moved: 10, status: 200 };
+    page.hidden = true;
+    page.dispatchEvent(new Event('visibilitychange'));
+    original.setTimeout(() => {
+      page.hidden = false;
+      page.dispatchEvent(new Event('visibilitychange'));
+    }, 5);
+    return { moved: 0 };
+  };
+  resume = () => nothingYet;
+  await sendFile(init, file, 'video/mp4', () => undefined);
+  assert.equal(sent.length, 9);
+  assert.equal(connection.getTrouble(), null, 'and says nothing about the network');
+});
+
+test('taking a file out ends the waiting', async () => {
+  const stop = new AbortController();
+  network = () => {
+    reachable = false;
+    return { moved: 0 };
+  };
+  const done = sendFile(init, file, 'video/mp4', () => undefined, stop.signal);
+  await minutes(1);
+  stop.abort();
+  await assert.rejects(done);
+  await minutes(1);
+  assert.equal(connection.getTrouble(), null, 'nobody asks any more');
+});
+
+test('a post waits for the network, and a server in trouble still ends the tries', async () => {
+  let tries = 0;
+  reachable = false;
+  const posted = withRetries(async () => {
+    tries += 1;
+    if (!reachable) throw new Error('接続できませんでした');
+    return 'posted';
+  });
+  await minutes(5);
+  assert.equal(tries, 1);
+  reachable = true;
+  assert.equal(await posted, 'posted');
+
+  tries = 0;
+  const broken = withRetries(async () => {
+    tries += 1;
+    throw new ApiError(500, 'x');
+  });
+  await assert.rejects(broken);
+  assert.equal(tries, 5);
 });

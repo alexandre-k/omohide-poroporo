@@ -28,10 +28,7 @@ export function useUploadQueue(): UploadQueue {
     queue.subscribe,
     () => queue.getState().items.length > 0,
   );
-  const busy = useSyncExternalStore(queue.subscribe, () => {
-    const { posting, items } = queue.getState();
-    return posting || items.some((i) => ['checking', 'waiting', 'sending'].includes(i.status));
-  });
+  const busy = useQueueBusy(queue);
 
   // Closing the page would lose what is not posted yet.
   useEffect(() => {
@@ -62,6 +59,14 @@ export function useUploadQueue(): UploadQueue {
   }, [busy]);
 
   return queue;
+}
+
+/** Whether anything is on its way or about to be. */
+export function useQueueBusy(queue: UploadQueue): boolean {
+  return useSyncExternalStore(queue.subscribe, () => {
+    const { posting, items } = queue.getState();
+    return posting || items.some((i) => ['checking', 'waiting', 'sending'].includes(i.status));
+  });
 }
 
 export function useQueueState(queue: UploadQueue): QueueState {

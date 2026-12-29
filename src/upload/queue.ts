@@ -14,6 +14,8 @@ const MAX_FAILED_IN_A_ROW = 3;
 /** Looking for duplicates must not keep the files waiting for long. */
 const CHECK_TIMEOUT_MS = 20_000;
 const DEFAULT_CAPTION = '新しい思い出を追加しました。';
+/** How long the end of a batch waits for its notification before it shows. */
+const ANNOUNCE_WAIT_MS = 5_000;
 const UNANNOUNCED_KEY = 'omohide:unannounced';
 const ANNOUNCE_WITHIN_MS = 24 * 3600 * 1000;
 
@@ -143,6 +145,12 @@ export class UploadQueue {
   private stopRequested = false;
   private failedInARow = 0;
   private lastError: unknown;
+  /** Ends the waiting for an answer about duplicates once nothing is picked any more. */
+  private checks = new AbortController();
+  /** Ends the waiting for the next post, but not a post that is under way. */
+  private untilPosted = new AbortController();
+  /** Ends what still goes on for the person who is logging out. */
+  private visit = new AbortController();
   private posted: Array<{ id: string; type: MediaType; quiet: boolean }> = [];
 
   constructor(private readonly deps: QueueDeps) {}
@@ -215,6 +223,9 @@ export class UploadQueue {
   clear(): void {
     for (const item of this.state.items) this.drop(item.id);
     this.posted = [];
+    this.untilPosted.abort();
+    this.visit.abort();
+    this.visit = new AbortController();
     this.set(EMPTY);
   }
 
@@ -253,6 +264,7 @@ export class UploadQueue {
   post(): void {
     if (this.state.posting || this.state.items.length === 0) return;
     this.posted = [];
+    this.untilPosted = new AbortController();
     this.set({ posting: true, postedCount: 0, result: null, pickNotice: null });
     this.retry();
   }
@@ -261,6 +273,7 @@ export class UploadQueue {
   stopPosting(): void {
     if (!this.state.posting) return;
     this.stopRequested = true;
+    this.untilPosted.abort();
     void this.commit();
   }
 
@@ -378,10 +391,14 @@ export class UploadQueue {
           };
         }),
       );
-      const tooLate = new Promise<never>((_, reject) => {
-        setTimeout(() => reject(new Error('too late')), CHECK_TIMEOUT_MS);
-      });
-      return (await Promise.race([this.deps.api.findDuplicates(picked), tooLate])) ?? [];
+      const ask = () => {
+        const tooLate = new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error('too late')), CHECK_TIMEOUT_MS);
+        });
+        return Promise.race([this.deps.api.findDuplicates(picked), tooLate]);
+      };
+      // Without a connection nothing can be sent either, so it costs no time to wait for one.
+      return (await this.deps.withRetries(ask, this.checks.signal, 0)) ?? [];
     } catch {
       // Without an answer everything is taken: a photo twice is better than one missing.
       return [];
@@ -451,7 +468,8 @@ export class UploadQueue {
       const thumb = await job.prepared;
       if (thumb && init.thumb && !job.thumbStored) {
         await withRetries(
-          () => uploadBlob(init.thumb!, thumb, thumb.type, undefined, { signal }),
+          (attempt = signal) =>
+            uploadBlob(init.thumb!, thumb, thumb.type, undefined, { signal: attempt }),
           signal,
         );
         job.thumbStored = true;
@@ -492,6 +510,7 @@ export class UploadQueue {
   private async commitOne(item: UploadItem): Promise<void> {
     const job = this.jobs.get(item.id);
     if (!job?.init) return;
+    const { signal } = this.untilPosted;
     this.update(item.id, { status: 'posting' });
     try {
       const { init } = job;
@@ -509,7 +528,7 @@ export class UploadQueue {
             // The whole batch is announced at the end.
             notify_subscribers: false,
           }),
-        job.stop.signal,
+        signal,
       );
       this.posted.push({ id: moment.id, type: item.type, quiet: job.quiet });
       this.rememberUnannounced();
@@ -518,6 +537,8 @@ export class UploadQueue {
       this.onPosted(moment);
     } catch (err) {
       if (this.deps.isFinal(err)) this.startOver(job);
+      // Stopped while it waited for the network. It is sent, and posting it later goes on from here.
+      else if (signal.aborted) return this.update(item.id, { status: 'sent' });
       this.fail(item.id, err);
     }
   }
@@ -532,19 +553,32 @@ export class UploadQueue {
 
     for (const job of this.jobs.values()) job.quiet ||= this.state.notify && news.length > 0;
     let notification: BatchResult['notification'] = 'off';
-    if (this.state.notify) {
-      notification =
-        news.length === 0 ? 'earlier' : (await this.announce(news)) ? 'told' : 'later';
+    let told: Promise<boolean> | undefined;
+    if (this.state.notify && news.length > 0) {
+      told = this.announce(news);
+      const soon = new Promise<false>((resolve) => {
+        setTimeout(() => resolve(false), ANNOUNCE_WAIT_MS);
+      });
+      notification = (await Promise.race([told, soon])) ? 'told' : 'later';
+    } else if (this.state.notify) {
+      notification = 'earlier';
     }
     const videos = posted.filter((p) => p.type === 'video').length;
     const result = { photos: posted.length - videos, videos, notification };
     this.set({ result, skipped: [], postedCount: 0, ...(this.state.items.length === 0 && { caption: '' }) });
     this.onFinished(result);
+    if (notification !== 'later') return;
+    // Not waited for: the next batch can be posted meanwhile.
+    void told?.then((ok) => {
+      if (ok && this.state.result === result) {
+        this.set({ result: { ...result, notification: 'told' } });
+      }
+    });
   }
 
   private async announce(ids: string[]): Promise<boolean> {
     try {
-      await this.deps.withRetries(() => this.deps.api.announceMoments(ids));
+      await this.deps.withRetries(() => this.deps.api.announceMoments(ids), this.visit.signal);
     } catch (err) {
       if (!this.deps.isFinal(err)) return false;
     }
@@ -602,6 +636,9 @@ export class UploadQueue {
     const item = this.state.items.find((i) => i.id === id);
     if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
     this.set({ items: this.state.items.filter((i) => i.id !== id) });
+    if (this.state.items.length > 0) return;
+    this.checks.abort();
+    this.checks = new AbortController();
   }
 
   private idsWith(status: ItemStatus): string[] {

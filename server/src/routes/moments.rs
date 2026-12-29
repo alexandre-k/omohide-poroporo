@@ -700,13 +700,7 @@ pub async fn commit_moment(
     let mut upload = load_owned_upload(&state, &req.upload_id, &auth.member.id).await?;
     if upload.status == "committed" {
         // Sent again because the first answer got lost.
-        let row = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE object_key = ?")
-            .bind(&upload.object_key)
-            .fetch_optional(&state.db)
-            .await?
-            .ok_or_else(|| AppError::BadRequest("Upload already committed".into()))?;
-        let mut hydrated = hydrate_moments(&state, vec![row]).await?;
-        return Ok(Json(hydrated.pop().unwrap()));
+        return posted_before(&state, &upload.object_key).await;
     }
 
     // Only the browser says that it sent the file, so ask the storage service.
@@ -752,7 +746,20 @@ pub async fn commit_moment(
     }
 
     // In one step, so that filing in Drive never sees a moment without its people.
-    let mut tx = state.db.begin().await?;
+    let mut tx = state.db.begin_with("BEGIN IMMEDIATE").await?;
+    // On a bad connection the same request can arrive again while the first is still at work.
+    let first = sqlx::query(
+        "UPDATE uploads SET status = 'committed', object_key = ?
+         WHERE id = ? AND status != 'committed'",
+    )
+    .bind(&upload.object_key)
+    .bind(&upload.id)
+    .execute(&mut *tx)
+    .await?;
+    if first.rows_affected() == 0 {
+        drop(tx);
+        return posted_before(&state, &upload.object_key).await;
+    }
     sqlx::query(
         "INSERT INTO moments (id, author_id, media_type, duration_sec, title, caption, storage_backend, object_key, thumb_object_key, mime_type, captured_at, date_is_guess, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -781,11 +788,6 @@ pub async fn commit_moment(
             .await?;
     }
 
-    sqlx::query("UPDATE uploads SET status = 'committed', object_key = ? WHERE id = ?")
-        .bind(&upload.object_key)
-        .bind(&upload.id)
-        .execute(&mut *tx)
-        .await?;
     tx.commit().await?;
     state.album_sync.notify_one();
 
@@ -798,6 +800,16 @@ pub async fn commit_moment(
         .fetch_one(&state.db)
         .await?;
     let mut hydrated = hydrate_moments(&state, vec![row]).await?;
+    Ok(Json(hydrated.pop().unwrap()))
+}
+
+async fn posted_before(state: &AppState, object_key: &str) -> Result<Json<MomentDto>, AppError> {
+    let row = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE object_key = ?")
+        .bind(object_key)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::BadRequest("Upload already committed".into()))?;
+    let mut hydrated = hydrate_moments(state, vec![row]).await?;
     Ok(Json(hydrated.pop().unwrap()))
 }
 
