@@ -98,7 +98,9 @@ export function LoginScreen({
 
             <div className="flex flex-col gap-gutter-xs text-center lg:text-left px-gutter-sm lg:px-0">
               <h1 className="font-headline text-headline-lg-mobile lg:text-display-lg text-light-on-surface text-balance">
-                家族の思い出を、ひとつのアルバムに。
+                {/* Each half stays whole, so a line never ends inside a word. */}
+                <span className="inline-block">家族の思い出を、</span>
+                <span className="inline-block">ひとつのアルバムに。</span>
               </h1>
               <p className="font-body text-body-md lg:text-body-lg text-light-on-surface-variant text-pretty max-w-xl mx-auto lg:mx-0">
                 LINEアカウントでログインして、写真や動画を家族と安全に共有できます。

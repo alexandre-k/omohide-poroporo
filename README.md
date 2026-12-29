@@ -26,6 +26,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
 - **Add Up to 100 at Once** — Files start sending as soon as they are picked. Meanwhile, pick a name and tap everything that person is in. Each file keeps the date it was taken, and the family gets one notification for the whole batch.
+- **No Duplicates** — A picked file that is byte for byte in the album already is left out, with a way to add it anyway. A post from the same second is only marked, because phones often convert a video each time it is picked.
 - **Edit & Delete** — Correct a caption, the people in a photo or its date, and delete photos, albums, share links and news entries, always after a confirmation ([details](#editing-and-deleting)).
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
