@@ -1,0 +1,198 @@
+<div align="center">
+
+# おもひでぽろぽろ (Omohide Poroporo)
+
+**A warm, private family photo & video album built for everyday sharing.**
+
+LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts · Minimal Rust API on k3s
+
+[![React](https://img.shields.io/badge/Frontend-React%2019%20%2B%20Vite-61DAFB?logo=react&logoColor=white)](./src)
+[![Rust](https://img.shields.io/badge/Backend-Rust%20%2B%20axum-DEA584?logo=rust&logoColor=white)](./server)
+[![Storage](https://img.shields.io/badge/Storage-Google%20Drive%20%7C%20S3-4285F4?logo=googledrive&logoColor=white)](./server/src/storage)
+[![Deploy](https://img.shields.io/badge/Deploy-k3s%20%2B%20Cloudflare%20Tunnel-326CE5?logo=kubernetes&logoColor=white)](./deploy/k3s)
+
+<br />
+
+<img src="docs/assets/demo.gif" alt="Omohide Poroporo app walkthrough demo" width="380" />
+
+</div>
+
+---
+
+## Features
+
+- **Private Family Space (Single-Family)** — Invite-code onboarding bound to family members so only invited relatives can browse and upload.
+- **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
+- **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
+- **Swappable Media Storage (`STORAGE_BACKEND`)** —
+  - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), resumable uploads, and HTTP `Range` streaming for smooth video seeking.
+  - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
+- **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
+- **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
+- **Minimal Footprint** — Static SPA built for CDN hosting + a single tiny Rust (`axum`) API binary backed by SQLite (WAL mode).
+
+---
+
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="20%">
+      <img src="docs/assets/01-login.png" alt="LINE Login screen" /><br />
+      <sub><b>Sign In</b><br />LINE Login & invite code</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/assets/02-timeline.png" alt="Family timeline" /><br />
+      <sub><b>Timeline</b><br />Filter by family member</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/assets/03-albums.png" alt="Individual member albums" /><br />
+      <sub><b>Albums</b><br />Auto-grouped by person</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/assets/04-upload.png" alt="Upload photo or video" /><br />
+      <sub><b>Upload</b><br />Thumbnails & progress bar</sub>
+    </td>
+    <td align="center" width="20%">
+      <img src="docs/assets/05-notifications.png" alt="Notifications and subscriptions" /><br />
+      <sub><b>Notifications</b><br />LINE Messaging & ntfy</sub>
+    </td>
+  </tr>
+</table>
+
+---
+
+## Architecture
+
+```mermaid
+flowchart LR
+  Browser["Browser (React + Vite SPA)"]
+  CDN["CDN Hosting"]
+  Traefik["k3s Ingress / Cloudflare Tunnel"]
+  API["Rust / axum API"]
+  DB[("SQLite (WAL, PVC)")]
+  LINE["LINE Login v2.1"]
+  GDrive["Google Drive API v3\n(drive.file OAuth)"]
+  S3["AWS S3 / R2 / MinIO\n(Presigned PUT/GET)"]
+  LINEMsg["LINE Messaging API"]
+  Ntfy["ntfy"]
+
+  CDN --> Browser
+  Browser -- "HTTPS /api/*" --> Traefik --> API
+  Browser -- "OAuth Redirect" --> LINE
+  API -- "Token Exchange" --> LINE
+  API --> DB
+  API -- "STORAGE_BACKEND=gdrive" --> GDrive
+  API -- "STORAGE_BACKEND=s3" --> S3
+  Browser -. "Direct upload/download (S3)" .-> S3
+  API -. "Async push" .-> LINEMsg
+  API -. "Async push" .-> Ntfy
+```
+
+---
+
+## Quick Start (Local Development)
+
+### 1. Environment variables
+
+Copy `.env.example` and fill in your credentials:
+
+```bash
+cp .env.example .env
+```
+
+### 2. Google Drive refresh token (one-time, when `STORAGE_BACKEND=gdrive`)
+
+Personal Google AI Pro accounts cannot use standalone Service Accounts (which have 0 bytes of Drive quota). Instead, authorize once with the owner account using the narrow `https://www.googleapis.com/auth/drive.file` scope:
+
+```bash
+cd server
+GDRIVE_CLIENT_ID=... GDRIVE_CLIENT_SECRET=... cargo run -- gdrive-auth
+```
+
+> **Tip:** Switch your Google Cloud OAuth consent screen to **In production** so the refresh token does not expire every 7 days.
+
+### 3. Run the Rust API server
+
+```bash
+cd server
+cargo run
+```
+
+The API listens on `http://127.0.0.1:8080` with `/healthz` ready for probes.
+
+### 4. Run the frontend
+
+```bash
+bun install
+bun run dev
+```
+
+Vite proxies `/api/*` to `http://127.0.0.1:8080` automatically during local development.
+
+### Verification
+
+```bash
+bun run lint && bun run build
+cd server && cargo test
+```
+
+---
+
+## Switching Storage to AWS S3
+
+No frontend changes are needed — update your server config:
+
+```env
+STORAGE_BACKEND=s3
+S3_BUCKET=your-family-bucket
+S3_REGION=ap-northeast-1
+# Optional for R2 / MinIO / Backblaze B2:
+S3_ENDPOINT_URL=
+S3_FORCE_PATH_STYLE=false
+```
+
+In `s3` mode, the API issues short-lived presigned `PUT` and `GET` URLs so photo/video bytes travel directly between the browser and your bucket.
+
+---
+
+## Deployment on k3s
+
+Standalone k3s manifests and a minimal API-only container image are included:
+
+- [`Dockerfile`](./Dockerfile) — multi-stage Rust release build on `debian:bookworm-slim` (runs as non-root UID `10001`).
+- [`deploy/k3s/`](./deploy/k3s/) — Kustomize manifests (`Deployment`, `Service`, `Ingress`, `PersistentVolumeClaim`, `ConfigMap`, `secret.example.yaml`).
+
+For homelab GitOps deployments, the app is configured to run under the `omohide-poroporo` namespace with:
+- Restricted Pod Security Admission (`enforce: restricted`, read-only root filesystem)
+- Zero-trust `NetworkPolicy` (ingress from Traefik & `cloudflared`; egress to DNS and HTTPS `:443`)
+- LAN access at `http://omohide-poroporo.home.arpa`
+- Public access via Cloudflare Tunnel at `https://omohide-poroporo.packetwraith.site`
+
+---
+
+## Project Layout
+
+```text
+.
+├── src/                  # React 19 + Vite + Tailwind v4 SPA
+│   ├── api/client.ts     # Typed API client + XHR upload progress
+│   ├── components/       # Timeline, Albums, Upload, Login, Notifications, Modals
+│   └── utils/media.ts    # Client-side WebP thumbnailing & video duration extraction
+├── server/               # API-only Rust (axum) backend
+│   ├── migrations/       # Single-family SQLite schema
+│   └── src/
+│       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
+│       ├── notify/       # LINE Messaging API + ntfy async dispatcher
+│       ├── routes/       # REST API endpoints + Range media streaming
+│       └── storage/      # StorageProvider trait (Google Drive + AWS S3)
+├── deploy/k3s/           # Standalone Kustomize manifests
+├── docs/assets/          # README screenshots & animated demo GIF
+└── Dockerfile            # Minimal non-root Rust API container
+```
+
+---
+
+## License
+
+Private family project. Customize and self-host freely.
