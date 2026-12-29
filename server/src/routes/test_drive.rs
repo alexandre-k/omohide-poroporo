@@ -450,12 +450,17 @@ async fn read(
         .into_response();
     }
     let data = node.content.clone();
-    if headers.get(header::RANGE).is_some_and(|r| r == "bytes=0-9") {
-        let range = format!("bytes 0-9/{}", data.len());
+    if let Some(range) = headers.get(header::RANGE) {
+        let range = range.to_str().unwrap().strip_prefix("bytes=").unwrap();
+        let (start, last) = range.split_once('-').unwrap();
+        let start: usize = start.parse().unwrap();
+        let end = last.parse().map_or(data.len(), |last: usize| last + 1);
+        let end = end.min(data.len());
+        let range = format!("bytes {start}-{}/{}", end - 1, data.len());
         return (
             StatusCode::PARTIAL_CONTENT,
             [(header::CONTENT_RANGE, range)],
-            data.slice(0..10),
+            data.slice(start..end),
         )
             .into_response();
     }
