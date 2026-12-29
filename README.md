@@ -25,7 +25,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
-  - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), resumable uploads, and HTTP `Range` streaming for smooth video seeking.
+  - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), resumable uploads, and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
@@ -134,6 +134,26 @@ The OAuth client is one from Google Cloud > Credentials (type **Desktop app**), 
 
 > **Tip:** Switch your Google Cloud OAuth consent screen to **In production** so the refresh token does not expire every 7 days.
 
+#### Folders in Google Drive
+
+```text
+おもひでぽろぽろ/
+├── はなこ/
+│   └── 2026-12/
+│       ├── 2026-12-29 2232 3f9a1c.jpg
+│       └── 2026-12-30 0915 b07d42.mov      (shortcut to たろう's file)
+├── たろう/
+│   └── 2026-12/
+│       └── 2026-12-30 0915 b07d42.mov
+└── アプリ用データ/                           (the app's own: thumbnails, uploads not posted yet)
+```
+
+- A photo goes under the person tagged in it. With several people it is stored once, with the first of them in the family list, and the others get a shortcut. With no one tagged it goes under whoever uploaded it.
+- Folder names are the short names in `FAMILY_MEMBERS` and follow a change there. Dates and times are Japanese time.
+- Filing happens in the background after the post. The server files whatever is not in place yet when it starts, after every post or delete, and every 10 minutes, so photos from an older version move in by themselves and a Drive error only delays it.
+- Files keep their Drive id, so you can rename or move files and folders in Drive yourself; the app still plays them and does not move them back. Moving a file to the trash removes it from the app too, once Drive empties the trash.
+- The server never deletes a folder: with `drive.file` it cannot see what else is in there. Month folders that an older version left at the top of the Drive stay behind without the app's files, for you to delete.
+
 ### 3. Run the Rust API server
 
 ```bash
@@ -216,7 +236,7 @@ App credentials (LINE, Google Drive) and the family's names live in `homelab-git
 │       ├── family.rs     # FAMILY_MEMBERS parser
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher
 │       ├── routes/       # REST API endpoints + Range media streaming
-│       └── storage/      # StorageProvider trait (Google Drive + AWS S3)
+│       └── storage/      # StorageProvider trait (Google Drive + AWS S3), folders in Drive
 ├── deploy/k3s/           # Standalone Kustomize manifests
 ├── docs/assets/          # README screenshots & animated demo GIF
 └── Dockerfile            # Minimal non-root container (API + SPA)

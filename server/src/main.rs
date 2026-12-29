@@ -17,7 +17,7 @@ use crate::{
     config::Config,
     notify::NotificationDispatcher,
     state::AppState,
-    storage::{build_storage, gdrive},
+    storage::{build_storage, gdrive, spawn_album_sync},
 };
 
 #[tokio::main]
@@ -40,7 +40,7 @@ async fn main() -> Result<()> {
         .user_agent("omohide-poroporo-server/0.1")
         .build()?;
 
-    let storage = build_storage(&config, http.clone()).await?;
+    let storage = build_storage(&config, http.clone(), pool.clone()).await?;
     let notifier = Arc::new(NotificationDispatcher::from_config(&config, http.clone()));
 
     tracing::info!(
@@ -59,7 +59,9 @@ async fn main() -> Result<()> {
         storage,
         notifier,
         join_limiter: Arc::default(),
+        album_sync: Arc::default(),
     };
+    spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());
 
     let router = routes::build_router(app_state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;

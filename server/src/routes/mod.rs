@@ -5,11 +5,15 @@ pub mod notifications;
 pub mod shares;
 
 #[cfg(test)]
+mod album_folder_tests;
+#[cfg(test)]
 mod drive_tests;
 #[cfg(test)]
 mod family_tests;
 #[cfg(test)]
 mod test_app;
+#[cfg(test)]
+mod test_drive;
 
 use axum::{
     Json, Router,

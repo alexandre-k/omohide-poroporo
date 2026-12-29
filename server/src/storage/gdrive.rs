@@ -1,4 +1,8 @@
-use std::{collections::HashMap, sync::Arc};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::Arc,
+    time::Duration as StdDuration,
+};
 
 use async_trait::async_trait;
 use axum::{
@@ -7,7 +11,9 @@ use axum::{
     response::Response,
 };
 use chrono::{Duration, Utc};
+use futures_util::StreamExt;
 use serde::Deserialize;
+use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
 use crate::{
@@ -15,10 +21,14 @@ use crate::{
     error::AppError,
 };
 
-use super::{StorageProvider, UploadHint, UploadTarget};
+use super::{StorageProvider, UploadHint, UploadTarget, gdrive_album::Folder};
 
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const GOOGLE_API_URL: &str = "https://www.googleapis.com";
+const METADATA_TIMEOUT: StdDuration = StdDuration::from_secs(30);
+
+pub(super) const FOLDER_MIME: &str = "application/vnd.google-apps.folder";
+pub(super) const SHORTCUT_MIME: &str = "application/vnd.google-apps.shortcut";
 
 pub const GDRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 
@@ -40,28 +50,45 @@ struct DriveFileMeta {
 }
 
 #[derive(Debug, Deserialize)]
-struct DriveFileList {
-    files: Vec<DriveFileMeta>,
+struct GeneratedIds {
+    ids: Vec<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub(super) struct DriveMetadata {
+    pub name: String,
+    /// Empty when the file is in a folder that this app may not see.
+    #[serde(default)]
+    pub parents: Vec<String>,
+    #[serde(default)]
+    pub trashed: bool,
 }
 
 pub struct GDriveStorage {
-    cfg: GDriveConfig,
+    pub(super) cfg: GDriveConfig,
+    pub(super) db: SqlitePool,
     http: reqwest::Client,
     token_url: String,
     api_url: String,
     token_cache: Arc<Mutex<Option<CachedToken>>>,
-    folder_cache: Arc<Mutex<HashMap<String, String>>>,
+    pub(super) folder_lock: Mutex<()>,
+    pub(super) sync_lock: Mutex<()>,
+    /// Files found gone or in the trash since the start, so they are not looked up every time.
+    pub(super) left_alone: Mutex<HashSet<String>>,
 }
 
 impl GDriveStorage {
-    pub fn new(cfg: GDriveConfig, http: reqwest::Client) -> Self {
+    pub fn new(cfg: GDriveConfig, http: reqwest::Client, db: SqlitePool) -> Self {
         Self {
             cfg,
+            db,
             http,
             token_url: GOOGLE_TOKEN_URL.to_string(),
             api_url: GOOGLE_API_URL.to_string(),
             token_cache: Arc::new(Mutex::new(None)),
-            folder_cache: Arc::new(Mutex::new(HashMap::new())),
+            folder_lock: Mutex::default(),
+            sync_lock: Mutex::default(),
+            left_alone: Mutex::default(),
         }
     }
 
@@ -130,98 +157,131 @@ impl GDriveStorage {
         Ok(data.access_token)
     }
 
-    async fn ensure_folder(&self, parent_id: &str, name: &str) -> Result<String, AppError> {
-        let cache_key = format!("{parent_id}/{name}");
-        if let Some(id) = self.folder_cache.lock().await.get(&cache_key).cloned() {
-            return Ok(id);
-        }
-
+    /// Sends a metadata request and returns the answer, or None for a 404.
+    async fn request(
+        &self,
+        what: &str,
+        req: reqwest::RequestBuilder,
+    ) -> Result<Option<reqwest::Response>, AppError> {
         let token = self.access_token().await?;
-        let q = format!(
-            "mimeType='application/vnd.google-apps.folder' and name='{}' and '{}' in parents and trashed=false",
-            name.replace('\'', "\\'"),
-            parent_id.replace('\'', "\\'")
-        );
-
-        let search_resp = self
-            .http
-            .get(self.files_url())
+        let resp = req
             .bearer_auth(&token)
-            .query(&[
-                ("q", q.as_str()),
-                ("fields", "files(id)"),
-                ("pageSize", "1"),
-            ])
+            .timeout(METADATA_TIMEOUT)
             .send()
             .await
-            .map_err(|e| AppError::Storage(format!("Drive folder lookup failed: {e}")))?;
-
-        if !search_resp.status().is_success() {
-            let status = search_resp.status();
-            let body = search_resp.text().await.unwrap_or_default();
+            .map_err(|e| AppError::Storage(format!("Drive {what} failed: {e}")))?;
+        let status = resp.status();
+        if status == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        if !status.is_success() {
+            let body = resp.text().await.unwrap_or_default();
             return Err(AppError::Storage(format!(
-                "Drive folder lookup HTTP {status}: {body}"
+                "Drive {what} HTTP {status}: {body}"
             )));
         }
-
-        let list: DriveFileList = search_resp
-            .json()
-            .await
-            .map_err(|e| AppError::Storage(format!("Invalid Drive list response: {e}")))?;
-
-        let folder_id = if let Some(existing) = list.files.into_iter().next() {
-            existing.id
-        } else {
-            let create_body = serde_json::json!({
-                "name": name,
-                "mimeType": "application/vnd.google-apps.folder",
-                "parents": [parent_id],
-            });
-            let create_resp = self
-                .http
-                .post(self.files_url())
-                .bearer_auth(&token)
-                .query(&[("fields", "id")])
-                .json(&create_body)
-                .send()
-                .await
-                .map_err(|e| AppError::Storage(format!("Drive folder create failed: {e}")))?;
-
-            if !create_resp.status().is_success() {
-                let status = create_resp.status();
-                let body = create_resp.text().await.unwrap_or_default();
-                return Err(AppError::Storage(format!(
-                    "Drive folder create HTTP {status}: {body}"
-                )));
-            }
-
-            let created: DriveFileMeta = create_resp.json().await.map_err(|e| {
-                AppError::Storage(format!("Invalid Drive folder create response: {e}"))
-            })?;
-            created.id
-        };
-
-        self.folder_cache
-            .lock()
-            .await
-            .insert(cache_key, folder_id.clone());
-        Ok(folder_id)
+        Ok(Some(resp))
     }
 
-    async fn resolve_parent_and_filename(
-        &self,
-        object_key: &str,
-    ) -> Result<(String, String), AppError> {
-        let segments: Vec<&str> = object_key.split('/').filter(|s| !s.is_empty()).collect();
-        let (filename, folders) = segments
-            .split_last()
-            .ok_or_else(|| AppError::BadRequest("Empty object key".into()))?;
+    /// An id for something that is about to be made. `kind` is "files" (also folders) or
+    /// "shortcuts".
+    pub(super) async fn new_id(&self, kind: &str) -> Result<String, AppError> {
+        let req = self
+            .http
+            .get(format!("{}/generateIds", self.files_url()))
+            .query(&[("count", "1"), ("space", "drive"), ("type", kind)]);
+        let missing = || AppError::Storage("Drive gave no id".into());
+        let ids: GeneratedIds = self
+            .request("id request", req)
+            .await?
+            .ok_or_else(missing)?
+            .json()
+            .await
+            .map_err(|e| AppError::Storage(format!("Invalid Drive id response: {e}")))?;
+        ids.ids.into_iter().next().ok_or_else(missing)
+    }
 
-        let mut parent_id = self.cfg.root_folder_id.clone();
-        for folder in folders {
-            parent_id = self.ensure_folder(&parent_id, folder).await?;
+    /// Makes a folder or a shortcut.
+    pub(super) async fn create(&self, metadata: serde_json::Value) -> Result<(), AppError> {
+        let req = self
+            .http
+            .post(self.files_url())
+            .query(&[("fields", "id")])
+            .json(&metadata);
+        self.request("create", req)
+            .await?
+            .ok_or_else(|| AppError::Storage("Drive create: the parent folder is gone".into()))?;
+        Ok(())
+    }
+
+    /// None when there is no such file, or none that this app may see.
+    pub(super) async fn metadata(&self, id: &str) -> Result<Option<DriveMetadata>, AppError> {
+        let req = self
+            .http
+            .get(format!("{}/{id}", self.files_url()))
+            .query(&[("fields", "name,parents,trashed")]);
+        match self.request("lookup", req).await? {
+            Some(resp) => resp
+                .json()
+                .await
+                .map(Some)
+                .map_err(|e| AppError::Storage(format!("Invalid Drive lookup response: {e}"))),
+            None => Ok(None),
         }
-        Ok((parent_id, (*filename).to_string()))
+    }
+
+    /// Moves a file (to the first, from the second) and/or renames it.
+    pub(super) async fn update_file(
+        &self,
+        id: &str,
+        parents: Option<(&str, &[String])>,
+        name: Option<&str>,
+    ) -> Result<(), AppError> {
+        let mut query = vec![("fields", "id".to_string())];
+        if let Some((to, from)) = parents {
+            query.push(("addParents", to.to_string()));
+            if !from.is_empty() {
+                query.push(("removeParents", from.join(",")));
+            }
+        }
+        let body = match name {
+            Some(name) => serde_json::json!({ "name": name }),
+            None => serde_json::json!({}),
+        };
+        let req = self
+            .http
+            .patch(format!("{}/{id}", self.files_url()))
+            .query(&query)
+            .json(&body);
+        self.request("update", req)
+            .await?
+            .ok_or_else(|| AppError::Storage("Drive update: the file is gone".into()))?;
+        Ok(())
+    }
+
+    /// The Drive id for an upload, and whether it was given out before.
+    async fn id_for_upload(&self, object_key: &str) -> Result<(String, bool), AppError> {
+        let known: Option<String> =
+            sqlx::query_scalar("SELECT drive_id FROM drive_uploads WHERE object_key = ?")
+                .bind(object_key)
+                .fetch_optional(&self.db)
+                .await?;
+        if let Some(id) = known {
+            return Ok((id, true));
+        }
+        let id = self.new_id("files").await?;
+        sqlx::query("INSERT INTO drive_uploads (object_key, drive_id) VALUES (?, ?)")
+            .bind(object_key)
+            .bind(&id)
+            .execute(&self.db)
+            .await?;
+        Ok((id, false))
+    }
+
+    async fn delete_file(&self, id: &str) -> Result<(), AppError> {
+        let req = self.http.delete(format!("{}/{id}", self.files_url()));
+        self.request("delete", req).await?;
+        Ok(())
     }
 }
 
@@ -252,10 +312,25 @@ impl StorageProvider for GDriveStorage {
         body: Body,
         content_length: Option<u64>,
     ) -> Result<String, AppError> {
-        let (parent_id, filename) = self.resolve_parent_and_filename(&hint.object_key).await?;
+        // Already a Drive id: this upload arrived before.
+        if !hint.object_key.contains('/') {
+            discard(body).await;
+            return Ok(hint.object_key.clone());
+        }
+        // The same id every time, so sending an upload again cannot store it twice.
+        let (id, sent_before) = self.id_for_upload(&hint.object_key).await?;
+        let folder = Folder::for_upload(hint.is_thumb);
+        if sent_before && self.metadata(&id).await?.is_some() {
+            discard(body).await;
+            self.remember_filed(&id, &folder.key(), None).await?;
+            return Ok(id);
+        }
+        let parent_id = self.folder(&folder, &mut HashMap::new()).await?;
+        let filename = hint.object_key.rsplit('/').next().unwrap_or_default();
         let token = self.access_token().await?;
 
         let metadata = serde_json::json!({
+            "id": id,
             "name": filename,
             "parents": [parent_id],
         });
@@ -317,6 +392,7 @@ impl StorageProvider for GDriveStorage {
             .await
             .map_err(|e| AppError::Storage(format!("Invalid Drive file metadata response: {e}")))?;
 
+        self.remember_filed(&meta.id, &folder.key(), None).await?;
         Ok(meta.id)
     }
 
@@ -373,26 +449,35 @@ impl StorageProvider for GDriveStorage {
             .map_err(|e| AppError::Internal(anyhow::anyhow!("response build failed: {e}")))
     }
 
+    /// What Drive refuses to delete now is tried again by `sync_album`.
     async fn delete_object(&self, object_key: &str) -> Result<(), AppError> {
-        let token = self.access_token().await?;
-        let url = format!("{}/{object_key}", self.files_url());
-        let resp = self
-            .http
-            .delete(url)
-            .bearer_auth(&token)
-            .send()
-            .await
-            .map_err(|e| AppError::Storage(format!("Drive delete failed: {e}")))?;
-
-        if !resp.status().is_success() && resp.status() != reqwest::StatusCode::NOT_FOUND {
-            let status = resp.status();
-            let body = resp.text().await.unwrap_or_default();
-            return Err(AppError::Storage(format!(
-                "Drive delete HTTP {status}: {body}"
-            )));
+        // Not a Drive id: the upload was reserved but never arrived.
+        if object_key.contains('/') {
+            return Ok(());
         }
-        Ok(())
+        let deleted = self.delete_file(object_key).await;
+        let sql: &[&str] = match deleted {
+            Ok(()) => &[
+                "DELETE FROM drive_files WHERE drive_id = ?",
+                "DELETE FROM drive_pending_deletes WHERE drive_id = ?",
+            ],
+            Err(_) => &["INSERT OR IGNORE INTO drive_pending_deletes (drive_id) VALUES (?)"],
+        };
+        for sql in sql {
+            sqlx::query(sql).bind(object_key).execute(&self.db).await?;
+        }
+        deleted
     }
+
+    async fn sync_album(&self) -> Result<(), AppError> {
+        self.sync().await
+    }
+}
+
+/// Reads a body to its end, so that the browser gets the answer and not a closed connection.
+async fn discard(body: Body) {
+    let mut chunks = body.into_data_stream();
+    while let Some(Ok(_)) = chunks.next().await {}
 }
 
 /// Interactive helper URL builder for `omohide-server gdrive-auth`.
