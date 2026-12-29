@@ -224,7 +224,7 @@ impl ShareLink {
                 "SELECT m.* FROM moments m
                  JOIN moment_people mp ON mp.moment_id = m.id
                  WHERE mp.member_id = ?
-                 ORDER BY m.created_at DESC",
+                 ORDER BY m.captured_at DESC, m.rowid DESC",
             )
             .bind(self.targets.first())
             .fetch_all(&state.db)

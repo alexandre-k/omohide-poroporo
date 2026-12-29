@@ -1,5 +1,5 @@
 import { api } from '../api/client';
-import { countLabel, lastDayLabel } from '../shared/sharedLink';
+import { itemsLabel, lastDayLabel } from '../shared/sharedLink';
 import type { FamilyMember, MomentItem, ShareSheetPayload } from '../types';
 
 type Target = Parameters<typeof api.createShare>[0];
@@ -45,7 +45,7 @@ export function albumShareSheet(member: FamilyMember): Promise<ShareSheetPayload
 }
 
 export function momentShareSheet(items: MomentItem[]): Promise<ShareSheetPayload> {
-  const what = countLabel(items);
+  const what = itemsLabel(items);
   return shareSheet(
     { scope: items.length === 1 ? 'moment' : 'bundle', target_ids: items.map((i) => i.id) },
     { title: `${what}を共有`, what, hint: '名前やコメントは相手に見えません。' },

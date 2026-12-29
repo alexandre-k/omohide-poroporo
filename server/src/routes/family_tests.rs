@@ -26,6 +26,7 @@ async fn names_stay_hidden_until_the_invite_code_is_given() {
             ("GET", "/api/family"),
             ("GET", "/api/albums/hanako"),
             ("GET", "/api/moments"),
+            ("GET", "/api/moments/m-1"),
             ("GET", "/api/notifications"),
             ("GET", "/api/subscribers"),
             ("POST", "/api/auth/join/options"),

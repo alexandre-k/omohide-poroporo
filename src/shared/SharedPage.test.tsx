@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { SharedView, type SharedState } from './SharedPage';
-import { countLabel, lastDayLabel, type SharedMoment } from './sharedLink';
+import { itemsLabel, lastDayLabel, type SharedMoment } from './sharedLink';
 
 const page = (state: SharedState) =>
   renderToStaticMarkup(<SharedView state={state} onRetry={() => undefined} />);
@@ -17,7 +17,7 @@ const END = Date.UTC(2027, 0, 28, 14, 59, 59) / 1000;
 test('a visitor sees every shared photo and until when', () => {
   const moments = [moment('photo', 'a'), moment('video', 'b')];
   const html = page({ step: 'open', shared: { expires_at: END, moments } });
-  assert.match(html, /写真1枚・動画1本/);
+  assert.match(html, /写真1枚と動画1本/);
   assert.match(html, /1月28日まで見られます/);
   assert.equal(html.match(/<img /g)?.length, 2);
   assert.match(html, /src="\/api\/media\/b\?share=t&amp;variant=thumb"/);
@@ -38,9 +38,9 @@ test('a visitor is told what is wrong with a link', () => {
 test('counts and dates read naturally', () => {
   const photo = { type: 'photo' } as const;
   const video = { type: 'video' } as const;
-  assert.equal(countLabel([photo, photo]), '写真2枚');
-  assert.equal(countLabel([video]), '動画1本');
-  assert.equal(countLabel([photo, video, photo]), '写真2枚・動画1本');
+  assert.equal(itemsLabel([photo, photo]), '写真2枚');
+  assert.equal(itemsLabel([video]), '動画1本');
+  assert.equal(itemsLabel([photo, video, photo]), '写真2枚と動画1本');
   assert.equal(lastDayLabel(END), '1月28日');
   assert.equal(lastDayLabel(END + 1), '1月29日');
 });

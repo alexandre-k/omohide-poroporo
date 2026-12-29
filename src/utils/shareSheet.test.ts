@@ -37,7 +37,7 @@ test('the share sheet says what the link opens and until when', async () => {
 
   const items = await momentShareSheet([item('a', 'photo'), item('b', 'video')]);
   assert.deepEqual(sent, { scope: 'bundle', target_ids: ['a', 'b'] });
-  assert.equal(items.title, '写真1枚・動画1本を共有');
+  assert.equal(items.title, '写真1枚と動画1本を共有');
   assert.doesNotMatch(items.subtitle, /これから追加/);
   // What the other person gets with the link names nobody.
   assert.doesNotMatch(album.message + items.message, /太郎|たろう/);

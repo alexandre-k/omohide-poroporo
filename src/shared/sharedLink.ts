@@ -1,4 +1,5 @@
 import type { MediaType } from '../types';
+import { countLabel } from '../upload/labels';
 
 /** One photo or video, as the server tells it to someone outside the family. */
 export interface SharedMoment {
@@ -13,13 +14,10 @@ export interface SharedMoments {
   moments: SharedMoment[];
 }
 
-/** 「写真2枚・動画1本」 */
-export function countLabel(items: { type: MediaType }[]): string {
+/** 「写真2枚と動画1本」 */
+export function itemsLabel(items: { type: MediaType }[]): string {
   const videos = items.filter((item) => item.type === 'video').length;
-  const photos = items.length - videos;
-  return [photos > 0 && `写真${photos}枚`, videos > 0 && `動画${videos}本`]
-    .filter(Boolean)
-    .join('・');
+  return countLabel(items.length - videos, videos);
 }
 
 /** 「1月28日」, wherever the reader is. */

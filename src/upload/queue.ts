@@ -1,0 +1,474 @@
+import type { InitUploadResponse, api, uploadBlobWithProgress } from '../api/client';
+import type { MediaType, MemberId, MomentItem } from '../types';
+import type { PreparedThumbnail } from '../utils/media';
+import type { sendFile, isFinal, withRetries } from './sendFile';
+import type { TakenAt } from './takenAt';
+
+/** The most files at once. The server announces at most as many together. */
+export const MAX_BATCH = 100;
+/** Files sent at the same time: enough to fill the waits between small photos. */
+const PARALLEL = 2;
+/** After this many files in a row that could not be sent, the rest is not tried. */
+const MAX_FAILED_IN_A_ROW = 3;
+const DEFAULT_CAPTION = '新しい思い出を追加しました。';
+const UNANNOUNCED_KEY = 'omohide:unannounced';
+const ANNOUNCE_WITHIN_MS = 24 * 3600 * 1000;
+
+export type ItemStatus = 'waiting' | 'sending' | 'sent' | 'posting' | 'failed';
+
+export interface UploadItem {
+  id: string;
+  file: File;
+  type: MediaType;
+  status: ItemStatus;
+  sentBytes: number;
+  /** A small picture. Undefined while it is being made, null when there is none. */
+  previewUrl?: string | null;
+  durationSec?: number;
+  takenAt?: TakenAt;
+  people: MemberId[];
+  /** Empty: the shared comment. */
+  caption: string;
+  error?: string;
+}
+
+export interface BatchResult {
+  photos: number;
+  videos: number;
+  /** told: one notification went out. later: it could not be sent yet. */
+  notification: 'told' | 'later' | 'off' | 'earlier';
+}
+
+export interface QueueState {
+  items: UploadItem[];
+  caption: string;
+  notify: boolean;
+  /** Post was pressed: whatever has been sent is posted. */
+  posting: boolean;
+  postedCount: number;
+  /** What happened to the files picked last, when not all were taken. */
+  pickNotice: string | null;
+  result: BatchResult | null;
+}
+
+/** What the queue needs from the browser and the server, so that tests can stand in for them. */
+export interface QueueDeps {
+  api: Pick<typeof api, 'initUpload' | 'commitMoment' | 'announceMoments'>;
+  sendFile: typeof sendFile;
+  withRetries: typeof withRetries;
+  isFinal: typeof isFinal;
+  uploadBlob: typeof uploadBlobWithProgress;
+  createThumbnail: (file: File) => Promise<PreparedThumbnail>;
+  thumbnailMimeType: () => string;
+  readTakenAt: (file: File) => Promise<TakenAt>;
+  storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
+}
+
+/** The parts of an upload that nobody sees. */
+interface Job {
+  stop: AbortController;
+  prepared: Promise<Blob | null>;
+  init?: InitUploadResponse;
+  fileStored: boolean;
+  thumbStored: boolean;
+  /** The family heard about this batch already, so a late file does not send another message. */
+  quiet: boolean;
+}
+
+interface Unannounced {
+  ids: string[];
+  at: number;
+}
+
+const EMPTY: QueueState = {
+  items: [],
+  caption: '',
+  notify: true,
+  posting: false,
+  postedCount: 0,
+  pickNotice: null,
+  result: null,
+};
+
+/**
+ * Files on their way into the album. They are sent as soon as they are picked, so that choosing
+ * who is in them costs no extra time, and posted once the person says so. Lives outside the
+ * screen: looking at the timeline meanwhile stops nothing.
+ */
+export class UploadQueue {
+  onPosted: (moment: MomentItem) => void = () => undefined;
+  onFinished: (result: BatchResult) => void = () => undefined;
+
+  private state = EMPTY;
+  private readonly listeners = new Set<() => void>();
+  private readonly jobs = new Map<string, Job>();
+  private preparing: Promise<unknown> = Promise.resolve();
+  private nextId = 0;
+  private sending = 0;
+  private committing = false;
+  private stopRequested = false;
+  private failedInARow = 0;
+  private posted: Array<{ id: string; type: MediaType; quiet: boolean }> = [];
+
+  constructor(private readonly deps: QueueDeps) {}
+
+  getState = (): QueueState => this.state;
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => this.listeners.delete(listener);
+  };
+
+  add(files: File[]): void {
+    if (this.state.posting) return;
+    const usable = files.filter((f) => !f.type || /^(image|video)\//.test(f.type));
+    const same = (a: File, b: File) =>
+      a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+    const fresh: File[] = [];
+    for (const file of usable) {
+      const known = [...this.state.items.map((item) => item.file), ...fresh];
+      if (!known.some((other) => same(file, other))) fresh.push(file);
+    }
+    const taken = fresh.slice(0, MAX_BATCH - this.state.items.length);
+
+    const notices: string[] = [];
+    if (taken.length < fresh.length) {
+      notices.push(
+        `一度に追加できるのは${MAX_BATCH}件までです。${fresh.length - taken.length}件は追加していません。投稿したあとで、もう一度選んでください。`,
+      );
+    }
+    if (fresh.length < usable.length) {
+      notices.push(`すでに選んである${usable.length - fresh.length}件は、追加していません。`);
+    }
+    if (usable.length < files.length) {
+      notices.push(`写真でも動画でもない${files.length - usable.length}件は、追加していません。`);
+    }
+
+    const items = taken.map((file): UploadItem => {
+      const id = `file-${this.nextId++}`;
+      // One after the other: a phone runs out of memory when it opens many big photos at once.
+      const prepared = this.preparing.then(() => this.prepare(id, file));
+      this.preparing = prepared.catch(() => undefined);
+      this.jobs.set(id, {
+        stop: new AbortController(),
+        prepared,
+        fileStored: false,
+        thumbStored: false,
+        quiet: false,
+      });
+      return {
+        id,
+        file,
+        type: file.type.startsWith('video/') ? 'video' : 'photo',
+        status: 'waiting',
+        sentBytes: 0,
+        people: [],
+        caption: '',
+      };
+    });
+    this.set({
+      items: [...this.state.items, ...items],
+      pickNotice: notices.join('') || null,
+      result: null,
+    });
+    this.run();
+  }
+
+  remove(id: string): void {
+    if (this.state.posting) return;
+    this.drop(id);
+  }
+
+  /** Forgets everything, for another person on the same phone. */
+  clear(): void {
+    for (const item of this.state.items) this.drop(item.id);
+    this.posted = [];
+    this.set(EMPTY);
+  }
+
+  tag(ids: string[], person: MemberId, on: boolean): void {
+    this.edit(ids, (item) => ({
+      people: on
+        ? [...item.people.filter((p) => p !== person), person]
+        : item.people.filter((p) => p !== person),
+    }));
+  }
+
+  setItemCaption(id: string, caption: string): void {
+    this.edit([id], () => ({ caption }));
+  }
+
+  setCaption(caption: string): void {
+    this.set({ caption });
+  }
+
+  setNotify(notify: boolean): void {
+    this.set({ notify });
+  }
+
+  dismissResult(): void {
+    this.set({ result: null });
+  }
+
+  /** Tries the files again that could not be sent. */
+  retry(): void {
+    this.failedInARow = 0;
+    this.edit(this.idsWith('failed'), () => ({ status: 'waiting', error: undefined }));
+    this.run();
+  }
+
+  /** Posts every file, those still on their way as soon as they arrive. */
+  post(): void {
+    if (this.state.posting || this.state.items.length === 0) return;
+    this.posted = [];
+    this.set({ posting: true, postedCount: 0, result: null, pickNotice: null });
+    this.retry();
+  }
+
+  /** What is posted stays posted; the rest waits. */
+  stopPosting(): void {
+    if (!this.state.posting) return;
+    this.stopRequested = true;
+    void this.commit();
+  }
+
+  /** Sends the notification of a batch whose page was closed before it could. */
+  async announceLeftOver(): Promise<void> {
+    for (const batch of this.unannounced()) {
+      if (Date.now() - batch.at > ANNOUNCE_WITHIN_MS) this.forgetUnannounced(batch.ids[0]);
+      else await this.announce(batch.ids);
+    }
+  }
+
+  private run(): void {
+    while (this.sending < PARALLEL) {
+      const next = this.state.items.find((item) => item.status === 'waiting');
+      if (!next) break;
+      this.sending += 1;
+      this.update(next.id, { status: 'sending' });
+      void this.send(next.id).finally(() => {
+        this.sending -= 1;
+        this.run();
+      });
+    }
+    void this.commit();
+  }
+
+  private async prepare(id: string, file: File): Promise<Blob | null> {
+    if (!this.jobs.has(id)) return null;
+    const takenAt = await this.deps.readTakenAt(file);
+    this.update(id, { takenAt });
+    const { blob, durationSec } = await this.deps.createThumbnail(file);
+    if (!this.jobs.has(id)) return null;
+    this.update(id, { durationSec, previewUrl: blob && URL.createObjectURL(blob) });
+    return blob;
+  }
+
+  private async send(id: string): Promise<void> {
+    const job = this.jobs.get(id);
+    const item = this.state.items.find((i) => i.id === id);
+    if (!job || !item) return;
+    const { file } = item;
+    const { signal } = job.stop;
+    const mimeType = file.type || 'application/octet-stream';
+    const { api: server, sendFile, withRetries, isFinal, uploadBlob } = this.deps;
+
+    try {
+      const again = job.init !== undefined;
+      // A presigned address expires, and sending to a new one only overwrites the same object.
+      if (!job.init || (job.init.media.mode === 'presigned_put' && !job.fileStored)) {
+        job.init = await withRetries(
+          () =>
+            server.initUpload({
+              mime_type: mimeType,
+              thumb_mime_type: this.deps.thumbnailMimeType(),
+              media_type: item.type,
+              size_bytes: file.size,
+            }),
+          signal,
+        );
+      }
+      const { init } = job;
+      if (!job.fileStored) {
+        const progress = (sentBytes: number) => this.update(id, { sentBytes });
+        await sendFile(init, file, mimeType, progress, signal, again);
+        job.fileStored = true;
+      }
+      const thumb = await job.prepared;
+      if (thumb && init.thumb && !job.thumbStored) {
+        await withRetries(
+          () => uploadBlob(init.thumb!, thumb, thumb.type, undefined, { signal }),
+          signal,
+        );
+        job.thumbStored = true;
+      }
+      this.failedInARow = 0;
+      this.update(id, { status: 'sent', sentBytes: file.size });
+    } catch (err) {
+      if (signal.aborted) return;
+      if (isFinal(err)) this.startOver(job);
+      this.fail(id, err);
+      this.failedInARow += 1;
+      if (this.failedInARow >= MAX_FAILED_IN_A_ROW) {
+        for (const waiting of this.idsWith('waiting')) this.fail(waiting, err);
+      }
+    }
+  }
+
+  /** Posts what has been sent, one by one, and ends the batch when nothing is left to wait for. */
+  private async commit(): Promise<void> {
+    if (this.committing || !this.state.posting) return;
+    this.committing = true;
+    try {
+      while (this.state.posting) {
+        const item = this.state.items.find((i) => i.status === 'sent');
+        if (this.stopRequested) {
+          await this.finish();
+        } else if (item) {
+          await this.commitOne(item);
+        } else if (this.state.items.some((i) => ['waiting', 'sending'].includes(i.status))) {
+          return;
+        } else {
+          await this.finish();
+        }
+      }
+    } finally {
+      this.committing = false;
+    }
+  }
+
+  private async commitOne(item: UploadItem): Promise<void> {
+    const job = this.jobs.get(item.id);
+    if (!job?.init) return;
+    this.update(item.id, { status: 'posting' });
+    try {
+      const { init } = job;
+      const moment = await this.deps.withRetries(
+        () =>
+          this.deps.api.commitMoment({
+            upload_id: init.upload_id,
+            duration_sec: item.durationSec,
+            has_thumb: job.thumbStored,
+            people: item.people,
+            caption: item.caption.trim() || this.state.caption.trim() || DEFAULT_CAPTION,
+            captured_at: item.takenAt?.at,
+            // The whole batch is announced at the end.
+            notify_subscribers: false,
+          }),
+        job.stop.signal,
+      );
+      this.posted.push({ id: moment.id, type: item.type, quiet: job.quiet });
+      this.rememberUnannounced();
+      this.drop(item.id);
+      this.set({ postedCount: this.state.postedCount + 1 });
+      this.onPosted(moment);
+    } catch (err) {
+      if (this.deps.isFinal(err)) this.startOver(job);
+      this.fail(item.id, err);
+    }
+  }
+
+  private async finish(): Promise<void> {
+    const { posted } = this;
+    const news = posted.filter((p) => !p.quiet).map((p) => p.id);
+    this.posted = [];
+    this.stopRequested = false;
+    this.set({ posting: false });
+    if (posted.length === 0) return;
+
+    for (const job of this.jobs.values()) job.quiet ||= this.state.notify && news.length > 0;
+    let notification: BatchResult['notification'] = 'off';
+    if (this.state.notify) {
+      notification =
+        news.length === 0 ? 'earlier' : (await this.announce(news)) ? 'told' : 'later';
+    }
+    const videos = posted.filter((p) => p.type === 'video').length;
+    const result = { photos: posted.length - videos, videos, notification };
+    this.set({ result, postedCount: 0, ...(this.state.items.length === 0 && { caption: '' }) });
+    this.onFinished(result);
+  }
+
+  private async announce(ids: string[]): Promise<boolean> {
+    try {
+      await this.deps.withRetries(() => this.deps.api.announceMoments(ids));
+    } catch (err) {
+      if (!this.deps.isFinal(err)) return false;
+    }
+    this.forgetUnannounced(ids[0]);
+    return true;
+  }
+
+  // A batch is known by its first photo: that is the one the notification shows.
+
+  private unannounced(): Unannounced[] {
+    try {
+      const saved: unknown = JSON.parse(this.deps.storage.getItem(UNANNOUNCED_KEY) ?? '[]');
+      return Array.isArray(saved) ? (saved as Unannounced[]) : [];
+    } catch {
+      return [];
+    }
+  }
+
+  private rememberUnannounced(): void {
+    const ids = this.posted.filter((p) => !p.quiet).map((p) => p.id);
+    if (!this.state.notify || ids.length === 0) return;
+    const others = this.unannounced().filter((batch) => batch.ids[0] !== ids[0]);
+    this.saveUnannounced([...others, { ids, at: Date.now() }]);
+  }
+
+  private forgetUnannounced(firstId: string): void {
+    this.saveUnannounced(this.unannounced().filter((batch) => batch.ids[0] !== firstId));
+  }
+
+  private saveUnannounced(batches: Unannounced[]): void {
+    try {
+      if (batches.length === 0) this.deps.storage.removeItem(UNANNOUNCED_KEY);
+      else this.deps.storage.setItem(UNANNOUNCED_KEY, JSON.stringify(batches));
+    } catch {
+      // Private browsing: then only a page that stays open announces its posts.
+    }
+  }
+
+  private startOver(job: Job): void {
+    job.init = undefined;
+    job.fileStored = false;
+    job.thumbStored = false;
+  }
+
+  private fail(id: string, err: unknown): void {
+    this.update(id, {
+      status: 'failed',
+      error: err instanceof Error ? err.message : '送れませんでした。もう一度お試しください。',
+    });
+  }
+
+  private drop(id: string): void {
+    this.jobs.get(id)?.stop.abort();
+    this.jobs.delete(id);
+    const item = this.state.items.find((i) => i.id === id);
+    if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    this.set({ items: this.state.items.filter((i) => i.id !== id) });
+  }
+
+  private idsWith(status: ItemStatus): string[] {
+    return this.state.items.filter((i) => i.status === status).map((i) => i.id);
+  }
+
+  private update(id: string, change: Partial<UploadItem>): void {
+    this.edit([id], () => change);
+  }
+
+  private edit(ids: string[], change: (item: UploadItem) => Partial<UploadItem>): void {
+    const wanted = new Set(ids);
+    this.set({
+      items: this.state.items.map((item) =>
+        wanted.has(item.id) ? { ...item, ...change(item) } : item,
+      ),
+    });
+  }
+
+  private set(change: Partial<QueueState>): void {
+    this.state = { ...this.state, ...change };
+    for (const listener of this.listeners) listener();
+  }
+}

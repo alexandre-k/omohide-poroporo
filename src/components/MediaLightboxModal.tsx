@@ -1,5 +1,7 @@
 import { useEffect } from 'react';
 import type { LightboxPayload, MomentItem } from '../types';
+import { neighbour } from '../utils/momentPages';
+import { useMomentPages } from '../utils/useMomentPages';
 import { Icon } from './Icon';
 import { LightboxReactions } from './LightboxReactions';
 import { MomentMenu } from './MomentMenu';
@@ -7,53 +9,52 @@ import { SafeImage } from './SafeImage';
 import { isTopDialogOpen } from './TopDialog';
 
 interface MediaLightboxModalProps {
-  payload: LightboxPayload | null;
+  payload: LightboxPayload;
   onClose: () => void;
-  onIndexChange: (nextIndex: number) => void;
+  onMomentChange: (moment: MomentItem) => void;
   onShareMoment: (moment: MomentItem) => void;
   onSaveMoment: (moment: MomentItem) => void;
   onEditMoment: (moment: MomentItem) => void;
   onDeleteMoment: (moment: MomentItem) => void;
 }
 
+/** How many posts before the last loaded one the next part is fetched. */
+const LOAD_AHEAD = 5;
+
 export function MediaLightboxModal({
   payload,
   onClose,
-  onIndexChange,
+  onMomentChange,
   onShareMoment,
   onSaveMoment,
   onEditMoment,
   onDeleteMoment,
 }: MediaLightboxModalProps) {
-  const items = payload?.items ?? [];
-  const currentIndex = payload?.index ?? 0;
-  const activeItem = items[currentIndex] ?? null;
+  const { moment: activeItem, pager } = payload;
+  const pages = useMomentPages(pager);
+  const index = pages.moments.findIndex((m) => m.id === activeItem.id);
+  const previous = neighbour(pages, activeItem.id, -1);
+  const next = neighbour(pages, activeItem.id, 1);
+
+  const nearEnd = index >= 0 && index >= pages.moments.length - LOAD_AHEAD;
+  useEffect(() => {
+    if (nearEnd) pager.loadMore();
+  }, [pager, nearEnd, index, pages.moments.length]);
 
   useEffect(() => {
-    if (!payload || items.length === 0) return;
     const handleKey = (e: KeyboardEvent) => {
       if (isTopDialogOpen()) return;
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowLeft') {
-        onIndexChange((currentIndex - 1 + items.length) % items.length);
+        if (previous) onMomentChange(previous);
       } else if (e.key === 'ArrowRight') {
-        onIndexChange((currentIndex + 1) % items.length);
+        if (next) onMomentChange(next);
       }
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [payload, items.length, currentIndex, onClose, onIndexChange]);
-
-  if (!payload || !activeItem) return null;
-
-  const handlePrev = () => {
-    onIndexChange((currentIndex - 1 + items.length) % items.length);
-  };
-
-  const handleNext = () => {
-    onIndexChange((currentIndex + 1) % items.length);
-  };
+  }, [previous, next, onClose, onMomentChange]);
 
   return (
     <div
@@ -142,8 +143,8 @@ export function MediaLightboxModal({
           <div className="flex items-center justify-between gap-gutter-md">
             <button
               type="button"
-              onClick={handlePrev}
-              disabled={items.length <= 1}
+              onClick={() => previous && onMomentChange(previous)}
+              disabled={!previous}
               className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
             >
               <Icon name="chevron_left" size={18} />
@@ -151,13 +152,13 @@ export function MediaLightboxModal({
             </button>
 
             <span className="font-mono text-mono-sm text-light-inverse-on-surface/75 tabular-nums">
-              {currentIndex + 1} / {items.length}
+              {index < 0 ? '1 / 1' : `${index + 1} / ${pages.total}`}
             </span>
 
             <button
               type="button"
-              onClick={handleNext}
-              disabled={items.length <= 1}
+              onClick={() => next && onMomentChange(next)}
+              disabled={!next}
               className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
             >
               <span>次へ</span>

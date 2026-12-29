@@ -3,7 +3,7 @@ import { api, ApiError } from '../api/client';
 import { Icon } from '../components/Icon';
 import { SharedPicture } from './SharedPicture';
 import { SharedViewer } from './SharedViewer';
-import { countLabel, lastDayLabel, type SharedMoments } from './sharedLink';
+import { itemsLabel, lastDayLabel, type SharedMoments } from './sharedLink';
 
 export type SharedState =
   | { step: 'loading' }
@@ -108,7 +108,7 @@ function SharedGallery({ shared }: { shared: SharedMoments }) {
   return (
     <main className="flex-1 w-full max-w-4xl mx-auto px-page-margin py-gutter-xl flex flex-col gap-gutter-lg">
       <div>
-        <h1 className="font-headline text-headline-lg-mobile">{countLabel(moments)}</h1>
+        <h1 className="font-headline text-headline-lg-mobile">{itemsLabel(moments)}</h1>
         <p className="mt-gutter-xs font-body text-body-md text-light-on-surface-variant">
           {lastDayLabel(shared.expires_at)}まで見られます。
         </p>

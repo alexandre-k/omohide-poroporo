@@ -1,3 +1,4 @@
+pub mod announcements;
 pub mod auth;
 pub mod deletes;
 pub mod edits;
@@ -11,6 +12,8 @@ pub mod shares;
 
 #[cfg(test)]
 mod album_folder_tests;
+#[cfg(test)]
+mod announcement_tests;
 #[cfg(test)]
 mod backup_tests;
 #[cfg(test)]
@@ -31,6 +34,8 @@ mod share_tests;
 mod test_app;
 #[cfg(test)]
 mod test_drive;
+#[cfg(test)]
+mod timeline_tests;
 
 use axum::{
     Json, Router,
@@ -95,8 +100,14 @@ pub fn build_router(state: AppState) -> Router {
             get(moments::list_moments).post(moments::commit_moment),
         )
         .route(
+            "/api/moments/announce",
+            post(announcements::announce_moments),
+        )
+        .route(
             "/api/moments/{id}",
-            patch(edits::update_moment).delete(deletes::delete_moment),
+            get(moments::get_moment)
+                .patch(edits::update_moment)
+                .delete(deletes::delete_moment),
         )
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
         // Hearts & comments

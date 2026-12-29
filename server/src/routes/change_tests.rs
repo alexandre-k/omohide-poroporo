@@ -139,7 +139,10 @@ async fn only_the_author_or_an_owner_changes_a_post() {
         assert_eq!(edited, expected);
     }
     assert_eq!(ids(&album).await, sorted(&[&by_owner, &by_taro]));
-    assert_eq!(get(&album, "/api/moments").await[0]["caption"], "");
+    assert_eq!(
+        get(&album, "/api/moments").await["moments"][0]["caption"],
+        ""
+    );
 
     let own = format!("/api/moments/{}", by_taro.id);
     let edited = send(&album, &taro, "PATCH", &own, change.clone()).await;
@@ -229,7 +232,7 @@ async fn a_drive_error_only_delays_the_trash() {
         album.drive.lock().fault = Some(fault);
         album.delete(&m).await;
         // Gone for the family at once, whatever Drive says.
-        assert_eq!(get(&album, "/api/moments").await, json!([]));
+        assert_eq!(get(&album, "/api/moments").await["moments"], json!([]));
         album.sync().await;
         assert!(waiting(&album).await > 0);
 
@@ -584,7 +587,7 @@ async fn an_edit_that_makes_no_sense_changes_nothing() {
         let status = send(&album, &album.cookie, "PATCH", &uri, bad.clone()).await;
         assert_eq!(status, StatusCode::BAD_REQUEST, "{bad}");
     }
-    let moment = &get(&album, "/api/moments").await[0];
+    let moment = &get(&album, "/api/moments").await["moments"][0];
     assert_eq!(moment["caption"], "");
     assert_eq!(moment["people"], json!(["sora"]));
 }
