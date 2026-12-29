@@ -8,7 +8,8 @@ interface NotificationsScreenProps {
   currentUser: FamilyMember;
   notifications: NotificationItem[];
   subscribers: SubscriberDevice[];
-  channels?: { line_messaging: boolean; ntfy: boolean };
+  /** What the server can send through. How it does that is never shown to the family. */
+  channels: { line_messaging: boolean; ntfy: boolean };
   onMarkAllRead: () => void;
   onOpenNotification: (notification: NotificationItem) => void;
   onToggleSubscriber: (subscriberId: string) => void;
@@ -28,11 +29,12 @@ export function NotificationsScreen({
   const { name: familyName } = useFamily();
   const [showPopupPreview, setShowPopupPreview] = useState(true);
   const unreadCount = notifications.filter((n) => n.unread).length;
+  const canNotify = channels.line_messaging || channels.ntfy;
 
   return (
     <div className="flex flex-col gap-gutter-xl animate-surface-enter">
       {/* Live Pop-up Notification Preview */}
-      {showPopupPreview && (
+      {canNotify && showPopupPreview && (
         <div
           role="status"
           aria-live="polite"
@@ -147,30 +149,10 @@ export function NotificationsScreen({
                 通知を受け取る家族
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
-                {familyName}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。
+                {canNotify
+                  ? `${familyName}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。`
+                  : 'いまは通知をお届けできません。新しい写真や動画は、いつもどおりアルバムで見られます。'}
               </p>
-              {channels && (
-                <div className="flex items-center gap-gutter-xs flex-wrap pt-gutter-xs">
-                  <span
-                    className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm border ${
-                      channels.line_messaging
-                        ? 'bg-light-primary/10 text-light-primary border-light-primary/30'
-                        : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant'
-                    }`}
-                  >
-                    LINE通知: {channels.line_messaging ? '有効' : '未設定'}
-                  </span>
-                  <span
-                    className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm border ${
-                      channels.ntfy
-                        ? 'bg-light-primary/10 text-light-primary border-light-primary/30'
-                        : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant'
-                    }`}
-                  >
-                    ntfy: {channels.ntfy ? '有効' : '未設定'}
-                  </span>
-                </div>
-              )}
             </div>
 
             <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md divide-y divide-light-outline-variant shadow-sm">
