@@ -502,6 +502,7 @@ export const api = {
     has_thumb: boolean;
     people: MemberId[];
     caption: string;
+    captured_at?: number;
     notify_subscribers: boolean;
   }) =>
     mapMomentDto(
@@ -510,6 +511,12 @@ export const api = {
         body: JSON.stringify(payload),
       }),
     ),
+  /** One notification for everything posted together. */
+  announceMoments: (moment_ids: string[]) =>
+    requestJson<{ ok: boolean; announced: boolean }>('/api/moments/announce', {
+      method: 'POST',
+      body: JSON.stringify({ moment_ids }),
+    }),
   originalUrl: (id: string) => apiUrl(`/api/media/${id}?download=1`),
   updateMoment: async (id: string, change: MomentChange) =>
     mapMomentDto(
