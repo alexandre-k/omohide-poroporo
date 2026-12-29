@@ -35,6 +35,8 @@ pub struct MemberDto {
     pub photo_count: i64,
     pub video_count: i64,
     pub can_login: bool,
+    /// Lets everybody see whom to ask when somebody has to be added.
+    pub is_owner: bool,
     pub subscribed: bool,
 }
 
@@ -241,6 +243,7 @@ pub async fn get_family(
                     None => m.cover_url,
                 },
                 can_login: m.can_login,
+                is_owner: m.role == "owner",
                 id: m.id,
                 short_name: m.short_name,
             }

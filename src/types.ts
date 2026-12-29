@@ -14,6 +14,8 @@ export interface FamilyMember {
   albumLink: string;
   photoCount: number;
   videoCount: number;
+  /** May add, change and remove people. */
+  isOwner: boolean;
 }
 
 export interface Family {
