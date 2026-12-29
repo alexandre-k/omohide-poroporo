@@ -21,7 +21,7 @@ const created = {
 };
 const member = {
   id: 'taro',
-  fullName: '見本 太郎',
+  shortName: 'たろう',
   albumLink: 'https://album.test/?album=taro',
 } as FamilyMember;
 const item = (id: string, type: 'photo' | 'video') =>

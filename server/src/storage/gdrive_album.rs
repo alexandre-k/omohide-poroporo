@@ -99,7 +99,8 @@ fn person_of(folder_key: &str) -> Option<&str> {
     folder_key.strip_prefix("person/")?.split('/').next()
 }
 
-/// Folder names per member id: the short name, with the full name when two people share it.
+/// Folder names per member id: the short name, with the full name, if there is one, when two people
+/// share it.
 fn folder_names(members: &[MemberRow]) -> HashMap<&str, String> {
     let mut uses: HashMap<&str, usize> = HashMap::new();
     for m in members {
@@ -108,7 +109,7 @@ fn folder_names(members: &[MemberRow]) -> HashMap<&str, String> {
     members
         .iter()
         .map(|m| {
-            let name = if uses[m.short_name.as_str()] > 1 {
+            let name = if uses[m.short_name.as_str()] > 1 && !m.full_name.is_empty() {
                 format!("{}（{}）", m.short_name, m.full_name)
             } else {
                 m.short_name.clone()

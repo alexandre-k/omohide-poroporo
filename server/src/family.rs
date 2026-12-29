@@ -1,5 +1,6 @@
 //! The family, as configured in `FAMILY_MEMBERS`: one person per line,
-//! `id, role, short name, full name`. The names are private, so errors name the line only.
+//! `id, role, short name, full name`. The full name can be left out. The names are private, so errors
+//! name the line only.
 
 use std::collections::HashSet;
 
@@ -41,6 +42,7 @@ pub struct FamilyMember {
     pub id: String,
     pub role: FamilyRole,
     pub short_name: String,
+    /// Empty when nobody gave one.
     pub full_name: String,
 }
 
@@ -57,12 +59,14 @@ pub fn parse_members(raw: &str) -> Result<Vec<FamilyMember>> {
         }
         let n = idx + 1;
         let fields: Vec<&str> = line.split([',', '，', '、']).map(str::trim).collect();
-        let [id, role, short_name, full_name] = fields[..] else {
-            bail!(
-                "FAMILY_MEMBERS line {n}: expected 4 comma-separated fields \
-                 (id, role, short name, full name), found {}",
+        let (id, role, short_name, full_name) = match fields[..] {
+            [id, role, short_name] => (id, role, short_name, ""),
+            [id, role, short_name, full_name] => (id, role, short_name, full_name),
+            _ => bail!(
+                "FAMILY_MEMBERS line {n}: expected 3 or 4 comma-separated fields \
+                 (id, role, short name and, if you like, full name), found {}",
                 fields.len()
-            );
+            ),
         };
         let id_ok = (1..=32).contains(&id.len())
             && id
@@ -80,8 +84,8 @@ pub fn parse_members(raw: &str) -> Result<Vec<FamilyMember>> {
             "album" => FamilyRole::Album,
             _ => bail!("FAMILY_MEMBERS line {n}: the role must be owner, member or album"),
         };
-        if short_name.is_empty() || full_name.is_empty() {
-            bail!("FAMILY_MEMBERS line {n}: the short name and the full name are both needed");
+        if short_name.is_empty() {
+            bail!("FAMILY_MEMBERS line {n}: the short name is needed");
         }
         members.push(FamilyMember {
             id: id.to_string(),
@@ -123,16 +127,25 @@ mod tests {
     }
 
     #[test]
+    fn the_full_name_can_be_left_out() {
+        for line in ["hanako, owner, はなこ", "hanako, owner, はなこ, "] {
+            let members = parse_members(line).unwrap();
+            assert_eq!(members[0].short_name, "はなこ");
+            assert_eq!(members[0].full_name, "");
+        }
+    }
+
+    #[test]
     fn errors_name_the_line_and_never_the_person() {
         for (raw, expected) in [
-            ("hanako, owner, 花子", "line 1: expected 4"),
+            ("hanako, 花子", "line 1: expected 3 or 4"),
             (
                 "a, owner, 花子, 花子\na, member, 花子, 花子",
                 "line 2: the id is already",
             ),
             ("花子, owner, 花子, 花子", "line 1: the id must"),
             ("a, admin, 花子, 花子", "line 1: the role must"),
-            ("a, owner, 花子, ", "line 1: the short name"),
+            ("a, owner, , 花子", "line 1: the short name"),
             ("a, member, 花子, 花子", "at least one person"),
             ("", "at least one person"),
         ] {

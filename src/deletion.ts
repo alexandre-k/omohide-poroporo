@@ -83,7 +83,7 @@ export function albumDeletion(
 ): DeleteRequest {
   const deleted = countLabel(preview.photos, preview.videos);
   return {
-    title: `${member.fullName} のアルバムを削除しますか？`,
+    title: `${member.shortName} のアルバムを削除しますか？`,
     details: [
       ...(deleted
         ? [

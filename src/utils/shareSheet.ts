@@ -35,7 +35,7 @@ export function albumShareSheet(member: FamilyMember): Promise<ShareSheetPayload
   return shareSheet(
     { scope: 'album', target_ids: [member.id] },
     {
-      title: `${member.fullName} のアルバムを共有`,
+      title: `${member.shortName} のアルバムを共有`,
       // Goes to someone outside the family, so without the name.
       what: 'アルバム',
       hint: 'これから追加する写真も見られます。名前やコメントは相手に見えません。',
