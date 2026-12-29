@@ -1,0 +1,46 @@
+import type { MomentItem } from '../types';
+import type { MomentOrder } from './momentPages';
+
+export function formatMomentDates(unixSec: number, now = new Date()) {
+  const date = new Date(unixSec * 1000);
+  const isToday = date.toDateString() === now.toDateString();
+  const yesterday = new Date(now);
+  yesterday.setDate(now.getDate() - 1);
+  const isYesterday = date.toDateString() === yesterday.toDateString();
+
+  const year = date.getFullYear() === now.getFullYear() ? '' : `${date.getFullYear()}年`;
+  const shortDate = `${year}${date.getMonth() + 1}月${date.getDate()}日`;
+  const hours = String(date.getHours()).padStart(2, '0');
+  const mins = String(date.getMinutes()).padStart(2, '0');
+  const time = `${hours}:${mins}`;
+  const dayGroup = isToday ? '今日' : isYesterday ? '昨日' : shortDate;
+  return { dayGroup, daySubtitle: shortDate, time, shortDate, fullDateLabel: `${dayGroup} · ${time}` };
+}
+
+export interface DayGroup {
+  key: string;
+  label: string;
+  subtitle: string;
+  items: MomentItem[];
+}
+
+/** Splits a sorted list into days: the days photos were taken, or the days they were added. */
+export function groupByDay(moments: MomentItem[], order: MomentOrder, now = new Date()): DayGroup[] {
+  const groups: DayGroup[] = [];
+  for (const item of moments) {
+    const at = order === 'posted' ? item.createdAt : item.capturedAt;
+    const { dayGroup, shortDate } = formatMomentDates(at / 1000, now);
+    let group = groups.at(-1);
+    if (group?.key !== shortDate) {
+      group = {
+        key: shortDate,
+        label: order === 'posted' ? `${dayGroup}の追加分` : dayGroup,
+        subtitle: dayGroup === shortDate ? '' : shortDate,
+        items: [],
+      };
+      groups.push(group);
+    }
+    group.items.push(item);
+  }
+  return groups;
+}

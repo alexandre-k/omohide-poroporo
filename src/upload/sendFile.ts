@@ -26,6 +26,19 @@ async function pause(ms: number, signal?: AbortSignal): Promise<void> {
   }
 }
 
+/** Runs a request again while the connection or the server is in trouble. */
+export async function withRetries<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+  for (let failures = 0; ; failures++) {
+    try {
+      return await run();
+    } catch (err) {
+      if (signal?.aborted || isFinal(err) || failures >= RETRY_DELAYS_MS.length) throw err;
+      await pause(RETRY_DELAYS_MS[failures], signal);
+      if (signal?.aborted) throw err;
+    }
+  }
+}
+
 /** The upload cannot go on; trying the same again would not help. */
 export function isFinal(err: unknown): boolean {
   return (

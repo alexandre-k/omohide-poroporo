@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { useFamily } from '../family';
 import type { FamilyMember, ScreenId } from '../types';
 import { Icon } from './Icon';
+import { ProblemBanner } from './ProblemBanner';
 import { SafeImage } from './SafeImage';
 
 interface AppShellProps {
@@ -178,6 +179,7 @@ export function AppShell({
 
         {/* Scrollable Content */}
         <main className="flex-1 w-full max-w-5xl mx-auto px-page-margin lg:px-gutter-xl pt-gutter-lg lg:pt-gutter-xl pb-28 lg:pb-section">
+          <ProblemBanner />
           {children}
         </main>
 
