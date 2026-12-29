@@ -9,6 +9,8 @@ interface MomentMenuProps {
   onShowDetails: () => void;
   onEdit: () => void;
   onDelete: () => void;
+  /** Only where one photo is open. */
+  onFrame?: () => void;
   /** The look of the "…" button, which sits on cards and on the dark full-screen view. */
   buttonClassName: string;
   iconSize: number;
@@ -21,6 +23,7 @@ export function MomentMenu({
   onShowDetails,
   onEdit,
   onDelete,
+  onFrame,
   buttonClassName,
   iconSize,
 }: MomentMenuProps) {
@@ -40,6 +43,9 @@ export function MomentMenu({
   }, [open]);
 
   const actions = [
+    ...(onFrame
+      ? [{ icon: 'filter_frames', label: 'フォトフレームで飾る', run: onFrame, danger: false }]
+      : []),
     { icon: 'info', label: '撮影情報', run: onShowDetails, danger: false },
     { icon: 'download', label: '保存', run: onSave, danger: false },
     ...(canChange(moment.authorId)

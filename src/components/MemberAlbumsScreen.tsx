@@ -131,8 +131,8 @@ export function MemberAlbumsScreen({
               onClick={onOpenSlideshow}
               className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap"
             >
-              <Icon name="slideshow" size={20} />
-              <span className="font-label text-label-md">スライドショー</span>
+              <Icon name="filter_frames" size={20} />
+              <span className="font-label text-label-md">フォトフレーム</span>
             </button>
           </div>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty">

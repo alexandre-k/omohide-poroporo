@@ -36,6 +36,15 @@ class FakeElement extends EventTarget {
   }
 }
 
+/** Holds the picture, whose shape the player notes on it. */
+class FakeMount {
+  shape: string | undefined;
+  style = {
+    setProperty: (_name: string, value: string) => (this.shape = value),
+    removeProperty: () => (this.shape = undefined),
+  };
+}
+
 class FakeVideo extends FakeElement {
   paused = true;
   ended = false;
@@ -43,6 +52,7 @@ class FakeVideo extends FakeElement {
   currentTime = 0;
   duration = NaN;
   videoWidth = 0;
+  videoHeight = 1080;
   preload = '';
   loads = 0;
   refuse: ((video: FakeVideo) => string | undefined) | undefined;
@@ -72,6 +82,7 @@ class FakeVideo extends FakeElement {
 
 interface FakeDeck {
   backdrop: { width: number; height: number; getContext: () => null };
+  mount: FakeMount;
   still: FakeElement;
   photo: FakeElement;
   video: FakeVideo;
@@ -79,6 +90,7 @@ interface FakeDeck {
 
 const fakeDeck = (): FakeDeck => ({
   backdrop: { width: 0, height: 0, getContext: () => null },
+  mount: new FakeMount(),
   still: new FakeElement(),
   photo: new FakeElement(),
   video: new FakeVideo(),
@@ -89,6 +101,7 @@ const item = (id: string, type: 'photo' | 'video'): SlideshowItem => ({
   type,
   caption: '',
   day: '2026-05-05',
+  dayKnown: true,
   people: [],
   mediaUrl: id,
   stillUrl: `${id}-still`,
@@ -98,14 +111,18 @@ let decks: [FakeDeck, FakeDeck];
 let view: PlayerView;
 let player: Player;
 
-function begin(items: SlideshowItem[], options: Partial<PlayerOptions> = {}) {
+function begin(
+  items: SlideshowItem[],
+  options: Partial<PlayerOptions> = {},
+  from?: { id: string; kept: boolean },
+) {
   player = new Player(decks as unknown as [Deck, Deck], items, {
     clipLongVideos: true,
     loadVideosAhead: true,
     onChange: (next) => (view = next),
     ...options,
   });
-  player.start();
+  player.start(from);
 }
 
 const on = () => decks[view.deck];
@@ -229,11 +246,11 @@ describe('videos', () => {
     begin([item('a', 'video'), item('b', 'video')]);
     await Promise.resolve();
     await Promise.resolve();
-    assert.equal(view.muted, true);
+    assertView({ sound: false, soundRefused: true });
     assert.equal(on().video.paused, false);
     for (const deck of decks) deck.video.refuse = undefined;
-    player.unmute();
-    assert.equal(view.muted, false);
+    player.setSound(true);
+    assertView({ sound: true, soundRefused: false });
     assert.deepEqual(decks.map((d) => d.video.muted), [false, false]);
   });
 
@@ -285,24 +302,18 @@ describe('the show', () => {
     }
     assert.equal(view.failed, true);
     const { position } = view;
-    player.retry();
+    player.recover();
     assertView({ failed: false, position });
     assert.equal(on().video.src, view.item.id);
   });
 
-  test('pauses, goes on, and jumps back and forth', () => {
+  test('goes back and forth', () => {
     begin([item('a', 'video'), item('b', 'photo'), item('c', 'video')]);
     on().video.begin(30);
-    player.togglePause();
-    assert.equal(on().video.paused, true);
-    wait(100);
-    assert.equal(view.item.id, 'a');
-    player.togglePause();
-    assert.equal(on().video.paused, false);
-    player.previous();
+    player.go(-1);
     assert.equal(view.item.id, 'c');
-    player.next();
-    player.next();
+    player.go(1);
+    player.go(1);
     assert.equal(view.item.id, 'b');
     assert.equal(decks.every((d) => d.video.paused), true);
   });
@@ -311,11 +322,154 @@ describe('the show', () => {
     const items = Array.from({ length: 6 }, (_, i) => item(`p${i}`, i % 2 ? 'video' : 'photo'));
     begin(items);
     for (let i = 0; i < 12; i++) {
-      player.next();
+      player.go(1);
       const held = decks.flatMap((d) => [d.photo.src, d.video.src]).filter(Boolean);
       assert.ok(held.length <= 2);
     }
     player.destroy();
     assert.equal(decks.flatMap((d) => [d.still.src, d.photo.src, d.video.src]).join(''), '');
   });
+});
+
+describe('staying on one', () => {
+  test('a photo stays until somebody lets it go', () => {
+    begin([item('a', 'photo'), item('b', 'photo')]);
+    on().photo.fire('load');
+    player.toggleKept();
+    assertView({ kept: true });
+    wait(PHOTO_SECONDS * 100);
+    assert.equal(view.item.id, 'a');
+    player.toggleKept();
+    wait(PHOTO_SECONDS - 1);
+    assert.equal(view.item.id, 'a');
+    wait(2);
+    assert.equal(view.item.id, 'b');
+  });
+
+  test('a video plays in full, over and over', () => {
+    begin([item('a', 'video'), item('b', 'video')]);
+    on().video.begin(600);
+    player.toggleKept();
+    wait(599);
+    assert.equal(view.item.id, 'a');
+    on().video.fire('ended');
+    assert.equal(view.item.id, 'a');
+    assert.equal(on().video.currentTime, 0);
+    assert.equal(on().video.paused, false);
+  });
+
+  test('going to another one stays on that one', () => {
+    begin([item('a', 'photo'), item('b', 'photo'), item('c', 'photo')]);
+    player.toggleKept();
+    player.go(1);
+    on().photo.fire('load');
+    wait(PHOTO_SECONDS * 10);
+    assertView({ kept: true });
+    assert.equal(view.item.id, 'b');
+  });
+
+  test('can begin that way, with the photo somebody had open', () => {
+    begin([item('a', 'photo'), item('b', 'photo')], {}, { id: 'b', kept: true });
+    assertView({ kept: true, position: 2 });
+  });
+
+  test('a video that freezes gets one more try, then its picture stays and nothing moves on', () => {
+    begin([item('a', 'video'), item('b', 'video')]);
+    on().still.fire('load');
+    on().video.begin(50);
+    player.toggleKept();
+    wait(5);
+    wait(STUCK_SECONDS + 1, false);
+    assertView({ shows: 'video' });
+    assert.equal(on().video.currentTime, 0);
+    wait(STUCK_SECONDS + 1, false);
+    assertView({ shows: 'still', unplayable: true, kept: true });
+    wait(STILL_SECONDS * 10);
+    assert.equal(view.item.id, 'a');
+    // The network is back.
+    player.recover();
+    on().video.begin(50);
+    assertView({ shows: 'video', kept: true });
+  });
+});
+
+describe('under a finger', () => {
+  test('the neighbour gets ready on either side, and the show waits', () => {
+    begin([item('a', 'photo'), item('b', 'photo'), item('c', 'photo')]);
+    on().photo.fire('load');
+    assert.notEqual(player.bringUp(1), view.deck);
+    assert.equal(off().photo.src, 'b');
+    player.bringUp(-1);
+    assert.equal(off().photo.src, 'c');
+    wait(PHOTO_SECONDS * 2);
+    assert.equal(view.item.id, 'a');
+    player.go(-1);
+    assert.equal(view.item.id, 'c');
+    assert.equal(on().photo.src, 'c');
+  });
+
+  test('a video that ends meanwhile goes on once the finger lets go', () => {
+    begin([item('a', 'video'), item('b', 'video')]);
+    on().video.begin(10);
+    player.bringUp(-1);
+    on().video.ended = true;
+    on().video.fire('ended');
+    assert.equal(view.item.id, 'a');
+    player.letGo();
+    assert.equal(view.item.id, 'b');
+  });
+
+  test('a single photo has no neighbour', () => {
+    begin([item('a', 'photo')]);
+    assert.equal(player.bringUp(1), null);
+  });
+});
+
+describe('an album that changes meanwhile', () => {
+  const [a, b, c] = [item('a', 'photo'), item('b', 'photo'), item('c', 'photo')];
+  /** The server sends new objects each time. */
+  const sent = (...items: SlideshowItem[]) => items.map((i) => ({ ...i }));
+
+  test('goes on with the same picture, without loading it again', () => {
+    begin([a, b]);
+    on().photo.fire('load');
+    const deck = view.deck;
+    player.update(sent(c, a, b));
+    assertView({ position: 2, total: 3, deck, shows: 'photo' });
+    wait(2);
+    assert.equal(off().photo.src, 'b');
+    player.go(-1);
+    assert.equal(view.item.id, 'c');
+  });
+
+  test('leaves a picture that was deleted', () => {
+    begin([a, b, c]);
+    player.go(1);
+    player.update(sent(a, c));
+    assert.equal(view.item.id, 'c');
+    assert.equal(on().photo.src, 'c');
+  });
+
+  test('weeks of it leave no more than two items in memory', () => {
+    let items = Array.from({ length: 30 }, (_, i) => item(`p${i}`, i % 3 ? 'video' : 'photo'));
+    begin(items);
+    for (let i = 0; i < 2000; i++) {
+      wait(2);
+      if (i % 50 === 0) {
+        items = sent(...items, item(`new${i}`, 'video'));
+        player.update(items);
+      }
+      player.go(i % 7 ? 1 : -1);
+      const held = decks.flatMap((d) => [d.photo.src, d.video.src]).filter(Boolean);
+      assert.ok(held.length <= 2);
+    }
+  });
+});
+
+test('the frame gets the shape of what is in it', () => {
+  begin([item('a', 'video'), item('b', 'photo')]);
+  on().video.begin(20);
+  assert.equal(on().mount.shape, String(1920 / 1080));
+  player.go(1);
+  assert.equal(on().mount.shape, undefined);
 });

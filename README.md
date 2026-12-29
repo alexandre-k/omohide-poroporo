@@ -507,11 +507,15 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 
 ---
 
-## Slideshow on a TV or Tablet
+## Digital Photo Frame
 
-**アルバム → スライドショー** plays the album's videos and photos full screen, one after another, for one person, one year or everything. `/?slideshow` opens it directly, for a shortcut on a tablet's home screen.
+**アルバム → フォトフレーム** turns a tablet, a phone or a TV into a digital frame. The album's videos and photos follow one another, for one person, one year or everything, mounted like a print or filling the screen. **フォトフレームで飾る** in the menu of an open photo starts with that one and stays on it. `/?slideshow` opens the start screen directly, for a shortcut on a tablet's home screen.
 
-- **Keys:** left and right for the previous and next one, OK to pause, back to end. Media keys work too.
+- **Touch:** swipe for the previous or next one, tap to stay on the current one (a video repeats), tap again to go on. The buttons show up at a touch and leave by themselves.
+- **Keys and remotes:** left and right, OK to stay or go on, back to end. Media keys work too.
+- **Running for days:** it looks for changes every 10 minutes, and a new photo comes right after the current one. Without a network it says so and carries on when it is back. Every look also renews the login (`SESSION_TTL_DAYS`). It holds two items in memory at most.
+- **Keeping the screen on:** it asks the browser (Screen Wake Lock: Safari 16.4, and 18.4 for an album saved to the home screen). A device may refuse, for example in Low Power Mode, so set Auto-Lock to Never on a tablet that hangs on the wall.
+- **Sound** needs one tap, which the start button is. Opened from a photo, the first video is silent until someone taps.
 - **On a TV:** the easiest way is to play it on an iPad or iPhone and send the screen to an Apple TV or AirPlay TV, or to connect a computer or tablet with a cable. Nobody has to log in on the TV then.
 - **In a TV's own browser:** the app needs a Chrome 111 or Safari 16.4 generation browser (Tailwind v4), which Samsung and LG TVs have from their 2025 models on. Someone has to log in with LINE there.
 - A video that the device cannot play (HEVC from an iPhone, in some browsers) is shown as a picture for a few seconds, and the show goes on.
@@ -525,7 +529,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 ├── src/                  # React 19 + Vite + Tailwind v4 SPA
 │   ├── api/client.ts     # Typed API client + XHR upload progress
 │   ├── components/       # Timeline, Albums, Upload, Login, Notifications, Modals
-│   ├── slideshow/        # Full-screen slideshow for a TV or tablet
+│   ├── slideshow/        # Digital photo frame for a tablet or TV
 │   └── utils/media.ts    # Client-side WebP thumbnailing & video duration extraction
 ├── server/               # Rust (axum) backend
 │   ├── migrations/       # Single-family SQLite schema

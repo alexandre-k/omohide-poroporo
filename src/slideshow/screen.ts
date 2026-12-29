@@ -43,6 +43,10 @@ export function enterFullscreen(element: WebkitElement): void {
   else element.webkitRequestFullscreen?.();
 }
 
+export function canBeFullscreen(element: WebkitElement): boolean {
+  return Boolean(element.requestFullscreen ?? element.webkitRequestFullscreen);
+}
+
 export function isFullscreen(): boolean {
   const doc = document as WebkitDocument;
   return Boolean(doc.fullscreenElement ?? doc.webkitFullscreenElement);
@@ -55,13 +59,16 @@ export function leaveFullscreen(): void {
   else doc.webkitExitFullscreen?.();
 }
 
+/** A low battery can take the lock away, or refuse it, until the device charges again. */
+const ASK_AGAIN_MS = 60_000;
+
 /** Keeps the screen on until the returned function is called. */
 export function keepScreenOn(): () => void {
   let lock: WakeLockSentinel | undefined;
   let done = false;
   // The browser drops the lock whenever the page is out of sight.
   const ask = () => {
-    if (done || document.visibilityState !== 'visible') return;
+    if (done || document.visibilityState !== 'visible' || (lock && !lock.released)) return;
     navigator.wakeLock
       ?.request('screen')
       .then((granted) => {
@@ -71,9 +78,11 @@ export function keepScreenOn(): () => void {
       .catch(() => undefined);
   };
   ask();
+  const timer = setInterval(ask, ASK_AGAIN_MS);
   document.addEventListener('visibilitychange', ask);
   return () => {
     done = true;
+    clearInterval(timer);
     document.removeEventListener('visibilitychange', ask);
     void lock?.release();
   };

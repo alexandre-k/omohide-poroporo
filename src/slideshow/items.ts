@@ -8,6 +8,7 @@ export interface SlideshowItemDto {
   caption: string;
   /** The day in Japan, `YYYY-MM-DD`. */
   day: string;
+  day_known: boolean;
   people: MemberId[];
   has_thumb: boolean;
 }
@@ -17,6 +18,8 @@ export interface SlideshowItem {
   type: MediaType;
   caption: string;
   day: string;
+  /** False when `day` is only good for sorting. */
+  dayKnown: boolean;
   people: MemberId[];
   mediaUrl: string;
   /** The small preview picture, when there is one. */
@@ -38,6 +41,7 @@ export function mapSlideshowItem(
     type: dto.type,
     caption: dto.caption.trim(),
     day: dto.day,
+    dayKnown: dto.day_known,
     people: dto.people,
     mediaUrl,
     stillUrl: dto.has_thumb ? `${mediaUrl}?variant=thumb` : null,
@@ -66,6 +70,24 @@ export function shuffled<T>(items: T[], random: () => number = Math.random): T[]
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
+}
+
+/**
+ * The order of a running show, brought up to date: what was deleted goes, what was edited changes,
+ * and what is new comes right after the current one, so that a photo just posted turns up soon.
+ */
+export function refreshed(
+  order: SlideshowItem[],
+  latest: SlideshowItem[],
+  currentId: string,
+): SlideshowItem[] {
+  const known = new Set(order.map((item) => item.id));
+  const byId = new Map(latest.map((item) => [item.id, item]));
+  const added = latest.filter((item) => !known.has(item.id));
+  return order.flatMap((item) => {
+    const still = byId.get(item.id);
+    return [...(still ? [still] : []), ...(item.id === currentId ? added : [])];
+  });
 }
 
 /** 2026-08-04 → 2026年8月4日 */

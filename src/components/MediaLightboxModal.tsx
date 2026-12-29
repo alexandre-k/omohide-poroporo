@@ -21,6 +21,7 @@ interface MediaLightboxModalProps {
   onEditMoment: (moment: MomentItem) => void;
   onShowDetails: (moment: MomentItem) => void;
   onDeleteMoment: (moment: MomentItem) => void;
+  onFrameMoment: (moment: MomentItem) => void;
 }
 
 /** How many posts before the first or the last loaded one the next part is fetched. */
@@ -70,6 +71,7 @@ export function MediaLightboxModal({
   onEditMoment,
   onShowDetails,
   onDeleteMoment,
+  onFrameMoment,
 }: MediaLightboxModalProps) {
   const { moment: activeItem, pager } = payload;
   const pages = useMomentPages(pager);
@@ -148,6 +150,7 @@ export function MediaLightboxModal({
             onShowDetails={() => onShowDetails(activeItem)}
             onEdit={() => onEditMoment(activeItem)}
             onDelete={() => onDeleteMoment(activeItem)}
+            onFrame={() => onFrameMoment(activeItem)}
             buttonClassName={ROUND_BUTTON}
             iconSize={22}
           />

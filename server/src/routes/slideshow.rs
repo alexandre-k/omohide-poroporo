@@ -17,6 +17,8 @@ pub struct SlideshowItem {
     pub caption: String,
     /// The day in Japan, `YYYY-MM-DD`: a TV's own time zone is often wrong.
     pub day: String,
+    /// False when nobody knows the day it was taken, and `day` is only good for sorting.
+    pub day_known: bool,
     pub people: Vec<String>,
     /// Without a preview, `?variant=thumb` has nothing for a video and the whole original for a
     /// photo.
@@ -42,9 +44,10 @@ pub async fn list_items(
         people.entry(moment_id).or_default().push(member_id);
     }
 
-    let rows: Vec<(String, String, Option<i64>, String, String, bool)> = sqlx::query_as(
+    let rows: Vec<(String, String, Option<i64>, String, String, bool, bool)> = sqlx::query_as(
         "SELECT id, media_type, duration_sec, caption,
                 date(captured_at, 'unixepoch', '+9 hours'),
+                date_is_guess = 0 AND captured_at != created_at,
                 thumb_object_key IS NOT NULL
          FROM moments
          ORDER BY captured_at, created_at, id",
@@ -55,14 +58,17 @@ pub async fn list_items(
     Ok(Json(
         rows.into_iter()
             .map(
-                |(id, media_type, duration_sec, caption, day, has_thumb)| SlideshowItem {
-                    people: people.remove(&id).unwrap_or_default(),
-                    id,
-                    media_type,
-                    duration_sec,
-                    caption,
-                    day,
-                    has_thumb,
+                |(id, media_type, duration_sec, caption, day, day_known, has_thumb)| {
+                    SlideshowItem {
+                        people: people.remove(&id).unwrap_or_default(),
+                        id,
+                        media_type,
+                        duration_sec,
+                        caption,
+                        day,
+                        day_known,
+                        has_thumb,
+                    }
                 },
             )
             .collect(),

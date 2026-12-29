@@ -35,9 +35,19 @@
 
 /* The show */
 
+.ss-stage {
+  container-type: size;
+  /* A finger moves the picture, and two still zoom. */
+  touch-action: pinch-zoom;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+
 .ss-stage,
 .ss-deck,
 .ss-backdrop,
+.ss-mount,
 .ss-still,
 .ss-photo,
 .ss-video {
@@ -62,6 +72,21 @@
   opacity: 1;
 }
 
+/* Under a finger: see swipe.ts. */
+.ss-deck[data-swipe] {
+  opacity: 1;
+  transition: none;
+}
+
+.ss-deck[data-swipe="sliding"] {
+  transition: transform 280ms ease-out;
+}
+
+/* The one that a finger pulls in has no `data-shows` yet. */
+.ss-deck[data-swipe]:not([data-shows]) .ss-photo {
+  opacity: 1;
+}
+
 .ss-backdrop {
   opacity: 0.35;
 }
@@ -70,6 +95,51 @@
 .ss-photo,
 .ss-video {
   object-fit: contain;
+}
+
+/* A mounted print on a wall that takes its colors. The rings are shadows, so they fit any shape. */
+.ss-framed .ss-mount {
+  top: 43%;
+  left: 50%;
+  width: min(86cqw, 70cqh * var(--ss-shape, 1.5));
+  height: auto;
+  aspect-ratio: var(--ss-shape, 1.5);
+  transform: translate(-50%, -50%);
+  background: #2b1f1c;
+  box-shadow:
+    0 0 0 1px rgba(58, 45, 43, 0.35),
+    0 0 0 2.4cqmin #fff8f6,
+    0 0 0 calc(2.4cqmin + 1px) rgba(0, 0, 0, 0.35),
+    0 0 0 3.4cqmin #6b4438,
+    0 2cqmin 7cqmin 3cqmin rgba(0, 0, 0, 0.55);
+}
+
+.ss-framed .ss-backdrop {
+  opacity: 0.45;
+}
+
+.ss-framed .ss-words {
+  padding: 0 6vw 3.5vh;
+  background: none;
+  text-align: center;
+}
+
+.ss-framed .ss-day {
+  font-size: max(14px, 2.4vmin);
+}
+
+.ss-framed .ss-caption {
+  max-width: none;
+  font-size: max(17px, 3.4vmin);
+  font-weight: 600;
+  -webkit-line-clamp: 2;
+}
+
+/* A phone on its side. */
+@media (max-height: 500px) {
+  .ss-framed .ss-caption {
+    -webkit-line-clamp: 1;
+  }
 }
 
 /* An image that has not loaded would show a broken frame. */
@@ -122,7 +192,7 @@
 
 .ss .ss-waiting {
   position: absolute;
-  top: 45%;
+  top: 43%;
   left: 0;
   right: 0;
   text-align: center;
@@ -154,10 +224,19 @@
   opacity: 0;
 }
 
-.ss-sound {
+.ss .ss-note {
   position: absolute;
-  right: 4vw;
-  bottom: 5vh;
+  top: 50%;
+  left: 50%;
+  width: max-content;
+  max-width: 84vw;
+  padding: 0.7em 1.4em;
+  border-radius: 1.6em;
+  background: rgba(29, 20, 18, 0.85);
+  text-align: center;
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+  animation: ss-late 300ms ease both;
 }
 
 .ss-message {
@@ -166,6 +245,15 @@
   margin: 30vh auto 0 !important;
   padding: 0 5vw;
   text-align: center;
+}
+
+/* Over a picture. */
+.ss .ss-message[role="alert"] {
+  width: max-content;
+  max-width: min(30em, 84vw);
+  padding: 1.4em;
+  border-radius: 1.2em;
+  background: rgba(29, 20, 18, 0.88);
 }
 
 .ss-message .ss-row {
@@ -189,6 +277,7 @@
   font-family: inherit;
   font-size: inherit;
   font-weight: 600;
+  text-decoration: none;
   white-space: nowrap;
 }
 
@@ -280,6 +369,10 @@
   .ss-video,
   .ss-words,
   .ss-controls {
+    transition: none;
+  }
+
+  .ss-deck[data-swipe="sliding"] {
     transition: none;
   }
 }
