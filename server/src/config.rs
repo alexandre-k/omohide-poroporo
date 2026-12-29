@@ -3,6 +3,11 @@ use std::env;
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
+use crate::family::{FamilyMember, parse_members};
+
+/// Printed in this public repository as the example until the family became a setting.
+const PUBLISHED_INVITE_CODE: &str = "CHEN-2026";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StorageBackendKind {
     GDrive,
@@ -70,6 +75,7 @@ pub struct Config {
     pub session_secret: String,
     pub session_ttl_days: i64,
     pub family_name: String,
+    pub family_members: Vec<FamilyMember>,
     pub family_invite_code_hash: String,
     pub storage_backend: StorageBackendKind,
     pub line: LineConfig,
@@ -98,13 +104,14 @@ impl Config {
             .parse::<i64>()
             .context("SESSION_TTL_DAYS must be an integer")?;
 
-        let family_name = env_or("FAMILY_NAME", "チェン家");
-        let family_invite_code_hash = if let Some(hash) = opt_env("FAMILY_INVITE_CODE_HASH") {
-            hash.to_ascii_lowercase()
-        } else {
-            let raw = env_or("FAMILY_INVITE_CODE", "CHEN-2026");
-            hash_invite_code(&raw)
-        };
+        let family_name = env_or("FAMILY_NAME", "わが家");
+        let family_members = parse_members(&opt_env("FAMILY_MEMBERS").context(
+            "FAMILY_MEMBERS is required (one person per line: id, role, short name, full name)",
+        )?)?;
+        let family_invite_code_hash = resolve_invite_code_hash(
+            opt_env("FAMILY_INVITE_CODE_HASH"),
+            opt_env("FAMILY_INVITE_CODE"),
+        )?;
 
         let storage_backend =
             StorageBackendKind::from_env_str(&env_or("STORAGE_BACKEND", "gdrive"))?;
@@ -169,6 +176,7 @@ impl Config {
             session_secret,
             session_ttl_days,
             family_name,
+            family_members,
             family_invite_code_hash,
             storage_backend,
             line,
@@ -178,6 +186,18 @@ impl Config {
             static_dir: opt_env("STATIC_DIR"),
         })
     }
+}
+
+fn resolve_invite_code_hash(hash: Option<String>, code: Option<String>) -> Result<String> {
+    let resolved = match (hash, code) {
+        (Some(hash), _) => hash.to_ascii_lowercase(),
+        (None, Some(code)) => hash_invite_code(&code),
+        (None, None) => bail!("FAMILY_INVITE_CODE is required"),
+    };
+    if resolved == hash_invite_code(PUBLISHED_INVITE_CODE) {
+        bail!("FAMILY_INVITE_CODE is the example from the public repository; choose your own");
+    }
+    Ok(resolved)
 }
 
 pub fn hash_invite_code(code: &str) -> String {
@@ -229,8 +249,21 @@ mod tests {
     #[test]
     fn invite_code_hash_is_case_and_whitespace_insensitive() {
         assert_eq!(
-            hash_invite_code(" chen-2026 "),
-            hash_invite_code("CHEN-2026")
+            hash_invite_code(" sample-code "),
+            hash_invite_code("SAMPLE-CODE")
         );
+    }
+
+    #[test]
+    fn invite_code_must_be_set_and_not_the_published_example() {
+        let some = |s: &str| Some(s.to_string());
+        assert_eq!(
+            resolve_invite_code_hash(None, some("sample-code")).unwrap(),
+            hash_invite_code("sample-code")
+        );
+        assert!(resolve_invite_code_hash(None, None).is_err());
+        assert!(resolve_invite_code_hash(None, some("chen-2026")).is_err());
+        let published = hash_invite_code(PUBLISHED_INVITE_CODE).to_uppercase();
+        assert!(resolve_invite_code_hash(Some(published), None).is_err());
     }
 }

@@ -2,6 +2,7 @@ mod auth;
 mod config;
 mod db;
 mod error;
+mod family;
 mod notify;
 mod routes;
 mod state;
@@ -34,7 +35,7 @@ async fn main() -> Result<()> {
     }
 
     let config = Arc::new(Config::from_env()?);
-    let pool = db::init_pool(&config.database_url).await?;
+    let pool = db::init_pool(&config.database_url, &config.family_members).await?;
     let http = reqwest::Client::builder()
         .user_agent("omohide-poroporo-server/0.1")
         .build()?;
@@ -47,6 +48,7 @@ async fn main() -> Result<()> {
         storage_backend = config.storage_backend.as_str(),
         line_messaging = notifier.line_enabled,
         ntfy = notifier.ntfy_enabled,
+        family_members = config.family_members.len(),
         "starting omohide-server"
     );
 
@@ -56,6 +58,7 @@ async fn main() -> Result<()> {
         http,
         storage,
         notifier,
+        join_limiter: Arc::default(),
     };
 
     let router = routes::build_router(app_state);

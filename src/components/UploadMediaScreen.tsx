@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api, uploadBlobWithProgress } from '../api/client';
-import { FAMILY_MEMBERS, FAMILY_NAME } from '../data/keepsakeData';
+import { useFamily } from '../family';
 import type { MediaType, MemberId, MomentItem } from '../types';
 import { createMediaThumbnail } from '../utils/media';
 import { Icon } from './Icon';
@@ -25,10 +25,11 @@ export function UploadMediaScreen({
   onMomentCreated,
   onViewTimeline,
 }: UploadMediaScreenProps) {
+  const { name: familyName, members } = useFamily();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [candidates, setCandidates] = useState<MediaCandidate[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [taggedPeople, setTaggedPeople] = useState<MemberId[]>(['milo']);
+  const [taggedPeople, setTaggedPeople] = useState<MemberId[]>([]);
   const [caption, setCaption] = useState('');
   const [notifySubscribers, setNotifySubscribers] = useState(true);
   const [uploading, setUploading] = useState(false);
@@ -100,11 +101,10 @@ export function UploadMediaScreen({
       }
 
       setProgress(95);
-      const people: MemberId[] = taggedPeople.length > 0 ? taggedPeople : ['milo'];
       const created = await api.commitMoment({
         upload_id: init.upload_id,
         duration_sec: prepared.durationSec,
-        people,
+        people: taggedPeople,
         caption: caption.trim() || '新しい思い出を追加しました。',
         notify_subscribers: notifySubscribers,
       });
@@ -177,7 +177,7 @@ export function UploadMediaScreen({
           思い出を追加
         </h2>
         <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-          {FAMILY_NAME}のタイムラインに共有する写真や動画を選びましょう。
+          {familyName}のタイムラインに共有する写真や動画を選びましょう。
         </p>
       </section>
 
@@ -286,7 +286,7 @@ export function UploadMediaScreen({
             </div>
 
             <div className="flex flex-wrap items-center gap-gutter-sm">
-              {FAMILY_MEMBERS.map((member) => {
+              {members.map((member) => {
                 const active = taggedPeople.includes(member.id);
                 return (
                   <button
@@ -311,6 +311,11 @@ export function UploadMediaScreen({
                 );
               })}
             </div>
+            {taggedPeople.length === 0 && (
+              <p className="font-body text-body-sm text-light-on-surface-variant">
+                選択しない場合は、あなたのアルバムに追加されます。
+              </p>
+            )}
           </section>
 
           {/* Caption Field */}

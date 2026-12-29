@@ -143,7 +143,8 @@ pub async fn list_subscribers(
         "SELECT m.id, m.full_name, s.role_label, m.avatar_url, s.enabled, s.notify_line, s.notify_ntfy
          FROM subscriber_settings s
          JOIN members m ON m.id = s.member_id
-         ORDER BY m.created_at ASC",
+         WHERE m.retired = 0 AND m.can_login = 1
+         ORDER BY m.sort_order ASC",
     )
     .fetch_all(&state.db)
     .await?;

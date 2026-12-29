@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { FAMILY_NAME } from '../data/keepsakeData';
+import { useFamily } from '../family';
 import type { FamilyMember, ScreenId } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
@@ -27,6 +27,7 @@ export function AppShell({
   mobileHeaderOverride,
   children,
 }: AppShellProps) {
+  const { name: familyName } = useFamily();
   const navItems: Array<{
     id: Exclude<ScreenId, 'login'>;
     label: string;
@@ -61,11 +62,11 @@ export function AppShell({
             <button
               type="button"
               onClick={() => onNavigate('notifications')}
-              aria-label={`共有ファミリーアカウント：${FAMILY_NAME}（${activeSubscriberCount}人が通知オン）`}
+              aria-label={`共有ファミリーアカウント：${familyName}（${activeSubscriberCount}人が通知オン）`}
               className="self-start inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors whitespace-nowrap"
             >
               <Icon name="family_restroom" size={16} className="text-light-primary" />
-              <span className="font-label text-label-md">{FAMILY_NAME}</span>
+              <span className="font-label text-label-md">{familyName}</span>
             </button>
           </div>
 
@@ -112,9 +113,6 @@ export function AppShell({
               <p className="font-title text-title-sm text-light-on-surface truncate">
                 {currentUser.fullName}
               </p>
-              <p className="font-mono text-mono-sm text-light-on-surface-variant truncate">
-                {currentUser.email}
-              </p>
             </div>
           </div>
           <button
@@ -143,11 +141,11 @@ export function AppShell({
                 <button
                   type="button"
                   onClick={() => onNavigate('notifications')}
-                  aria-label={`共有ファミリーアカウント：${FAMILY_NAME}（${activeSubscriberCount}人が通知オン）`}
+                  aria-label={`共有ファミリーアカウント：${familyName}（${activeSubscriberCount}人が通知オン）`}
                   className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors whitespace-nowrap shrink-0"
                 >
                   <Icon name="family_restroom" size={16} className="text-light-primary" />
-                  <span className="font-label text-label-md">{FAMILY_NAME}</span>
+                  <span className="font-label text-label-md">{familyName}</span>
                 </button>
               </div>
 

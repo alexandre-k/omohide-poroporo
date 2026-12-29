@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, type NotificationChannels } from './api/client';
+import { api, mapFamily, type NotificationChannels } from './api/client';
 import { AppShell } from './components/AppShell';
 import { Icon } from './components/Icon';
 import { LoginScreen } from './components/LoginScreen';
@@ -9,8 +9,9 @@ import { NotificationsScreen } from './components/NotificationsScreen';
 import { ShareSheetModal } from './components/ShareSheetModal';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
-import { FAMILY_NAME, MEMBER_MAP } from './data/keepsakeData';
+import { FamilyProvider } from './family';
 import type {
+  Family,
   FamilyMember,
   LightboxPayload,
   MemberId,
@@ -34,16 +35,12 @@ export default function App() {
   });
 
   const [screen, setScreen] = useState<ScreenId>('timeline');
-  const [currentUserId, setCurrentUserId] = useState<Exclude<MemberId, 'milo'>>('maya');
+  const [currentUserId, setCurrentUserId] = useState<MemberId | null>(null);
+  const [family, setFamily] = useState<Family | null>(null);
   const [moments, setMoments] = useState<MomentItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [subscribers, setSubscribers] = useState<SubscriberDevice[]>([]);
-  const [subscribedAlbumIds, setSubscribedAlbumIds] = useState<MemberId[]>([
-    'milo',
-    'maya',
-    'leo',
-    'lin',
-  ]);
+  const [subscribedAlbumIds, setSubscribedAlbumIds] = useState<MemberId[]>([]);
 
   const [selectedPeopleFilter, setSelectedPeopleFilter] = useState<MemberId[]>([]);
   const [activeAlbumMemberId, setActiveAlbumMemberId] = useState<MemberId | null>(null);
@@ -52,7 +49,7 @@ export default function App() {
   const [lightboxPayload, setLightboxPayload] = useState<LightboxPayload | null>(null);
 
   const loadAppData = useCallback(async () => {
-    const [family, loadedMoments, loadedNotifs, loadedSubs] = await Promise.all([
+    const [loadedFamily, loadedMoments, loadedNotifs, loadedSubs] = await Promise.all([
       api.getFamily(),
       api.getMoments(),
       api.getNotifications(),
@@ -61,8 +58,9 @@ export default function App() {
     setMoments(loadedMoments);
     setNotifications(loadedNotifs);
     setSubscribers(loadedSubs);
+    setFamily(mapFamily(loadedFamily));
     setSubscribedAlbumIds(
-      family.members.filter((m) => m.subscribed).map((m) => m.id),
+      loadedFamily.members.filter((m) => m.subscribed).map((m) => m.id),
     );
   }, []);
 
@@ -78,12 +76,10 @@ export default function App() {
       const me = await api.getMe();
       setChannels(me.notifications);
       if (me.authenticated && me.member && !me.needs_onboarding) {
-        setAuthenticated(true);
         setNeedsOnboarding(false);
-        if (me.member.id !== 'milo') {
-          setCurrentUserId(me.member.id);
-        }
+        setCurrentUserId(me.member.id);
         await loadAppData();
+        setAuthenticated(true);
         setScreen('timeline');
       } else if (me.authenticated && me.needs_onboarding) {
         setAuthenticated(false);
@@ -105,7 +101,7 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
-  const currentUser = MEMBER_MAP[currentUserId];
+  const currentUser = family?.members.find((m) => m.id === currentUserId);
   const unreadCount = notifications.filter((n) => n.unread).length;
   const activeSubscriberCount = subscribers.filter((s) => s.enabled).length;
 
@@ -204,9 +200,14 @@ export default function App() {
 
   const handleMomentCreated = (newMoment: MomentItem, notifySubscribers: boolean) => {
     setMoments((prev) => [newMoment, ...prev]);
-    if (notifySubscribers) {
+    void api
+      .getFamily()
+      .then((loaded) => setFamily(mapFamily(loaded)))
+      .catch(() => undefined);
+    if (notifySubscribers && family && currentUser) {
       const targetNames = newMoment.people
-        .map((id) => MEMBER_MAP[id]?.shortName ?? id)
+        .map((id) => family.members.find((m) => m.id === id)?.shortName)
+        .filter(Boolean)
         .join('と');
       setToastBanner({
         title: `${currentUser.shortName}が${targetNames}の${
@@ -278,6 +279,8 @@ export default function App() {
     }
     setAuthenticated(false);
     setNeedsOnboarding(false);
+    setFamily(null);
+    setCurrentUserId(null);
     setMoments([]);
     setNotifications([]);
     setSubscribers([]);
@@ -292,7 +295,7 @@ export default function App() {
     );
   }
 
-  if (!authenticated) {
+  if (!authenticated || !family || !currentUser) {
     return (
       <LoginScreen
         needsOnboarding={needsOnboarding}
@@ -325,13 +328,13 @@ export default function App() {
 
       <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant whitespace-nowrap">
         <Icon name="family_restroom" size={16} className="text-light-primary" />
-        <span className="font-label text-label-md">{FAMILY_NAME}</span>
+        <span className="font-label text-label-md">{family.name}</span>
       </span>
     </header>
   );
 
   return (
-    <>
+    <FamilyProvider family={family}>
       <AppShell
         activeScreen={screen === 'login' ? 'timeline' : screen}
         currentUser={currentUser}
@@ -356,6 +359,7 @@ export default function App() {
             moments={moments}
             selectedPeople={selectedPeopleFilter}
             onClearPeopleFilter={() => setSelectedPeopleFilter([])}
+            onAddMoment={() => handleNavigate('upload')}
             toastBanner={toastBanner}
             onDismissToast={() => setToastBanner(null)}
             onOpenMemberAlbum={handleOpenMemberAlbum}
@@ -417,6 +421,6 @@ export default function App() {
         }
         onShareMoment={(moment) => void handleShareMoments([moment])}
       />
-    </>
+    </FamilyProvider>
   );
 }

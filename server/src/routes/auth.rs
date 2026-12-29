@@ -36,11 +36,30 @@ pub struct JoinRequest {
     pub member_id: String,
 }
 
+#[derive(Debug, Deserialize)]
+pub struct JoinOptionsRequest {
+    pub invite_code: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct JoinOptionsResponse {
+    pub family_name: String,
+    pub members: Vec<JoinOptionDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct JoinOptionDto {
+    pub id: String,
+    pub short_name: String,
+    pub full_name: String,
+    /// Another LINE account already joined as this person.
+    pub taken: bool,
+}
+
 #[derive(Debug, Serialize)]
 pub struct AuthMeResponse {
     pub authenticated: bool,
     pub needs_onboarding: bool,
-    pub family_name: String,
     pub storage_backend: String,
     pub notifications: NotificationChannels,
     pub line_profile: Option<LineProfileDto>,
@@ -64,7 +83,6 @@ pub struct MemberSummaryDto {
     pub id: String,
     pub short_name: String,
     pub full_name: String,
-    pub email: String,
     pub role: String,
     pub avatar_url: String,
 }
@@ -177,7 +195,6 @@ pub async fn me(
         return Ok(Json(AuthMeResponse {
             authenticated: false,
             needs_onboarding: false,
-            family_name: state.config.family_name.clone(),
             storage_backend: state.config.storage_backend.as_str().to_string(),
             notifications: channels,
             line_profile: None,
@@ -190,7 +207,6 @@ pub async fn me(
         id: m.id,
         short_name: m.short_name,
         full_name: m.full_name,
-        email: m.email,
         role: m.role,
         avatar_url: if m.avatar_url.is_empty() {
             ctx.session.line_picture_url.clone()
@@ -202,7 +218,6 @@ pub async fn me(
     Ok(Json(AuthMeResponse {
         authenticated: true,
         needs_onboarding,
-        family_name: state.config.family_name.clone(),
         storage_backend: state.config.storage_backend.as_str().to_string(),
         notifications: channels,
         line_profile: Some(LineProfileDto {
@@ -213,53 +228,79 @@ pub async fn me(
     }))
 }
 
-pub async fn join_family(
-    State(state): State<AppState>,
-    ctx: SessionContext,
-    Json(req): Json<JoinRequest>,
-) -> Result<Json<serde_json::Value>, AppError> {
+fn check_invite_code(state: &AppState, ctx: &SessionContext, code: &str) -> Result<(), AppError> {
     if ctx.member.is_some() {
         return Err(AppError::BadRequest(
             "Already linked to a family member".into(),
         ));
     }
-
-    let provided_hash = hash_invite_code(&req.invite_code);
-    if provided_hash != state.config.family_invite_code_hash {
+    let line_user_id = &ctx.session.line_user_id;
+    if state.join_limiter.is_blocked(line_user_id) {
+        return Err(AppError::TooManyRequests(
+            "招待コードの入力回数が上限に達しました。1時間ほどしてからお試しください".into(),
+        ));
+    }
+    if hash_invite_code(code) != state.config.family_invite_code_hash {
+        state.join_limiter.record_failure(line_user_id);
         return Err(AppError::Forbidden("招待コードが正しくありません".into()));
     }
+    Ok(())
+}
+
+/// Who can be picked when joining. Names are private, so the invite code comes first.
+pub async fn join_options(
+    State(state): State<AppState>,
+    ctx: SessionContext,
+    Json(req): Json<JoinOptionsRequest>,
+) -> Result<Json<JoinOptionsResponse>, AppError> {
+    check_invite_code(&state, &ctx, &req.invite_code)?;
+    let members = db::list_members(&state.db)
+        .await?
+        .into_iter()
+        .filter(|m| m.can_login)
+        .map(|m| JoinOptionDto {
+            taken: m
+                .line_user_id
+                .is_some_and(|id| id != ctx.session.line_user_id),
+            id: m.id,
+            short_name: m.short_name,
+            full_name: m.full_name,
+        })
+        .collect();
+    Ok(Json(JoinOptionsResponse {
+        family_name: state.config.family_name.clone(),
+        members,
+    }))
+}
+
+pub async fn join_family(
+    State(state): State<AppState>,
+    ctx: SessionContext,
+    Json(req): Json<JoinRequest>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    check_invite_code(&state, &ctx, &req.invite_code)?;
 
     let member = db::get_member_by_id(&state.db, &req.member_id)
         .await?
         .ok_or_else(|| AppError::NotFound("選択されたメンバーが見つかりません".into()))?;
-
-    if member.can_login == 0 {
+    if !member.can_login {
         return Err(AppError::BadRequest(
             "このメンバーはログイン対象外です".into(),
         ));
     }
-    if let Some(existing) = &member.line_user_id
-        && existing != &ctx.session.line_user_id
-    {
+
+    let claimed = db::claim_member(
+        &state.db,
+        &member.id,
+        &ctx.session.line_user_id,
+        &ctx.session.line_picture_url,
+    )
+    .await?;
+    if !claimed {
         return Err(AppError::Forbidden(
             "このメンバーには既に別のLINEアカウントが紐づいています".into(),
         ));
     }
-
-    sqlx::query(
-        "UPDATE members SET line_user_id = ?, avatar_url = CASE WHEN avatar_url = '' THEN ? ELSE avatar_url END WHERE id = ?",
-    )
-    .bind(&ctx.session.line_user_id)
-    .bind(&ctx.session.line_picture_url)
-    .bind(&member.id)
-    .execute(&state.db)
-    .await?;
-
-    sqlx::query("UPDATE sessions SET member_id = ? WHERE id_hash = ?")
-        .bind(&member.id)
-        .bind(&ctx.session.id_hash)
-        .execute(&state.db)
-        .await?;
 
     Ok(Json(
         serde_json::json!({ "ok": true, "member_id": member.id }),

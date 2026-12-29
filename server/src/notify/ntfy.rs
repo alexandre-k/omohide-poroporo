@@ -75,8 +75,8 @@ mod tests {
     fn ntfy_formats_title_and_body() {
         let event = MomentCreatedEvent {
             moment_id: "m-2".into(),
-            author_name: "マヤ".into(),
-            target_label: "ミロ".into(),
+            author_name: "はなこ".into(),
+            target_label: "そら".into(),
             media_label: "写真".into(),
             is_video: false,
             caption: "お昼寝".into(),
@@ -84,8 +84,8 @@ mod tests {
         };
         assert_eq!(
             NtfyNotifier::build_title(&event),
-            "マヤが写真を追加しました"
+            "はなこが写真を追加しました"
         );
-        assert_eq!(NtfyNotifier::build_body(&event), "ミロ: お昼寝");
+        assert_eq!(NtfyNotifier::build_body(&event), "そら: お昼寝");
     }
 }

@@ -1,10 +1,5 @@
 import { useMemo, useState } from 'react';
-import {
-  FAMILY_MEMBERS,
-  FAMILY_NAME,
-  MEMBER_MAP,
-  getMemberCounts,
-} from '../data/keepsakeData';
+import { useFamily } from '../family';
 import type { FamilyMember, MemberId, MomentItem } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
@@ -30,20 +25,12 @@ export function MemberAlbumsScreen({
   onShareMoments,
   onOpenLightbox,
 }: MemberAlbumsScreenProps) {
+  const { name: familyName, members, momentCount, byId } = useFamily();
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  const totalCount = useMemo(() => {
-    const base = FAMILY_MEMBERS.reduce(
-      (sum, m) => sum + m.basePhotoCount + m.baseVideoCount,
-      0,
-    );
-    const extra = moments.filter((m) => !['m1', 'm2', 'm3', 'm4'].includes(m.id)).length;
-    return base + extra;
-  }, [moments]);
-
-  const activeMember = activeMemberId ? MEMBER_MAP[activeMemberId] : null;
+  const activeMember = activeMemberId ? byId.get(activeMemberId) : undefined;
 
   const memberMoments = useMemo(() => {
     if (!activeMemberId) return [];
@@ -96,14 +83,14 @@ export function MemberAlbumsScreen({
             家族ごとのアルバム
           </h2>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-            {FAMILY_NAME}のメンバーごとに、タイムラインの思い出が自動で整理されます。
+            {familyName}のメンバーごとに、タイムラインの思い出が自動で整理されます。
           </p>
         </div>
 
         {/* 2-Column Mobile / 4-Column Desktop Member Album Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
-          {FAMILY_MEMBERS.map((member) => {
-            const counts = getMemberCounts(member, moments);
+          {members.map((member) => {
+            const latest = moments.find((m) => m.people.includes(member.id));
             return (
               <div
                 key={member.id}
@@ -120,7 +107,7 @@ export function MemberAlbumsScreen({
               >
                 <div className="relative w-full aspect-square rounded bg-light-surface-container overflow-hidden">
                   <SafeImage
-                    src={member.coverImage}
+                    src={latest?.imageUrl ?? member.coverImage}
                     alt={`${member.fullName}のアルバムカバー`}
                     className="w-full h-full object-cover"
                   />
@@ -147,7 +134,7 @@ export function MemberAlbumsScreen({
                     {member.fullName}
                   </h3>
                   <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                    写真 {counts.photos} · 動画 {counts.videos}
+                    写真 {member.photoCount} · 動画 {member.videoCount}
                   </p>
                 </div>
               </div>
@@ -160,7 +147,7 @@ export function MemberAlbumsScreen({
           <div className="flex items-center gap-gutter-sm">
             <Icon name="auto_awesome" size={20} className="text-light-primary" />
             <span className="font-body text-body-md text-light-on-surface tabular-nums">
-              家族{FAMILY_MEMBERS.length}人 · {totalCount}件の思い出
+              家族{members.length}人 · {momentCount}件の思い出
             </span>
           </div>
           <span className="font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
@@ -171,7 +158,6 @@ export function MemberAlbumsScreen({
     );
   }
 
-  const activeCounts = getMemberCounts(activeMember, moments);
   const isSubscribed = subscribedAlbumIds.includes(activeMember.id);
 
   return (
@@ -227,7 +213,7 @@ export function MemberAlbumsScreen({
               {activeMember.fullName}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-              写真 {activeCounts.photos}枚 · 動画 {activeCounts.videos}本 · {FAMILY_NAME}
+              写真 {activeMember.photoCount}枚 · 動画 {activeMember.videoCount}本 · {familyName}
             </p>
           </div>
         </div>
@@ -290,7 +276,9 @@ export function MemberAlbumsScreen({
       {visibleMemberMoments.length === 0 ? (
         <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center">
           <p className="font-body text-body-md text-light-on-surface-variant">
-            このフィルターに一致する写真・動画はまだありません。
+            {memberMoments.length === 0
+              ? 'このアルバムにはまだ写真・動画がありません。'
+              : 'このフィルターに一致する写真・動画はまだありません。'}
           </p>
         </div>
       ) : (
@@ -356,9 +344,11 @@ export function MemberAlbumsScreen({
                   {item.type === 'video' && (
                     <div className="pointer-events-none absolute bottom-gutter-xs right-gutter-xs inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-inverse-surface text-light-inverse-on-surface">
                       <Icon name="play_arrow" size={14} filled />
-                      <span className="font-mono text-mono-sm tabular-nums">
-                        {item.duration ?? '0:24'}
-                      </span>
+                      {item.duration && (
+                        <span className="font-mono text-mono-sm tabular-nums">
+                          {item.duration}
+                        </span>
+                      )}
                     </div>
                   )}
                 </div>

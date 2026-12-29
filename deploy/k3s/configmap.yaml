@@ -10,7 +10,6 @@ data:
   COOKIE_DOMAIN: ".example.com"
   COOKIE_SECURE: "true"
   SESSION_TTL_DAYS: "30"
-  FAMILY_NAME: "チェン家"
   # Switch between "gdrive" and "s3"
   STORAGE_BACKEND: "gdrive"
   GDRIVE_ROOT_FOLDER_ID: "root"

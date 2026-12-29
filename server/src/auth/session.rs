@@ -151,7 +151,9 @@ pub async fn load_session_from_jar(
     };
 
     let member = match session.member_id.as_deref() {
-        Some(member_id) => db::get_member_by_id(&state.db, member_id).await?,
+        Some(member_id) => db::get_member_by_id(&state.db, member_id)
+            .await?
+            .filter(|m| m.can_login),
         None => None,
     };
 

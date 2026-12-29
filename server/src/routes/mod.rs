@@ -6,6 +6,10 @@ pub mod shares;
 
 #[cfg(test)]
 mod drive_tests;
+#[cfg(test)]
+mod family_tests;
+#[cfg(test)]
+mod test_app;
 
 use axum::{
     Json, Router,
@@ -46,6 +50,7 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/line/start", get(auth::line_start))
         .route("/api/auth/line/callback", get(auth::line_callback))
         .route("/api/auth/me", get(auth::me))
+        .route("/api/auth/join/options", post(auth::join_options))
         .route("/api/auth/join", post(auth::join_family))
         .route("/api/auth/logout", post(auth::logout))
         // Family & albums

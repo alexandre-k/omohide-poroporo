@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { FAMILY_NAME } from '../data/keepsakeData';
+import { useFamily } from '../family';
 import type { FamilyMember, NotificationItem, SubscriberDevice } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
@@ -25,6 +25,7 @@ export function NotificationsScreen({
   onToggleSubscriber,
   onLogout,
 }: NotificationsScreenProps) {
+  const { name: familyName } = useFamily();
   const [showPopupPreview, setShowPopupPreview] = useState(true);
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -88,6 +89,11 @@ export function NotificationsScreen({
           </div>
 
           <div className="flex flex-col gap-gutter-sm">
+            {notifications.length === 0 && (
+              <p className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center font-body text-body-md text-light-on-surface-variant">
+                お知らせはまだありません。
+              </p>
+            )}
             {notifications.map((item) => (
               <button
                 key={item.id}
@@ -141,7 +147,7 @@ export function NotificationsScreen({
                 通知を受け取る家族
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
-                {FAMILY_NAME}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。
+                {familyName}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。
               </p>
               {channels && (
                 <div className="flex items-center gap-gutter-xs flex-wrap pt-gutter-xs">
@@ -220,9 +226,6 @@ export function NotificationsScreen({
               <div className="min-w-0">
                 <p className="font-title text-title-sm text-light-on-surface truncate">
                   {currentUser.fullName}
-                </p>
-                <p className="font-mono text-mono-sm text-light-on-surface-variant truncate">
-                  {currentUser.email}
                 </p>
               </div>
             </div>

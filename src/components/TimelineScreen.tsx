@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { FAMILY_MEMBERS, MEMBER_MAP } from '../data/keepsakeData';
+import { useFamily } from '../family';
 import type { MemberId, MomentItem, ToastBanner } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
@@ -13,6 +13,7 @@ export function TimelineFilterStrip({
   selectedPeople,
   onTogglePerson,
 }: TimelineFilterStripProps) {
+  const { members } = useFamily();
   const isAll = selectedPeople.length === 0;
 
   return (
@@ -42,7 +43,7 @@ export function TimelineFilterStrip({
         </span>
       </button>
 
-      {FAMILY_MEMBERS.map((member) => {
+      {members.map((member) => {
         const active = selectedPeople.includes(member.id);
         return (
           <button
@@ -84,6 +85,7 @@ interface TimelineScreenProps {
   moments: MomentItem[];
   selectedPeople: MemberId[];
   onClearPeopleFilter: () => void;
+  onAddMoment: () => void;
   toastBanner: ToastBanner | null;
   onDismissToast: () => void;
   onOpenMemberAlbum: (memberId: MemberId) => void;
@@ -95,12 +97,14 @@ export function TimelineScreen({
   moments,
   selectedPeople,
   onClearPeopleFilter,
+  onAddMoment,
   toastBanner,
   onDismissToast,
   onOpenMemberAlbum,
   onOpenLightbox,
   onShareMoments,
 }: TimelineScreenProps) {
+  const { byId } = useFamily();
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -150,7 +154,7 @@ export function TimelineScreen({
     if (items.length > 0) onShareMoments(items);
   };
 
-  const filterNames = selectedPeople.map((p) => MEMBER_MAP[p].shortName).join('・');
+  const filterNames = selectedPeople.map((p) => byId.get(p)?.shortName).join('・');
 
   return (
     <div className="flex flex-col gap-gutter-xl animate-surface-enter">
@@ -223,18 +227,22 @@ export function TimelineScreen({
           </div>
           <div className="flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
-              該当する思い出が見つかりませんでした
+              {moments.length === 0
+                ? 'まだ思い出がありません'
+                : '該当する思い出が見つかりませんでした'}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              フィルターを解除して、家族全員のタイムラインを表示してください。
+              {moments.length === 0
+                ? '最初の写真や動画を追加しましょう。'
+                : 'フィルターを解除して、家族全員のタイムラインを表示してください。'}
             </p>
           </div>
           <button
             type="button"
-            onClick={onClearPeopleFilter}
+            onClick={moments.length === 0 ? onAddMoment : onClearPeopleFilter}
             className="px-gutter-lg py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors"
           >
-            すべて表示
+            {moments.length === 0 ? '思い出を追加' : 'すべて表示'}
           </button>
         </section>
       ) : (
@@ -314,7 +322,7 @@ export function TimelineScreen({
                             onClick={() => onOpenMemberAlbum(personId)}
                             className="font-label text-label-md px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors whitespace-nowrap"
                           >
-                            {MEMBER_MAP[personId].shortName}
+                            {byId.get(personId)?.shortName}
                           </button>
                         ))}
 
@@ -371,9 +379,11 @@ export function TimelineScreen({
                       {moment.type === 'video' && (
                         <div className="absolute bottom-gutter-sm right-gutter-sm inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-inverse-surface text-light-inverse-on-surface">
                           <Icon name="play_arrow" size={16} filled />
-                          <span className="font-mono text-mono-sm tabular-nums">
-                            {moment.duration ?? '0:24'}
-                          </span>
+                          {moment.duration && (
+                            <span className="font-mono text-mono-sm tabular-nums">
+                              {moment.duration}
+                            </span>
+                          )}
                         </div>
                       )}
                     </button>
