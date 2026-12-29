@@ -1,5 +1,7 @@
 import { notificationDeletion } from '../deletion';
+import { useFamily } from '../family';
 import type { DeleteRequest, FamilyMember, NotificationItem, SubscriberDevice } from '../types';
+import { EncryptionSection } from './EncryptionSection';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
 import { ShareLinksSection } from './ShareLinksSection';
@@ -33,6 +35,7 @@ export function NotificationsScreen({
   onToggleMemories,
   onLogout,
 }: NotificationsScreenProps) {
+  const { me } = useFamily();
   const unreadCount = notifications.filter((n) => n.unread).length;
   const canNotify = channels.line_messaging || channels.ntfy;
 
@@ -213,6 +216,8 @@ export function NotificationsScreen({
           </section>
 
           <ShareLinksSection onRequestDelete={onRequestDelete} />
+
+          {me.isOwner && <EncryptionSection />}
 
           {/* Signed-in Account Switcher (gives mobile users direct path to Login OAuth screen) */}
           <section className="lg:hidden bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md">

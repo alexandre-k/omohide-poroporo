@@ -63,6 +63,8 @@ pub struct FakeDrive {
     pub token_revoked: bool,
     /// The account's space in bytes: (limit, used). None: no limit.
     pub space: Option<(u64, u64)>,
+    /// Bytes read in part.
+    pub downloaded: usize,
     /// Does not know about folders with limited access.
     pub cannot_limit: bool,
     sessions: HashMap<String, Session>,
@@ -98,7 +100,7 @@ impl FakeDrive {
         self.add(name, FOLDER, parent)
     }
 
-    fn is_trashed(&self, id: &str) -> bool {
+    pub fn is_trashed(&self, id: &str) -> bool {
         self.nodes
             .get(id)
             .is_some_and(|n| n.trashed || self.is_trashed(&n.parent))
@@ -450,21 +452,28 @@ async fn read(
         .into_response();
     }
     let data = node.content.clone();
+    let mime = [(header::CONTENT_TYPE, node.mime.clone())];
     if let Some(range) = headers.get(header::RANGE) {
         let range = range.to_str().unwrap().strip_prefix("bytes=").unwrap();
-        let (start, last) = range.split_once('-').unwrap();
-        let start: usize = start.parse().unwrap();
-        let end = last.parse().map_or(data.len(), |last: usize| last + 1);
-        let end = end.min(data.len());
-        let range = format!("bytes {start}-{}/{}", end - 1, data.len());
+        let (from, to) = range.split_once('-').unwrap();
+        let from: usize = from.parse().unwrap();
+        let to = to
+            .parse()
+            .map_or(data.len(), |to: usize| data.len().min(to + 1));
+        if from >= to {
+            return StatusCode::RANGE_NOT_SATISFIABLE.into_response();
+        }
+        drive.downloaded += to - from;
+        let range = format!("bytes {from}-{}/{}", to - 1, data.len());
         return (
             StatusCode::PARTIAL_CONTENT,
+            mime,
             [(header::CONTENT_RANGE, range)],
-            data.slice(start..end),
+            data.slice(from..to),
         )
             .into_response();
     }
-    data.into_response()
+    (mime, data).into_response()
 }
 
 /// Not a real MD5: the server only passes on what Drive says.

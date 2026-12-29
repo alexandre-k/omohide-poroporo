@@ -2,6 +2,7 @@ mod auth;
 mod backup;
 mod config;
 mod db;
+mod encryption;
 mod error;
 mod family;
 mod notify;
@@ -23,7 +24,7 @@ use crate::{
     config::Config,
     notify::NotificationDispatcher,
     state::AppState,
-    storage::{build_storage, gdrive, spawn_album_sync},
+    storage::{build_storage, gdrive, spawn_album_sync, spawn_conversion},
 };
 
 #[tokio::main]
@@ -74,6 +75,7 @@ async fn main() -> Result<()> {
         cleaned_videos: Arc::default(),
     };
     spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());
+    spawn_conversion(app_state.storage.clone());
     backup::spawn(app_state.clone());
     on_this_day::spawn(app_state.clone());
     problems::spawn(app_state.clone());

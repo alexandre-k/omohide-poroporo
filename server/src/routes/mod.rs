@@ -3,6 +3,7 @@ pub mod auth;
 pub mod deletes;
 pub mod duplicates;
 pub mod edits;
+pub mod encryption;
 pub mod media;
 pub mod moments;
 pub mod notifications;
@@ -28,6 +29,8 @@ mod direct_upload_tests;
 mod drive_tests;
 #[cfg(test)]
 mod duplicate_tests;
+#[cfg(test)]
+mod encryption_tests;
 #[cfg(test)]
 mod family_tests;
 #[cfg(test)]
@@ -175,6 +178,10 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/number", post(push::pairing_number))
         .route("/api/auth/number/redeem", post(push::redeem_number))
         .route("/api/problems", get(problems::list_problems))
+        .route(
+            "/api/encryption",
+            get(encryption::get_encryption).patch(encryption::update_encryption),
+        )
         // Share links
         .route(
             "/api/shares",

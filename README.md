@@ -29,6 +29,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Add Up to 100 at Once** — Files start sending as soon as they are picked. Meanwhile, pick a name and tap everything that person is in. Each file keeps the date it was taken, and the family gets one notification for the whole batch.
 - **No Duplicates** — A picked file that is byte for byte in the album already is left out, with a way to add it anyway. A post from the same second is only marked, because phones often convert a video each time it is picked.
 - **Edit & Delete** — Correct a caption, the people in a photo or its date, and delete photos, albums, share links and news entries, always after a confirmation ([details](#editing-and-deleting)).
+- **Optional Encryption** — With your own key, Google stores the photos, videos and backups but cannot look into them ([details](#encryption)).
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
@@ -363,6 +364,84 @@ A link opens a page of its own (`/?share=<token>`), in Japanese, for anyone who 
 
 ---
 
+## Encryption
+
+Google encrypts what it stores, but holds the key. With this turned on, the album encrypts photos, videos, previews and the nightly database copy with **your** key first, so Google cannot look into them. It is off until an owner turns it on, and needs `STORAGE_BACKEND=gdrive`.
+
+| | |
+|---|---|
+| **What changes** | Encrypted files end in `.age` and open in the album, no longer in the Google Drive app. Uploads still go straight to Drive, videos still play from anywhere, and share links work as before. |
+| **What Google still sees** | File names (the date and time taken), the folders with the short names of the people, sizes, when files came and how many there are. They stay readable on purpose: opened with nothing but the key, the files are still sorted by person and month. |
+| **Who can open the files** | Whoever has the key. The server has it, so this is no protection from someone who controls the server. A browser only ever gets the key of the one file it is uploading. |
+| **If the key is lost** | Every encrypted photo, video and backup is lost with it. Nobody can bring them back. |
+
+Each file is an ordinary [age](https://age-encryption.org/v1) file with a random key of its own, so the [`age`](https://github.com/FiloSottile/age) tool opens it without the album.
+
+### Making the key
+
+1. Make it on your own computer (`age-keygen` comes with `age`):
+
+   ```bash
+   age-keygen -o omohide-key.txt
+   ```
+
+2. Put the whole content of `omohide-key.txt` into your password manager **before anything else**. It is the only way back to the photos if the server is gone. Check the copy: `age-keygen -y omohide-key.txt` prints the public key, which begins with `age1` and is no secret.
+
+3. Give the server the line that starts with `AGE-SECRET-KEY-1` as `DRIVE_ENCRYPTION_KEY`. In `homelab-gitops` that is a new key in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml`:
+
+   ```bash
+   sops apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml
+   ```
+
+   Its checks want every secret in `scripts/rotation.yaml`. This one must never be rotated by a script:
+
+   ```yaml
+     omohide-drive-encryption-key:
+       description: Opens the album's files in Google Drive. Losing it loses the photos; see "Encryption" in alexandre-k/omohide-poroporo
+       auto: false
+       generator: {type: manual}
+       targets:
+         - {file: apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml, key: DRIVE_ENCRYPTION_KEY}
+   ```
+
+4. In the album, an owner opens 通知 and turns on 「新しい写真・動画を暗号化」. The question before it shows the public key: compare it with the one from step 2.
+
+The key alone changes nothing. A post-quantum key (`age-keygen -pq`, age 1.3 or newer) works too; then every computer that is to open the files needs such a version.
+
+### Older photos
+
+They stay as they are until an owner presses 「これまでの分も暗号化する」. The server then goes through them one by one, also after a restart, and can be stopped at any time. It stores the encrypted copy, downloads it again, opens it and compares it with the original. Only then the album uses the copy and the original goes to Drive's trash. Older database copies are encrypted too.
+
+- The originals stay in Drive's trash for 30 days, where Google can still read them and they count toward the storage. Empty the trash yourself to end both sooner. Converting pauses when less than 5 GB would be left.
+- It sends at most 8 MB/s so that the family does not notice, which is about three and a half hours for 100 GB. It also downloads each file twice, once to encrypt it and once to check the copy.
+- A database copy from before the conversion points to the originals. Once they are gone from the trash, restore only copies made after it.
+
+### Turning it off
+
+New files are stored as they are again. Encrypted ones still open in the album, **as long as the key stays where it is**; 「元の形に戻す」 turns them back into ordinary files. Encrypted database copies stay encrypted, so keep the key at least until they are gone (a year).
+
+### Without the album
+
+Download the folder おもひでぽろぽろ from Drive, unpack it and run this inside it. It puts the opened file next to each encrypted one:
+
+```bash
+find . -name '*.age' -exec sh -c 'for f; do age -d -i "$0" -o "${f%.age}" "$f"; done' ~/omohide-key.txt {} +
+```
+
+One file, for example a database copy to [restore](#restoring):
+
+```bash
+age -d -i ~/omohide-key.txt -o omohide-2026-12-29.db omohide-2026-12-29.db.age
+```
+
+### When the key is missing or wrong
+
+The server does not start, names the public key it needs, and changes nothing. Put the key back from your copy.
+
+To change to a **new key**, put the new one in the first line of `DRIVE_ENCRYPTION_KEY` and leave the old one in the line below. New files get the new key and old ones still open. 「これまでの分も暗号化する」 then moves the older files to the new key as well. The old one can be taken off the server after that, but keep your copy of it: older database copies open only with it.
+
+---
+
 ## Database Backup
 
 The photos are in Google Drive; who is in them, captions, albums and share links are only in the SQLite database on the server. With `STORAGE_BACKEND=gdrive` the server saves a copy of it every day. With `s3` there is no backup, and the log says so at the start.
@@ -370,7 +449,7 @@ The photos are in Google Drive; who is in them, captions, albums and share links
 | | |
 |---|---|
 | **When** | From 03:00 Japanese time. If the server was down then, about a minute after its next start. Restarts never make a second copy for the same day. |
-| **Where** | `おもひでぽろぽろ/アプリ用データ/データベースのバックアップ/omohide-2026-12-29.db` in Google Drive |
+| **Where** | `おもひでぽろぽろ/アプリ用データ/データベースのバックアップ/omohide-2026-12-29.db` in Google Drive, with `.age` at the end when it is [encrypted](#encryption) |
 | **Kept** | The newest 30 copies, plus the first copy of each of the newest 12 months. Old ones are removed only after a new one is stored, so a stopped backup never uses up the good ones. |
 | **Checked** | SQLite's integrity check on the copy, then the stored file is downloaded again and compared. Until that is done its name ends in `.unchecked`. |
 
@@ -382,7 +461,7 @@ The photos are in Google Drive; who is in them, captions, albums and share links
 
 The keys are not in the copy. They come from the encrypted secrets in `homelab-gitops`, so keep the age key that opens those somewhere other than the server as well.
 
-1. Download the copy from Drive, for example `omohide-2026-12-29.db`, to the server. After a disk failure take the newest one from **before** it: a server that starts with an empty disk begins a new, empty album and backs that up too.
+1. Download the copy from Drive, for example `omohide-2026-12-29.db`, to the server. One that ends in `.age` is [opened with your key](#without-the-album) first. After a disk failure take the newest one from **before** it: a server that starts with an empty disk begins a new, empty album and backs that up too.
 2. Stop the app:
 
    ```bash
@@ -441,6 +520,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── problems/     # Tells owners when something stays broken
 │       ├── on_this_day.rs # Daily LINE message with photos from past years
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
+│       ├── encryption/   # Files that only the album's key opens (age format)
 │       ├── family.rs     # FAMILY_MEMBERS parser
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher
 │       ├── push/         # The album's own notifications (Web Push)

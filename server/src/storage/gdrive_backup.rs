@@ -4,24 +4,30 @@
 //! おもひでぽろぽろ/アプリ用データ/データベースのバックアップ/omohide-2026-12-29.db
 //! ```
 //!
-//! They hold the family's names, LINE ids and share links, so the folder does not pass on who
+//! With encryption on the names end in `.db.age`. They hold the family's names, LINE ids and share links, so the folder does not pass on who
 //! the album folder is shared with. Only files with this app's own mark are listed or deleted,
 //! and no copy's Drive id is ever written to the database, so the app has no way to serve one.
 
 use std::{collections::HashMap, path::Path};
 
 use async_trait::async_trait;
-use futures_util::StreamExt;
+use bytes::{Bytes, BytesMut};
+use futures_util::{Stream, TryStreamExt, stream};
 use serde::Deserialize;
 use serde_json::json;
-use sha2::{Digest, Sha256};
+use tokio::io::AsyncReadExt;
 
 use crate::{
     backup::{BackupStore, StoredBackup},
     error::AppError,
 };
 
-use super::{gdrive::GDriveStorage, gdrive_album::Folder};
+use super::{
+    gdrive::GDriveStorage,
+    gdrive_album::Folder,
+    gdrive_convert::{Copy, converted_name},
+    gdrive_encryption::storage_error,
+};
 
 const MIME: &str = "application/vnd.sqlite3";
 /// Only this app can see or set it.
@@ -126,22 +132,51 @@ impl GDriveStorage {
         Ok(())
     }
 
-    async fn stored_sha256(&self, id: &str) -> Result<Vec<u8>, AppError> {
-        let failed = |e: String| AppError::Storage(format!("Drive backup read-back failed: {e}"));
-        let resp = self
-            .http
-            .get(format!("{}/{id}?alt=media", self.files_url()))
-            .bearer_auth(self.access_token().await?)
-            .send()
-            .await
-            .and_then(|r| r.error_for_status())
-            .map_err(|e| failed(e.to_string()))?;
-        let mut hash = Sha256::new();
-        let mut chunks = resp.bytes_stream();
-        while let Some(chunk) = chunks.next().await {
-            hash.update(chunk.map_err(|e| failed(e.to_string()))?);
+    fn backup_metadata(folder: &str, name: &str) -> serde_json::Value {
+        let (key, value) = MARK;
+        json!({
+            "name": format!("{name}{UNCHECKED}"),
+            "parents": [folder],
+            "appProperties": { key: value },
+        })
+    }
+
+    /// Copies from before encryption was turned on hold as much as today's. Part of converting
+    /// the older photos.
+    pub(super) async fn encrypt_old_backups(&self) -> Result<(), AppError> {
+        let folder = self.backup_folder().await?;
+        let mut stored = self.marked_files(&folder).await?;
+        stored.retain(|b| !b.name.ends_with(UNCHECKED));
+        for old in &stored {
+            let name = converted_name(&old.name, true);
+            if name == old.name {
+                continue;
+            }
+            // Otherwise only moving the old one to the trash was left to do.
+            if !stored.iter().any(|b| b.name == name) {
+                let size = self.metadata(&old.id).await?.and_then(|m| m.size);
+                let size = size
+                    .and_then(|s| s.parse().ok())
+                    .ok_or_else(|| AppError::Storage("Drive gave no size".into()))?;
+                let seal = self
+                    .keys()?
+                    .seal()
+                    .map_err(storage_error("encrypt a backup"))?;
+                let copy = Copy {
+                    metadata: Self::backup_metadata(&folder, &name),
+                    mime_type: MIME,
+                    seal: Some(&seal),
+                    size,
+                };
+                let original = self.stored_bytes(&old.id, 0..size).await?;
+                let id = self
+                    .store_checked(copy, original.map_err(std::io::Error::other))
+                    .await?;
+                self.update_file(&id, None, Some(&name)).await?;
+            }
+            self.trash_file(&old.id).await?;
         }
-        Ok(hash.finalize().to_vec())
+        Ok(())
     }
 }
 
@@ -152,6 +187,9 @@ impl BackupStore for GDriveStorage {
         let folder = self.backup_folder().await?;
         let mut files = self.marked_files(&folder).await?;
         files.retain(|f| !f.name.ends_with(UNCHECKED));
+        for file in &mut files {
+            file.name = converted_name(&file.name, false);
+        }
         Ok(files)
     }
 
@@ -165,35 +203,36 @@ impl BackupStore for GDriveStorage {
         }
 
         let local = |e: std::io::Error| AppError::Internal(anyhow::anyhow!("read the copy: {e}"));
-        let path = file.to_owned();
-        let (size, sha256) = tokio::task::spawn_blocking(move || {
-            let mut hash = Sha256::new();
-            let size = std::io::copy(&mut std::fs::File::open(path)?, &mut hash)?;
-            Ok((size, hash.finalize().to_vec()))
-        })
-        .await
-        .map_err(|e| AppError::Internal(e.into()))?
-        .map_err(local)?;
-
-        let (key, value) = MARK;
-        let metadata = json!({
-            "name": format!("{name}{UNCHECKED}"),
-            "parents": [folder],
-            "appProperties": { key: value },
-        });
-        let body = tokio::fs::File::open(file).await.map_err(local)?;
-        let id = self.upload(metadata, MIME, body, Some(size)).await?;
-
-        if self.stored_sha256(&id).await? != sha256 {
-            self.delete_file(&id).await?;
-            return Err(AppError::Storage(
-                "the copy in Drive differs from the original and was removed".into(),
-            ));
-        }
-        self.update_file(&id, None, Some(name)).await
+        let file = tokio::fs::File::open(file).await.map_err(local)?;
+        let size = file.metadata().await.map_err(local)?.len();
+        let seal = match self.encrypts_new_files().await? {
+            true => Some(
+                self.keys()?
+                    .seal()
+                    .map_err(storage_error("encrypt a backup"))?,
+            ),
+            false => None,
+        };
+        let name = converted_name(name, seal.is_some());
+        let copy = Copy {
+            metadata: Self::backup_metadata(&folder, &name),
+            mime_type: MIME,
+            seal: seal.as_ref(),
+            size,
+        };
+        let id = self.store_checked(copy, bytes_of(file)).await?;
+        self.update_file(&id, None, Some(&name)).await
     }
 
     async fn delete_backup(&self, backup: &StoredBackup) -> Result<(), AppError> {
         self.delete_file(&backup.id).await
     }
+}
+
+fn bytes_of(file: tokio::fs::File) -> impl Stream<Item = std::io::Result<Bytes>> {
+    stream::try_unfold(file, |mut file| async move {
+        let mut part = BytesMut::with_capacity(64 * 1024);
+        let read = file.read_buf(&mut part).await?;
+        Ok((read > 0).then(|| (part.freeze(), file)))
+    })
 }

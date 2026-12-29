@@ -1,4 +1,5 @@
 import { ApiError, api, uploadBlobWithProgress, type InitUploadResponse } from '../api/client';
+import { EncryptedFile } from './encrypt';
 
 /** Waits before the next try, while nothing gets through. */
 const RETRY_DELAYS_MS = [1_000, 3_000, 8_000, 20_000];
@@ -59,8 +60,14 @@ export async function sendFile(
   again = false,
 ): Promise<void> {
   let direct = media.mode === 'direct';
+  // Drive counts the bytes of the encrypted file, a few more than the file has.
+  const sealed = media.encryption && new EncryptedFile(file, media.encryption);
+  const size = sealed ? sealed.size : file.size;
+  const report = (bytes: number) => onProgress(Math.min(bytes, file.size));
   let target = media;
   let received = 0;
+  /** As far as the server knows it from Drive. */
+  let confirmed = 0;
   let failures = 0;
   let ask = again && direct;
 
@@ -70,11 +77,11 @@ export async function sendFile(
         // Drive does not tell other sites how far it got, so the server asks it.
         const state = await api.resumeUpload(upload_id);
         if (state.stored) return;
-        if (state.received > received) {
+        if (state.received > confirmed) {
           failures = 0;
           directWorks = true;
         }
-        received = state.received;
+        received = confirmed = state.received;
         target = { ...media, upload_url: state.upload_url ?? media.upload_url };
         ask = false;
       }
@@ -82,19 +89,26 @@ export async function sendFile(
         direct = false;
         target = { mode: 'proxy', upload_url: media.fallback_url! };
       }
-      onProgress(received);
+      report(received);
+      const body =
+        direct && sealed ? await sealed.part(received) : received ? file.slice(received) : file;
+      const end = received + body.size;
+      const partial = direct && end < size;
       await uploadBlobWithProgress(
         target,
-        received ? file.slice(received) : file,
-        mimeType,
-        (sent) => onProgress(received + sent),
+        body,
+        direct && sealed ? 'application/octet-stream' : mimeType,
+        (sent) => report(received + sent),
         {
           signal,
-          contentRange: direct ? `bytes ${received}-${file.size - 1}/${file.size}` : undefined,
+          contentRange: direct ? `bytes ${received}-${end - 1}/${size}` : undefined,
+          partial,
         },
       );
       directWorks ||= direct;
-      return;
+      if (!partial) return;
+      // If Drive kept less than that, it refuses the next part, and the server asks it.
+      received = end;
     } catch (err) {
       // An answer from Drive itself only says that this address is used up.
       const fromDrive = direct && !ask;

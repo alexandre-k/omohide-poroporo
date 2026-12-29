@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import type { InitUploadResponse, ResumeUploadResponse } from '../api/client';
+import { PART_BYTES } from './encrypt';
 import { sendFile } from './sendFile';
+import { FILE_KEY } from './testFileKey';
 
 const DRIVE = 'https://drive.example/session/1';
 const file = new File(['0123456789'], 'clip.mp4', { type: 'video/mp4' });
@@ -10,6 +12,12 @@ const init: InitUploadResponse = {
   backend: 'gdrive',
   media: { mode: 'direct', upload_url: DRIVE, fallback_url: '/api/uploads/u-1/content' },
   thumb: null,
+};
+
+const HEADER_BYTES = atob(FILE_KEY.header).length;
+const sealedInit: InitUploadResponse = {
+  ...init,
+  media: { ...init.media, encryption: FILE_KEY },
 };
 
 interface Sent {
@@ -96,6 +104,14 @@ test('a browser that cannot reach Drive sends through the server', async () => {
   assert.equal(sent[2].range, undefined);
 });
 
+test('such a browser sends an encrypted album the file as it is', async () => {
+  network = ({ url }) => (url === DRIVE ? { moved: 0 } : { moved: 10, status: 200 });
+  resume = () => nothingYet;
+  await sendFile(sealedInit, file, 'video/mp4', () => undefined);
+  // The server encrypts it.
+  assert.deepEqual(sent.at(-1), { url: '/api/uploads/u-1/content', range: undefined, size: 10 });
+});
+
 test('a file goes straight to Drive', async () => {
   const progress: number[] = [];
   network = () => ({ moved: 10, status: 200 });
@@ -164,4 +180,45 @@ test('stopping ends it at once', async () => {
     /中止しました/,
   );
   assert.equal(sent.length, 1);
+});
+
+test('an encrypted file arrives whole, and the progress is that of the file', async () => {
+  const size = HEADER_BYTES + 10 + 16;
+  const progress: number[] = [];
+  network = () => ({ moved: size, status: 200 });
+  await sendFile(sealedInit, file, 'video/mp4', (n) => progress.push(n));
+  assert.deepEqual(sent, [{ url: DRIVE, range: `bytes 0-${size - 1}/${size}`, size }]);
+  assert.deepEqual(progress, [0, 10]);
+});
+
+test('a long encrypted video goes in parts', async () => {
+  const video = new File([new Uint8Array(PART_BYTES + 1000)], 'long.mp4', { type: 'video/mp4' });
+  const size = HEADER_BYTES + video.size + 513 * 16;
+  // Drive answers 308 until it has everything. Once it keeps less than was sent, and says so
+  // only to the server.
+  let kept = 0;
+  let lost = false;
+  network = (part) => {
+    const [from, to] = part.range!.match(/\d+/g)!.map(Number);
+    if (from !== kept) return { moved: part.size, status: 400 };
+    kept = to + 1;
+    if (!lost) {
+      lost = true;
+      kept -= 256 * 1024;
+    }
+    return { moved: part.size, status: kept === size ? 200 : 308 };
+  };
+  resume = () => ({ stored: false, received: kept, upload_url: DRIVE });
+  await sendFile(sealedInit, video, 'video/mp4', () => undefined);
+  assert.equal(kept, size);
+  assert.equal(asked, 1);
+  assert.equal(sent.length, 3);
+});
+
+test('it gives up when Drive never keeps what it takes', async () => {
+  const video = new File([new Uint8Array(PART_BYTES + 1000)], 'long.mp4', { type: 'video/mp4' });
+  network = ({ range }) => ({ moved: 1, status: range!.startsWith('bytes 0-') ? 308 : 400 });
+  resume = () => nothingYet;
+  await assert.rejects(sendFile(sealedInit, video, 'video/mp4', () => undefined));
+  assert.ok(sent.length <= 12);
 });

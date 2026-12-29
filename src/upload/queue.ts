@@ -85,6 +85,8 @@ interface Job {
   takenAt: Promise<TakenAt>;
   prepared: Promise<Blob | null>;
   init?: InitUploadResponse;
+  /** Set when the file was encrypted. */
+  md5?: string;
   fileStored: boolean;
   thumbStored: boolean;
   /** The family heard about this batch already, so a late file does not send another message. */
@@ -431,16 +433,20 @@ export class UploadQueue {
               thumb_mime_type: this.deps.thumbnailMimeType(),
               media_type: item.type,
               size_bytes: file.size,
+              can_encrypt: true,
             }),
           signal,
         );
       }
       const { init } = job;
+      // Meanwhile, so that it costs no extra time. Without it only duplicates go unnoticed.
+      const md5 = init.media.encryption && this.md5Of(file, signal).catch(() => undefined);
       if (!job.fileStored) {
         const progress = (sentBytes: number) => this.update(id, { sentBytes });
         await sendFile(init, file, mimeType, progress, signal, again);
         job.fileStored = true;
       }
+      job.md5 = await md5;
       await job.takenAt;
       const thumb = await job.prepared;
       if (thumb && init.thumb && !job.thumbStored) {
@@ -498,6 +504,7 @@ export class UploadQueue {
             people: item.people,
             caption: item.caption.trim() || this.state.caption.trim() || DEFAULT_CAPTION,
             captured_at: item.takenAt?.at,
+            md5: job.md5,
             date_is_guess: item.takenAt?.source !== 'camera',
             // The whole batch is announced at the end.
             notify_subscribers: false,
