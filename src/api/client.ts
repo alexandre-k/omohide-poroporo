@@ -34,6 +34,18 @@ const UPLOAD_STALL_MS = 60_000;
 /** How long the server may take to answer once it has everything. */
 const UPLOAD_ANSWER_MS = 180_000;
 
+/** What to tell the person when a change was refused. The server's own words are English. */
+export function changeError(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) {
+    if (err.status === 403) return '投稿した本人か、オーナーだけが変更できます。';
+    if (err.status === 404) return 'すでに削除されています。';
+    if (err.status === 401) return 'もう一度ログインしてください。';
+    return fallback;
+  }
+  // `requestJson` words these for the person already.
+  return err instanceof Error ? err.message : fallback;
+}
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
@@ -124,6 +136,7 @@ interface MemberDto {
 
 export interface FamilyResponse {
   family_name: string;
+  storage_backend: string;
   moment_count: number;
   members: MemberDto[];
 }
@@ -142,6 +155,39 @@ interface MomentDto {
   media_url: string;
   captured_at: number;
   created_at: number;
+}
+
+/** What is sent stays as it is unless it is named here. */
+export interface MomentChange {
+  caption?: string;
+  people?: MemberId[];
+  captured_at?: number;
+}
+
+/** What deleting an album would take along, counted by the server. */
+export interface AlbumDeletionPreview {
+  photos: number;
+  videos: number;
+  kept: number;
+  share_links: number;
+  version: string;
+}
+
+interface ShareDto {
+  token: string;
+  album_name: string | null;
+  item_count: number;
+  created_by_name: string;
+  created_at: number;
+}
+
+export interface ShareLink {
+  token: string;
+  /** Set when the link opens a whole album. */
+  albumName?: string;
+  itemCount: number;
+  createdByName: string;
+  createdLabel: string;
 }
 
 interface ReactionsDto {
@@ -180,6 +226,7 @@ interface NotificationDto {
   comment?: string | null;
   other_hearts: number;
   unread: boolean;
+  can_delete: boolean;
   created_at: number;
 }
 
@@ -239,7 +286,8 @@ function formatMomentDates(unixSec: number) {
 
   const month = date.getMonth() + 1;
   const day = date.getDate();
-  const shortDate = `${month}月${day}日`;
+  const year = date.getFullYear() === now.getFullYear() ? '' : `${date.getFullYear()}年`;
+  const shortDate = `${year}${month}月${day}日`;
   const hours = String(date.getHours()).padStart(2, '0');
   const mins = String(date.getMinutes()).padStart(2, '0');
   const time = `${hours}:${mins}`;
@@ -263,6 +311,7 @@ export function mapMomentDto(dto: MomentDto): MomentItem {
     imageUrl: dto.image_url,
     mediaUrl: dto.media_url,
     shareLink: `${window.location.origin}/?moment=${dto.id}`,
+    capturedAt: (dto.captured_at || dto.created_at) * 1000,
     createdAt: dto.created_at * 1000,
   };
 }
@@ -271,15 +320,8 @@ export function mapOnThisDayDto(dto: OnThisDayDto): OnThisDay {
   const [, month, day] = dto.day.split('-').map(Number);
   return {
     title: `あの日の思い出（${month}月${day}日）`,
-    items: dto.years.flatMap(({ year, years_ago, moments }) =>
-      moments.map((m) => {
-        const moment = mapMomentDto(m);
-        return {
-          // Without the year, the full-screen view would look like it was taken today.
-          moment: { ...moment, fullDateLabel: `${year}年${moment.shortDate} · ${moment.time}` },
-          yearsAgoLabel: `${years_ago}年前`,
-        };
-      }),
+    items: dto.years.flatMap(({ years_ago, moments }) =>
+      moments.map((m) => ({ moment: mapMomentDto(m), yearsAgoLabel: `${years_ago}年前` })),
     ),
   };
 }
@@ -302,6 +344,17 @@ export function mapFamily(dto: FamilyResponse): Family {
     name: dto.family_name,
     members: dto.members.map(mapMemberDto),
     momentCount: dto.moment_count,
+    storesInDrive: dto.storage_backend === 'gdrive',
+  };
+}
+
+function mapShareDto(dto: ShareDto): ShareLink {
+  return {
+    token: dto.token,
+    albumName: dto.album_name ?? undefined,
+    itemCount: dto.item_count,
+    createdByName: dto.created_by_name,
+    createdLabel: formatMomentDates(dto.created_at).fullDateLabel,
   };
 }
 
@@ -335,6 +388,7 @@ export function mapNotificationDto(dto: NotificationDto): NotificationItem {
     comment: dto.comment ?? undefined,
     otherHearts: dto.other_hearts,
     unread: dto.unread,
+    canDelete: dto.can_delete,
   };
 }
 
@@ -457,6 +511,23 @@ export const api = {
         body: JSON.stringify(payload),
       }),
     ),
+  originalUrl: (id: string) => apiUrl(`/api/media/${id}?download=1`),
+  updateMoment: async (id: string, change: MomentChange) =>
+    mapMomentDto(
+      await requestJson<MomentDto>(`/api/moments/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify(change),
+      }),
+    ),
+  deleteMoment: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/moments/${id}`, { method: 'DELETE' }),
+  getAlbumDeletion: (memberId: MemberId) =>
+    requestJson<AlbumDeletionPreview>(`/api/albums/${memberId}/deletion`),
+  deleteAlbum: (memberId: MemberId, version: string) =>
+    requestJson<{ ok: boolean }>(
+      `/api/albums/${memberId}?version=${encodeURIComponent(version)}`,
+      { method: 'DELETE' },
+    ),
   getReactions: async (momentIds: string[]) => {
     const query = encodeURIComponent(momentIds.join(','));
     const loaded = await requestJson<Record<string, ReactionsDto>>(`/api/reactions?moments=${query}`);
@@ -492,6 +563,8 @@ export const api = {
     requestJson<{ ok: boolean }>('/api/notifications/read-all', { method: 'POST' }),
   markNotificationRead: (id: string) =>
     requestJson<{ ok: boolean }>(`/api/notifications/${id}/read`, { method: 'POST' }),
+  deleteNotification: (id: string) =>
+    requestJson<{ ok: boolean }>(`/api/notifications/${id}`, { method: 'DELETE' }),
   getSubscribers: async () =>
     (await requestJson<SubscriberDto[]>('/api/subscribers')).map(mapSubscriberDto),
   updateSubscriber: (
@@ -509,6 +582,11 @@ export const api = {
     }),
   getShared: (token: string) =>
     requestJson<SharedMoments>(`/api/s/${encodeURIComponent(token)}`),
+  getShares: async () => (await requestJson<ShareDto[]>('/api/shares')).map(mapShareDto),
+  deleteShare: (token: string) =>
+    requestJson<{ ok: boolean }>(`/api/shares/${encodeURIComponent(token)}`, {
+      method: 'DELETE',
+    }),
   createShare: (payload: { scope: 'album' | 'moment' | 'bundle'; target_ids: string[] }) =>
     requestJson<ShareResponse>('/api/shares', {
       method: 'POST',

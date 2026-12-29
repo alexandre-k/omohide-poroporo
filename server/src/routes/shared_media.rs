@@ -226,7 +226,10 @@ async fn read(
 
 /// The bytes themselves, also from S3, which sends the family's browsers straight to the file.
 async fn open(state: &AppState, key: &str, range: Option<&str>) -> Result<Response, AppError> {
-    let answer = state.storage.read_object_response(key, "", range).await?;
+    let answer = state
+        .storage
+        .read_object_response(key, "", range, None)
+        .await?;
     let Some(url) = answer.headers().get(header::LOCATION) else {
         return Ok(answer);
     };

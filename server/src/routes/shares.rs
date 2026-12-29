@@ -1,3 +1,5 @@
+use std::collections::{HashMap, HashSet};
+
 use axum::{
     Json,
     extract::{Path, State},
@@ -7,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     auth::{line::random_url_safe, session::AuthMember},
-    db::MomentRow,
+    db::{self, MomentRow},
     error::AppError,
     state::AppState,
 };
@@ -67,6 +69,73 @@ pub async fn create_share(
         token,
         expires_at,
     }))
+}
+
+#[derive(Debug, Serialize)]
+pub struct ShareDto {
+    pub token: String,
+    pub scope: String,
+    /// Whose album it opens, for the scope "album".
+    pub album_name: Option<String>,
+    /// How many of the shared photos are still there, for the other scopes.
+    pub item_count: usize,
+    pub created_by_name: String,
+    pub created_at: i64,
+    pub expires_at: i64,
+}
+
+/// The links that still open something: an owner sees everyone's, others their own.
+pub async fn list_shares(
+    State(state): State<AppState>,
+    auth: AuthMember,
+) -> Result<Json<Vec<ShareDto>>, AppError> {
+    type Row = (String, String, String, String, i64, i64);
+    let rows: Vec<Row> = sqlx::query_as(
+        "SELECT s.token, s.scope, s.target_ids_json, m.full_name, s.created_at, s.expires_at
+         FROM share_links s
+         JOIN members m ON m.id = s.created_by
+         WHERE s.revoked_at IS NULL AND s.expires_at > ?
+           AND (? OR s.created_by = ?)
+         ORDER BY s.created_at DESC",
+    )
+    .bind(Utc::now().timestamp())
+    .bind(auth.member.role == "owner")
+    .bind(&auth.member.id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let names: HashMap<String, String> = db::list_members_with_retired(&state.db)
+        .await?
+        .into_iter()
+        .map(|m| (m.id, m.full_name))
+        .collect();
+    let moments: HashSet<String> = sqlx::query_scalar("SELECT id FROM moments")
+        .fetch_all(&state.db)
+        .await?
+        .into_iter()
+        .collect();
+
+    let mut shares = Vec::with_capacity(rows.len());
+    for (token, scope, target_ids_json, created_by_name, created_at, expires_at) in rows {
+        let targets: Vec<String> = serde_json::from_str(&target_ids_json).unwrap_or_default();
+        let is_album = scope == "album";
+        let album_name = targets.first().filter(|_| is_album);
+        let album_name = album_name.and_then(|id| names.get(id).cloned());
+        let item_count = targets.iter().filter(|id| moments.contains(*id)).count();
+        if album_name.is_none() && item_count == 0 {
+            continue;
+        }
+        shares.push(ShareDto {
+            token,
+            scope,
+            album_name,
+            item_count,
+            created_by_name,
+            created_at,
+            expires_at,
+        });
+    }
+    Ok(Json(shares))
 }
 
 /// What a visitor gets to know. A list of its own, so that nothing added to a moment later on
