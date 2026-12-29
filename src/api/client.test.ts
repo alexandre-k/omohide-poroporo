@@ -33,6 +33,7 @@ const original = {
   xhr: globalThis.XMLHttpRequest,
   fetch: globalThis.fetch,
   setTimeout: globalThis.setTimeout,
+  window: globalThis.window,
 };
 const file = new Blob(['0123456789']);
 const target = { mode: 'proxy', upload_url: '/api/uploads/u/content' } as const;
@@ -47,6 +48,7 @@ afterEach(() => {
   globalThis.XMLHttpRequest = original.xhr;
   globalThis.fetch = original.fetch;
   globalThis.setTimeout = original.setTimeout;
+  globalThis.window = original.window;
 });
 
 test('an upload reports its bytes and ends when the server has stored it', async () => {
@@ -117,4 +119,23 @@ test('photos from past years say how long ago and which year they are from', () 
   assert.equal(memories.title, 'あの日の思い出（12月29日）');
   assert.equal(memories.items[0].yearsAgoLabel, '3年前');
   assert.equal(memories.items[0].moment.fullDateLabel, '2023年12月29日 · 09:05');
+});
+
+test('the timeline asks for one part of the chosen people and reads where the next begins', async () => {
+  const asked: string[] = [];
+  globalThis.window = { location: { origin: 'https://album.test' } } as typeof window;
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
+    const moment = { id: 'm-1', people: ['sora'], captured_at: -86_400, created_at: 1_798_551_120 };
+    return Response.json({ moments: [moment], next_cursor: '5.7', total: 40 });
+  }) as unknown as typeof fetch;
+
+  const first = await api.getMomentPage({ people: [], order: 'captured' }, null);
+  assert.deepEqual([first.nextCursor, first.total], ['5.7', 40]);
+  assert.equal(first.moments[0].capturedAt, -86_400_000);
+  await api.getMomentPage({ people: ['sora', 'taro'], type: 'video', order: 'posted' }, '5.7');
+  assert.deepEqual(asked, [
+    '/api/moments?order=captured',
+    '/api/moments?order=posted&person=sora%2Ctaro&type=video&cursor=5.7',
+  ]);
 });

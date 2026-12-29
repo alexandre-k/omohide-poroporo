@@ -21,11 +21,13 @@ mod on_this_day_tests;
 mod test_app;
 #[cfg(test)]
 mod test_drive;
+#[cfg(test)]
+mod timeline_tests;
 
 use axum::{
     Json, Router,
     http::{HeaderValue, Method, header},
-    routing::{delete, get, patch, post, put},
+    routing::{get, patch, post, put},
 };
 use serde_json::json;
 use tower::ServiceBuilder;
@@ -76,7 +78,10 @@ pub fn build_router(state: AppState) -> Router {
             "/api/moments",
             get(moments::list_moments).post(moments::commit_moment),
         )
-        .route("/api/moments/{id}", delete(moments::delete_moment))
+        .route(
+            "/api/moments/{id}",
+            get(moments::get_moment).delete(moments::delete_moment),
+        )
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
         .route("/api/uploads/init", post(moments::init_upload))
         .route(

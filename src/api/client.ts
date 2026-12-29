@@ -8,6 +8,8 @@ import type {
   NotificationItem,
   SubscriberDevice,
 } from '../types';
+import { formatMomentDates } from '../utils/dates';
+import type { MomentPage, MomentQuery } from '../utils/momentPages';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 
@@ -142,6 +144,12 @@ interface MomentDto {
   created_at: number;
 }
 
+interface MomentPageDto {
+  moments: MomentDto[];
+  next_cursor: string | null;
+  total?: number;
+}
+
 interface OnThisDayDto {
   /** Like 2026-12-29. */
   day: string;
@@ -211,26 +219,9 @@ function formatDuration(sec?: number | null): string | undefined {
   return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
 }
 
-function formatMomentDates(unixSec: number) {
-  const date = new Date(unixSec * 1000);
-  const now = new Date();
-  const isToday = date.toDateString() === now.toDateString();
-  const yesterday = new Date(now);
-  yesterday.setDate(now.getDate() - 1);
-  const isYesterday = date.toDateString() === yesterday.toDateString();
-
-  const month = date.getMonth() + 1;
-  const day = date.getDate();
-  const shortDate = `${month}月${day}日`;
-  const hours = String(date.getHours()).padStart(2, '0');
-  const mins = String(date.getMinutes()).padStart(2, '0');
-  const time = `${hours}:${mins}`;
-  const dayGroup = isToday ? '今日' : isYesterday ? '昨日' : shortDate;
-  return { dayGroup, daySubtitle: shortDate, time, shortDate, fullDateLabel: `${dayGroup} · ${time}` };
-}
-
 export function mapMomentDto(dto: MomentDto): MomentItem {
-  const dates = formatMomentDates(dto.captured_at || dto.created_at);
+  const capturedAt = dto.captured_at || dto.created_at;
+  const dates = formatMomentDates(capturedAt);
   return {
     id: dto.id,
     ...dates,
@@ -245,6 +236,7 @@ export function mapMomentDto(dto: MomentDto): MomentItem {
     imageUrl: dto.image_url,
     mediaUrl: dto.media_url,
     shareLink: `${window.location.origin}/?moment=${dto.id}`,
+    capturedAt: capturedAt * 1000,
     createdAt: dto.created_at * 1000,
   };
 }
@@ -253,15 +245,8 @@ export function mapOnThisDayDto(dto: OnThisDayDto): OnThisDay {
   const [, month, day] = dto.day.split('-').map(Number);
   return {
     title: `あの日の思い出（${month}月${day}日）`,
-    items: dto.years.flatMap(({ year, years_ago, moments }) =>
-      moments.map((m) => {
-        const moment = mapMomentDto(m);
-        return {
-          // Without the year, the full-screen view would look like it was taken today.
-          moment: { ...moment, fullDateLabel: `${year}年${moment.shortDate} · ${moment.time}` },
-          yearsAgoLabel: `${years_ago}年前`,
-        };
-      }),
+    items: dto.years.flatMap(({ years_ago, moments }) =>
+      moments.map((m) => ({ moment: mapMomentDto(m), yearsAgoLabel: `${years_ago}年前` })),
     ),
   };
 }
@@ -388,7 +373,20 @@ export const api = {
     }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getFamily: () => requestJson<FamilyResponse>('/api/family'),
-  getMoments: async () => (await requestJson<MomentDto[]>('/api/moments')).map(mapMomentDto),
+  getMomentPage: async (query: MomentQuery, cursor: string | null): Promise<MomentPage> => {
+    const params = new URLSearchParams({ order: query.order });
+    if (query.people.length > 0) params.set('person', query.people.join(','));
+    if (query.type) params.set('type', query.type);
+    if (cursor) params.set('cursor', cursor);
+    const page = await requestJson<MomentPageDto>(`/api/moments?${params}`);
+    return {
+      moments: page.moments.map(mapMomentDto),
+      nextCursor: page.next_cursor,
+      total: page.total,
+    };
+  },
+  getMoment: async (id: string) =>
+    mapMomentDto(await requestJson<MomentDto>(`/api/moments/${encodeURIComponent(id)}`)),
   getOnThisDay: async (day?: string) =>
     mapOnThisDayDto(
       await requestJson<OnThisDayDto>(

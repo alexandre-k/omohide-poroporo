@@ -1,22 +1,25 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useFamily } from '../family';
 import type { FamilyMember, MemberId, MomentItem } from '../types';
+import type { MomentPager } from '../utils/momentPages';
+import { useMomentPages } from '../utils/useMomentPages';
 import { Icon } from './Icon';
+import { LoadMore } from './LoadMore';
 import { SafeImage } from './SafeImage';
 
 interface MemberAlbumsScreenProps {
-  moments: MomentItem[];
+  pager: MomentPager;
   activeMemberId: MemberId | null;
   subscribedAlbumIds: MemberId[];
   onSelectMember: (memberId: MemberId | null) => void;
   onToggleAlbumSubscription: (memberId: MemberId) => void;
   onShareAlbum: (member: FamilyMember) => void;
   onShareMoments: (items: MomentItem[]) => void;
-  onOpenLightbox: (items: MomentItem[], index: number, titleOverride?: string) => void;
+  onOpenLightbox: (moment: MomentItem, titleOverride?: string) => void;
 }
 
 export function MemberAlbumsScreen({
-  moments,
+  pager,
   activeMemberId,
   subscribedAlbumIds,
   onSelectMember,
@@ -32,15 +35,18 @@ export function MemberAlbumsScreen({
 
   const activeMember = activeMemberId ? byId.get(activeMemberId) : undefined;
 
-  const memberMoments = useMemo(() => {
-    if (!activeMemberId) return [];
-    return moments.filter((m) => m.people.includes(activeMemberId));
-  }, [moments, activeMemberId]);
+  const pages = useMomentPages(pager);
+  const { moments, hasMore } = pages;
 
-  const visibleMemberMoments = useMemo(() => {
-    if (mediaFilter === 'all') return memberMoments;
-    return memberMoments.filter((m) => m.type === mediaFilter);
-  }, [memberMoments, mediaFilter]);
+  // Before the browser paints, so that another person's photos never flash up.
+  useLayoutEffect(() => {
+    if (!activeMemberId) return;
+    pager.show({
+      people: [activeMemberId],
+      type: mediaFilter === 'all' ? undefined : mediaFilter,
+      order: 'captured',
+    });
+  }, [pager, activeMemberId, mediaFilter]);
 
   const handleBack = () => {
     setMediaFilter('all');
@@ -65,7 +71,7 @@ export function MemberAlbumsScreen({
   };
 
   const handleShareSelected = () => {
-    const items = visibleMemberMoments.filter((m) => selectedIds.includes(m.id));
+    const items = moments.filter((m) => selectedIds.includes(m.id));
     if (items.length > 0) onShareMoments(items);
   };
 
@@ -89,57 +95,54 @@ export function MemberAlbumsScreen({
 
         {/* 2-Column Mobile / 4-Column Desktop Member Album Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
-          {members.map((member) => {
-            const latest = moments.find((m) => m.people.includes(member.id));
-            return (
-              <div
-                key={member.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onSelectMember(member.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectMember(member.id);
-                  }
-                }}
-                className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-sm shadow-sm hover:border-light-primary transition-colors flex flex-col gap-gutter-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-              >
-                <div className="relative w-full aspect-square rounded bg-light-surface-container overflow-hidden">
-                  <SafeImage
-                    src={latest?.imageUrl ?? member.coverImage}
-                    alt={`${member.fullName}のアルバムカバー`}
-                    className="w-full h-full object-cover"
-                  />
-                  <SafeImage
-                    src={member.avatar}
-                    alt={member.fullName}
-                    fallbackLabel={member.shortName.slice(0, 1)}
-                    className="absolute bottom-gutter-xs left-gutter-xs w-8 h-8 rounded-full object-cover border-2 border-light-surface-container-lowest"
-                  />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onShareAlbum(member);
-                    }}
-                    aria-label={`${member.fullName}のアルバムリンクを共有`}
-                    className="absolute top-gutter-xs right-gutter-xs w-8 h-8 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface border border-light-outline-variant flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
-                  >
-                    <Icon name="ios_share" size={16} />
-                  </button>
-                </div>
-                <div className="px-gutter-xs pb-gutter-xs flex flex-col gap-gutter-xs">
-                  <h3 className="font-title text-title-md text-light-on-surface truncate">
-                    {member.fullName}
-                  </h3>
-                  <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                    写真 {member.photoCount} · 動画 {member.videoCount}
-                  </p>
-                </div>
+          {members.map((member) => (
+            <div
+              key={member.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelectMember(member.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectMember(member.id);
+                }
+              }}
+              className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-sm shadow-sm hover:border-light-primary transition-colors flex flex-col gap-gutter-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            >
+              <div className="relative w-full aspect-square rounded bg-light-surface-container overflow-hidden">
+                <SafeImage
+                  src={member.coverImage}
+                  alt={`${member.fullName}のアルバムカバー`}
+                  className="w-full h-full object-cover"
+                />
+                <SafeImage
+                  src={member.avatar}
+                  alt={member.fullName}
+                  fallbackLabel={member.shortName.slice(0, 1)}
+                  className="absolute bottom-gutter-xs left-gutter-xs w-8 h-8 rounded-full object-cover border-2 border-light-surface-container-lowest"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onShareAlbum(member);
+                  }}
+                  aria-label={`${member.fullName}のアルバムリンクを共有`}
+                  className="absolute top-gutter-xs right-gutter-xs w-8 h-8 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface border border-light-outline-variant flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
+                >
+                  <Icon name="ios_share" size={16} />
+                </button>
               </div>
-            );
-          })}
+              <div className="px-gutter-xs pb-gutter-xs flex flex-col gap-gutter-xs">
+                <h3 className="font-title text-title-md text-light-on-surface truncate">
+                  {member.fullName}
+                </h3>
+                <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  写真 {member.photoCount} · 動画 {member.videoCount}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
 
         {/* Shared Account Summary Strip */}
@@ -273,17 +276,17 @@ export function MemberAlbumsScreen({
       </div>
 
       {/* Member Moments Grid */}
-      {visibleMemberMoments.length === 0 ? (
+      {moments.length === 0 && !hasMore ? (
         <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center">
           <p className="font-body text-body-md text-light-on-surface-variant">
-            {memberMoments.length === 0
+            {mediaFilter === 'all'
               ? 'このアルバムにはまだ写真・動画がありません。'
               : 'このフィルターに一致する写真・動画はまだありません。'}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-gutter-md">
-          {visibleMemberMoments.map((item, idx) => {
+          {moments.map((item) => {
             const isSelected = selectedIds.includes(item.id);
             return (
               <article
@@ -299,7 +302,7 @@ export function MemberAlbumsScreen({
                       if (selectMode) {
                         togglePhotoSelection(item.id);
                       } else {
-                        onOpenLightbox(visibleMemberMoments, idx, activeMember.fullName);
+                        onOpenLightbox(item, activeMember.fullName);
                       }
                     }}
                     aria-label={item.type === 'video' ? '動画を全画面で開く' : '写真を全画面で開く'}
@@ -360,6 +363,8 @@ export function MemberAlbumsScreen({
           })}
         </div>
       )}
+
+      <LoadMore pages={pages} onLoadMore={pager.loadMore} />
 
       {/* Floating Multi-Select Share Bar */}
       {selectMode && selectedIds.length > 0 && (

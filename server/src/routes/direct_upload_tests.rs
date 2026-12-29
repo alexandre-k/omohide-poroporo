@@ -181,7 +181,7 @@ async fn a_file_that_did_not_arrive_whole_is_not_posted() {
         request("GET", "/api/moments", &phone.cookie),
         Body::empty(),
     );
-    assert_eq!(json_of(moments.await).await, json!([]));
+    assert_eq!(json_of(moments.await).await["total"], 0);
 }
 
 #[tokio::test]

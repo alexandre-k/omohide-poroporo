@@ -20,24 +20,29 @@ async fn strings(pool: &SqlitePool, sql: &str) -> Vec<String> {
     sqlx::query_scalar(sql).fetch_all(pool).await.unwrap()
 }
 
-/// A database as the first version left it: the sample family, with one real person who joined
-/// as maya on two devices, uploaded photos and shared an album.
-async fn old_database() -> String {
-    let url = temp_db_url();
-    let options = SqliteConnectOptions::from_str(&url)
+async fn migrate(url: &str, keep: impl Fn(i64) -> bool) -> SqlitePool {
+    let options = SqliteConnectOptions::from_str(url)
         .unwrap()
         .create_if_missing(true)
         .foreign_keys(true);
     let pool = SqlitePool::connect_with(options).await.unwrap();
-    let mut first = sqlx::migrate!("./migrations");
-    first.migrations = first
+    let mut migrator = sqlx::migrate!("./migrations");
+    migrator.migrations = migrator
         .migrations
         .iter()
-        .filter(|m| m.version == 1)
+        .filter(|m| keep(m.version))
         .cloned()
         .collect::<Vec<_>>()
         .into();
-    first.run(&pool).await.unwrap();
+    migrator.run(&pool).await.unwrap();
+    pool
+}
+
+/// A database as the first version left it: the sample family, with one real person who joined
+/// as maya on two devices, uploaded photos and shared an album.
+async fn old_database() -> String {
+    let url = temp_db_url();
+    let pool = migrate(&url, |version| version == 1).await;
     exec(
         &pool,
         "INSERT INTO members (id, line_user_id, short_name, full_name, email, role, avatar_url, can_login, created_at) VALUES
@@ -82,6 +87,44 @@ async fn fresh_database_holds_exactly_the_configured_family() {
             ("sora", "member", false)
         ]
     );
+}
+
+/// Numbers are handed out while several changes are in review, so 0008 can go live before 0004.
+#[tokio::test]
+async fn a_migration_with_a_lower_number_can_arrive_later() {
+    let url = temp_db_url();
+    migrate(&url, |version| version != 3).await.close().await;
+    let pool = init_pool(&url, &parse_members(FAMILY).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(
+        strings(
+            &pool,
+            "SELECT name FROM sqlite_master WHERE name = 'drive_folders'"
+        )
+        .await,
+        ["drive_folders"]
+    );
+}
+
+#[tokio::test]
+async fn the_timeline_is_read_from_an_index() {
+    let pool = init_pool(&temp_db_url(), &parse_members(FAMILY).unwrap())
+        .await
+        .unwrap();
+    for (column, index) in [
+        ("captured_at", "idx_moments_captured_at"),
+        ("created_at", "idx_moments_created_at"),
+    ] {
+        let plan: Vec<(i64, i64, i64, String)> = sqlx::query_as(&format!(
+            "EXPLAIN QUERY PLAN SELECT * FROM moments m
+             WHERE (m.{column}, m.rowid) < (5, 5) ORDER BY m.{column} DESC, m.rowid DESC LIMIT 31"
+        ))
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        assert!(plan[0].3.contains(index), "{plan:?}");
+    }
 }
 
 #[tokio::test]

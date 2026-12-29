@@ -1,3 +1,5 @@
+import type { MomentPager } from './utils/momentPages';
+
 export type MemberId = string;
 
 export type ScreenId = 'login' | 'timeline' | 'albums' | 'upload' | 'notifications';
@@ -47,6 +49,8 @@ export interface MomentItem {
   imageUrl: string;
   mediaUrl: string;
   shareLink: string;
+  /** Milliseconds, like `createdAt`: when it was taken, and when it was added to the album. */
+  capturedAt: number;
   createdAt: number;
 }
 
@@ -85,8 +89,9 @@ export interface ShareSheetPayload {
 }
 
 export interface LightboxPayload {
-  items: MomentItem[];
-  index: number;
+  moment: MomentItem;
+  /** The list to page through. A post that isn't loaded in it is shown on its own. */
+  pager: MomentPager;
   titleOverride?: string;
 }
 

@@ -1,7 +1,11 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useMemo, useState } from 'react';
 import { useFamily } from '../family';
 import type { MemberId, MomentItem, ToastBanner } from '../types';
+import { groupByDay } from '../utils/dates';
+import type { MomentOrder, MomentPager } from '../utils/momentPages';
+import { useMomentPages } from '../utils/useMomentPages';
 import { Icon } from './Icon';
+import { LoadMore } from './LoadMore';
 import { SafeImage } from './SafeImage';
 
 interface TimelineFilterStripProps {
@@ -81,20 +85,29 @@ export function TimelineFilterStrip({
   );
 }
 
+const ORDERS: Array<{ id: MomentOrder; label: string }> = [
+  { id: 'captured', label: '撮影日順' },
+  { id: 'posted', label: '追加した順' },
+];
+
 interface TimelineScreenProps {
-  moments: MomentItem[];
+  pager: MomentPager;
+  order: MomentOrder;
+  onOrderChange: (order: MomentOrder) => void;
   selectedPeople: MemberId[];
   onClearPeopleFilter: () => void;
   onAddMoment: () => void;
   toastBanner: ToastBanner | null;
   onDismissToast: () => void;
   onOpenMemberAlbum: (memberId: MemberId) => void;
-  onOpenLightbox: (items: MomentItem[], index: number) => void;
+  onOpenLightbox: (moment: MomentItem) => void;
   onShareMoments: (items: MomentItem[]) => void;
 }
 
 export function TimelineScreen({
-  moments,
+  pager,
+  order,
+  onOrderChange,
   selectedPeople,
   onClearPeopleFilter,
   onAddMoment,
@@ -108,31 +121,17 @@ export function TimelineScreen({
   const [selectMode, setSelectMode] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
-  const filteredMoments = useMemo(() => {
-    if (selectedPeople.length === 0) return moments;
-    return moments.filter((m) =>
-      selectedPeople.some((personId) => m.people.includes(personId)),
-    );
-  }, [moments, selectedPeople]);
+  const pages = useMomentPages(pager);
+  const { moments, total, hasMore } = pages;
+  const everyone = selectedPeople.length === 0;
+  const empty = moments.length === 0 && !hasMore;
 
-  const groupedDays = useMemo(() => {
-    const groups: Array<{ key: string; label: string; subtitle: string; items: MomentItem[] }> =
-      [];
-    for (const item of filteredMoments) {
-      let existing = groups.find((g) => g.key === item.dayGroup);
-      if (!existing) {
-        existing = {
-          key: item.dayGroup,
-          label: item.dayGroup,
-          subtitle: item.daySubtitle,
-          items: [],
-        };
-        groups.push(existing);
-      }
-      existing.items.push(item);
-    }
-    return groups;
-  }, [filteredMoments]);
+  // Before the browser paints, so that the list of another choice never flashes up.
+  useLayoutEffect(() => {
+    pager.show({ people: selectedPeople, order });
+  }, [pager, selectedPeople, order]);
+
+  const groupedDays = useMemo(() => groupByDay(moments, order), [moments, order]);
 
   const toggleSelectMode = () => {
     setSelectMode((prev) => {
@@ -150,7 +149,7 @@ export function TimelineScreen({
   };
 
   const handleShareSelected = () => {
-    const items = filteredMoments.filter((m) => selectedIds.includes(m.id));
+    const items = moments.filter((m) => selectedIds.includes(m.id));
     if (items.length > 0) onShareMoments(items);
   };
 
@@ -204,10 +203,10 @@ export function TimelineScreen({
       )}
 
       {/* Active Filter Status Bar */}
-      {selectedPeople.length > 0 && (
+      {!everyone && (
         <div className="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant">
           <span className="font-body text-body-sm text-light-on-surface-variant">
-            {filterNames} の思い出を表示中（{filteredMoments.length}件）
+            {filterNames} の思い出を表示中{(moments.length > 0 || empty) && `（${total}件）`}
           </span>
           <button
             type="button"
@@ -219,30 +218,50 @@ export function TimelineScreen({
         </div>
       )}
 
+      {!empty && (
+        <div role="group" aria-label="並び順" className="flex items-center gap-gutter-sm">
+          {ORDERS.map((option) => (
+            <button
+              key={option.id}
+              type="button"
+              aria-pressed={order === option.id}
+              onClick={() => onOrderChange(option.id)}
+              className={`px-gutter-md py-gutter-xs rounded-full border font-label text-label-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+                order === option.id
+                  ? 'bg-light-primary text-light-on-primary border-light-primary'
+                  : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary'
+              }`}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Empty State */}
-      {groupedDays.length === 0 ? (
+      {empty ? (
         <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
           <div className="w-12 h-12 rounded-full bg-light-surface-container-low text-light-primary flex items-center justify-center">
             <Icon name="photo_library" size={24} />
           </div>
           <div className="flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
-              {moments.length === 0
+              {everyone
                 ? 'まだ思い出がありません'
                 : '該当する思い出が見つかりませんでした'}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant">
-              {moments.length === 0
+              {everyone
                 ? '最初の写真や動画を追加しましょう。'
                 : 'フィルターを解除して、家族全員のタイムラインを表示してください。'}
             </p>
           </div>
           <button
             type="button"
-            onClick={moments.length === 0 ? onAddMoment : onClearPeopleFilter}
+            onClick={everyone ? onAddMoment : onClearPeopleFilter}
             className="px-gutter-lg py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors"
           >
-            {moments.length === 0 ? '思い出を追加' : 'すべて表示'}
+            {everyone ? '思い出を追加' : 'すべて表示'}
           </button>
         </section>
       ) : (
@@ -261,9 +280,15 @@ export function TimelineScreen({
                   {group.label}
                 </h2>
                 <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                  {group.subtitle !== group.label
-                    ? `${group.subtitle} · ${group.items.length}件`
-                    : `${group.items.length}件`}
+                  {/* The last day may go on in the next part. */}
+                  {[
+                    group.subtitle,
+                    hasMore && groupIdx === groupedDays.length - 1
+                      ? ''
+                      : `${group.items.length}件`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
                 </span>
               </div>
 
@@ -287,7 +312,6 @@ export function TimelineScreen({
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-gutter-lg">
               {group.items.map((moment) => {
                 const isSelected = selectedIds.includes(moment.id);
-                const flatIndex = filteredMoments.findIndex((m) => m.id === moment.id);
 
                 return (
                   <article
@@ -309,7 +333,9 @@ export function TimelineScreen({
                             {moment.authorName}
                           </h3>
                           <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                            {moment.time}
+                            {order === 'posted' && moment.capturedAt !== moment.createdAt
+                              ? `${moment.shortDate} ${moment.time} 撮影`
+                              : moment.time}
                           </p>
                         </div>
                       </div>
@@ -363,7 +389,7 @@ export function TimelineScreen({
                         if (selectMode) {
                           toggleMomentSelection(moment.id);
                         } else {
-                          onOpenLightbox(filteredMoments, flatIndex);
+                          onOpenLightbox(moment);
                         }
                       }}
                       aria-label={
@@ -398,6 +424,8 @@ export function TimelineScreen({
           </section>
         ))
       )}
+
+      <LoadMore pages={pages} onLoadMore={pager.loadMore} />
 
       {/* Floating Multi-Select Share Bar */}
       {selectMode && selectedIds.length > 0 && (

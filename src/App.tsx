@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { api, mapFamily, type NotificationChannels } from './api/client';
+import { ApiError, api, mapFamily, type NotificationChannels } from './api/client';
 import { AppShell } from './components/AppShell';
 import { Icon } from './components/Icon';
 import { LoginScreen } from './components/LoginScreen';
@@ -23,6 +23,7 @@ import type {
   SubscriberDevice,
   ToastBanner,
 } from './types';
+import { MomentPager, type MomentOrder } from './utils/momentPages';
 
 export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
@@ -38,7 +39,9 @@ export default function App() {
   const [screen, setScreen] = useState<ScreenId>('timeline');
   const [currentUserId, setCurrentUserId] = useState<MemberId | null>(null);
   const [family, setFamily] = useState<Family | null>(null);
-  const [moments, setMoments] = useState<MomentItem[]>([]);
+  const [timelinePager] = useState(() => new MomentPager(api.getMomentPage));
+  const [albumPager] = useState(() => new MomentPager(api.getMomentPage));
+  const [timelineOrder, setTimelineOrder] = useState<MomentOrder>('captured');
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [subscribers, setSubscribers] = useState<SubscriberDevice[]>([]);
   const [subscribedAlbumIds, setSubscribedAlbumIds] = useState<MemberId[]>([]);
@@ -50,13 +53,11 @@ export default function App() {
   const [lightboxPayload, setLightboxPayload] = useState<LightboxPayload | null>(null);
 
   const loadAppData = useCallback(async () => {
-    const [loadedFamily, loadedMoments, loadedNotifs, loadedSubs] = await Promise.all([
+    const [loadedFamily, loadedNotifs, loadedSubs] = await Promise.all([
       api.getFamily(),
-      api.getMoments(),
       api.getNotifications(),
       api.getSubscribers(),
     ]);
-    setMoments(loadedMoments);
     setNotifications(loadedNotifs);
     setSubscribers(loadedSubs);
     setFamily(mapFamily(loadedFamily));
@@ -64,6 +65,25 @@ export default function App() {
       loadedFamily.members.filter((m) => m.subscribed).map((m) => m.id),
     );
   }, []);
+
+  /** Shows one post, wherever it is in the album, over the posts that were added around it. */
+  const openMoment = useCallback(
+    async (id: string) => {
+      setSelectedPeopleFilter([]);
+      setTimelineOrder('posted');
+      setScreen('timeline');
+      try {
+        setLightboxPayload({ moment: await api.getMoment(id), pager: timelinePager });
+      } catch (err) {
+        setToastBanner(
+          err instanceof ApiError && err.status === 404
+            ? { title: 'この思い出は見つかりませんでした', subtitle: '削除された可能性があります。' }
+            : { title: '思い出を開けませんでした', subtitle: 'もう一度お試しください。' },
+        );
+      }
+    },
+    [timelinePager],
+  );
 
   const bootstrap = useCallback(async () => {
     setAuthLoading(true);
@@ -83,6 +103,12 @@ export default function App() {
         await loadAppData();
         setAuthenticated(true);
         setScreen('timeline');
+        // The link in a LINE notification.
+        const momentId = params.get('moment');
+        if (momentId) {
+          window.history.replaceState({}, '', '/');
+          void openMoment(momentId);
+        }
       } else if (me.authenticated && me.needs_onboarding) {
         setAuthenticated(false);
         setNeedsOnboarding(true);
@@ -97,7 +123,7 @@ export default function App() {
     } finally {
       setAuthLoading(false);
     }
-  }, [loadAppData]);
+  }, [loadAppData, openMoment]);
 
   useEffect(() => {
     void bootstrap();
@@ -192,16 +218,10 @@ export default function App() {
     });
   };
 
-  const handleOpenLightbox = (
-    items: MomentItem[],
-    index: number,
-    titleOverride?: string,
-  ) => {
-    setLightboxPayload({ items, index, titleOverride });
-  };
-
   const handleMomentCreated = (newMoment: MomentItem, notifySubscribers: boolean) => {
-    setMoments((prev) => [newMoment, ...prev]);
+    // The post may belong anywhere in the lists, so they start over when they are next opened.
+    timelinePager.markStale();
+    albumPager.markStale();
     void api
       .getFamily()
       .then((loaded) => setFamily(mapFamily(loaded)))
@@ -235,14 +255,8 @@ export default function App() {
       prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n)),
     );
     void api.markNotificationRead(notif.id).catch(() => undefined);
-    setSelectedPeopleFilter([]);
-    setScreen('timeline');
-    if (notif.momentId) {
-      const idx = moments.findIndex((m) => m.id === notif.momentId);
-      if (idx >= 0) {
-        setLightboxPayload({ items: moments, index: idx });
-      }
-    }
+    if (notif.momentId) void openMoment(notif.momentId);
+    else setScreen('timeline');
   };
 
   const handleToggleSubscriber = async (subscriberId: string) => {
@@ -298,7 +312,8 @@ export default function App() {
     setNeedsOnboarding(false);
     setFamily(null);
     setCurrentUserId(null);
-    setMoments([]);
+    timelinePager.reset();
+    albumPager.reset();
     setNotifications([]);
     setSubscribers([]);
     setScreen('login');
@@ -372,33 +387,41 @@ export default function App() {
         }
       >
         {screen === 'timeline' && selectedPeopleFilter.length === 0 && (
-          <OnThisDaySection onOpenLightbox={handleOpenLightbox} />
+          <OnThisDaySection
+            onOpenLightbox={(items, index) =>
+              setLightboxPayload({ moment: items[index], pager: MomentPager.holding(items) })
+            }
+          />
         )}
 
         {screen === 'timeline' && (
           <TimelineScreen
-            moments={moments}
+            pager={timelinePager}
+            order={timelineOrder}
+            onOrderChange={setTimelineOrder}
             selectedPeople={selectedPeopleFilter}
             onClearPeopleFilter={() => setSelectedPeopleFilter([])}
             onAddMoment={() => handleNavigate('upload')}
             toastBanner={toastBanner}
             onDismissToast={() => setToastBanner(null)}
             onOpenMemberAlbum={handleOpenMemberAlbum}
-            onOpenLightbox={handleOpenLightbox}
+            onOpenLightbox={(moment) => setLightboxPayload({ moment, pager: timelinePager })}
             onShareMoments={(items) => void handleShareMoments(items)}
           />
         )}
 
         {screen === 'albums' && (
           <MemberAlbumsScreen
-            moments={moments}
+            pager={albumPager}
             activeMemberId={activeAlbumMemberId}
             subscribedAlbumIds={subscribedAlbumIds}
             onSelectMember={setActiveAlbumMemberId}
             onToggleAlbumSubscription={(id) => void handleToggleAlbumSubscription(id)}
             onShareAlbum={(member) => void handleShareAlbum(member)}
             onShareMoments={(items) => void handleShareMoments(items)}
-            onOpenLightbox={handleOpenLightbox}
+            onOpenLightbox={(moment, titleOverride) =>
+              setLightboxPayload({ moment, pager: albumPager, titleOverride })
+            }
           />
         )}
 
@@ -407,6 +430,8 @@ export default function App() {
             activeSubscriberCount={activeSubscriberCount}
             onMomentCreated={handleMomentCreated}
             onViewTimeline={() => {
+              // Old photos would be far down by date taken; here they are on top.
+              setTimelineOrder('posted');
               setSelectedPeopleFilter([]);
               handleNavigate('timeline');
             }}
@@ -433,16 +458,14 @@ export default function App() {
         onClose={() => setSharePayload(null)}
       />
 
-      <MediaLightboxModal
-        payload={lightboxPayload}
-        onClose={() => setLightboxPayload(null)}
-        onIndexChange={(nextIndex) =>
-          setLightboxPayload((prev) =>
-            prev ? { ...prev, index: nextIndex } : null,
-          )
-        }
-        onShareMoment={(moment) => void handleShareMoments([moment])}
-      />
+      {lightboxPayload && (
+        <MediaLightboxModal
+          payload={lightboxPayload}
+          onClose={() => setLightboxPayload(null)}
+          onMomentChange={(moment) => setLightboxPayload({ ...lightboxPayload, moment })}
+          onShareMoment={(moment) => void handleShareMoments([moment])}
+        />
+      )}
     </FamilyProvider>
   );
 }
