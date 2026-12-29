@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::{
     build_router,
-    test_app::{call, json_of, request, session_cookie, test_state},
+    test_app::{call, json_of, request, session_cookie, test_state, text_of},
     test_drive::start_fake_drive,
 };
 
@@ -75,6 +75,40 @@ async fn photo_larger_than_2mb_reaches_drive_and_plays_back() {
         to_bytes(part.into_body(), usize::MAX).await.unwrap(),
         photo[..10]
     );
+}
+
+#[tokio::test]
+async fn a_video_without_a_preview_can_be_posted() {
+    let (base, _drive) = start_fake_drive().await;
+    let state = test_state(&base, None).await;
+    let cookie = session_cookie(&state, Some("hanako"), "U1").await;
+    let app = build_router(state);
+    let req = |method: &str, uri: &str| request(method, uri, &cookie);
+
+    // The browser reserves a thumbnail before it knows whether it can make one.
+    let init = json!({ "mime_type": "video/quicktime", "media_type": "video", "thumb_mime_type": "image/jpeg" });
+    let init = call(
+        &app,
+        req("POST", "/api/uploads/init"),
+        Body::from(init.to_string()),
+    )
+    .await;
+    let init = json_of(init).await;
+    let put = req("PUT", init["media"]["upload_url"].as_str().unwrap());
+    json_of(call(&app, put, "the video".into()).await).await;
+    let commit = json!({
+        "upload_id": init["upload_id"], "people": [], "caption": "", "notify_subscribers": false,
+        "has_thumb": false
+    });
+    let commit = call(&app, req("POST", "/api/moments"), commit.to_string().into()).await;
+    let moment = json_of(commit).await;
+
+    let preview = format!(
+        "/api/media/{}?variant=thumb",
+        moment["id"].as_str().unwrap()
+    );
+    let preview = call(&app, req("GET", &preview), Body::empty()).await;
+    assert_eq!(text_of(preview).await, "the video");
 }
 
 #[tokio::test]

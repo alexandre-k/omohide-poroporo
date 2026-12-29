@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, api, uploadBlobWithProgress, type InitUploadResponse } from '../api/client';
 import { useFamily } from '../family';
 import type { MediaType, MemberId, MomentItem } from '../types';
-import { createMediaThumbnail } from '../utils/media';
+import { createMediaThumbnail, thumbnailMimeType } from '../utils/media';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
 
@@ -12,6 +12,31 @@ interface MediaCandidate {
   previewUrl: string;
   alt: string;
   type: MediaType;
+}
+
+/** What the upload is doing. `sentBytes` counts while the file itself is on its way. */
+type UploadStep =
+  | { name: 'preparing' }
+  | { name: 'sending'; sentBytes: number; totalBytes: number }
+  | { name: 'storing' }
+  | { name: 'posting' };
+
+const megabytes = (bytes: number) => (bytes / 1_000_000).toFixed(1);
+
+function describeStep(step: UploadStep): { label: string; percent: number } {
+  switch (step.name) {
+    case 'preparing':
+      return { label: '準備しています…', percent: 3 };
+    case 'sending':
+      return {
+        label: `送信中… ${megabytes(step.sentBytes)} / ${megabytes(step.totalBytes)} MB`,
+        percent: 5 + Math.floor((step.sentBytes / Math.max(1, step.totalBytes)) * 85),
+      };
+    case 'storing':
+      return { label: '送信しました。保存しています…', percent: 93 };
+    case 'posting':
+      return { label: 'タイムラインに投稿しています…', percent: 97 };
+  }
 }
 
 interface UploadMediaScreenProps {
@@ -29,27 +54,41 @@ export function UploadMediaScreen({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   // The upload that failed last, so that trying again goes on with it and does not store the
   // file twice.
-  const unfinishedRef = useRef<{ mediaId: string; init: InitUploadResponse } | null>(null);
+  const unfinishedRef = useRef<{
+    mediaId: string;
+    init: InitUploadResponse;
+    fileStored: boolean;
+  } | null>(null);
+  const previewUrlsRef = useRef(new Set<string>());
   const [candidates, setCandidates] = useState<MediaCandidate[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [taggedPeople, setTaggedPeople] = useState<MemberId[]>([]);
   const [caption, setCaption] = useState('');
   const [notifySubscribers, setNotifySubscribers] = useState(true);
-  const [uploading, setUploading] = useState(false);
-  const [progress, setProgress] = useState(0);
+  const [step, setStep] = useState<UploadStep | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
 
   const selectedMedia =
     candidates.find((c) => c.id === selectedId) ?? candidates[0] ?? null;
 
+  const uploading = step !== null;
+  const progress = step && describeStep(step);
+
+  // Frees the previews of files that are no longer listed, and only those.
   useEffect(() => {
-    return () => {
-      for (const item of candidates) {
-        URL.revokeObjectURL(item.previewUrl);
-      }
-    };
+    const listed = new Set(candidates.map((item) => item.previewUrl));
+    for (const url of previewUrlsRef.current) {
+      if (!listed.has(url)) URL.revokeObjectURL(url);
+    }
+    previewUrlsRef.current = listed;
   }, [candidates]);
+  useEffect(
+    () => () => {
+      for (const url of previewUrlsRef.current) URL.revokeObjectURL(url);
+    },
+    [],
+  );
 
   const togglePerson = (personId: MemberId) => {
     setTaggedPeople((prev) =>
@@ -79,42 +118,49 @@ export function UploadMediaScreen({
 
   const handleSubmit = async () => {
     if (!selectedMedia || uploading) return;
-    setUploading(true);
-    setProgress(5);
+    const { file } = selectedMedia;
+    const mimeType = file.type || 'application/octet-stream';
+    setStep({ name: 'preparing' });
     setErrorMsg(null);
 
     try {
-      const prepared = await createMediaThumbnail(selectedMedia.file);
-      const unfinished = unfinishedRef.current;
-      const init =
-        unfinished?.mediaId === selectedMedia.id
-          ? unfinished.init
-          : await api.initUpload({
-              mime_type: selectedMedia.file.type || 'application/octet-stream',
-              thumb_mime_type: prepared.blob ? 'image/webp' : undefined,
-              media_type: selectedMedia.type,
-              size_bytes: selectedMedia.file.size,
-            });
+      // Made while the file is on its way, so that it never holds the upload up.
+      const thumbnail = createMediaThumbnail(file);
+      let upload = unfinishedRef.current;
+      if (upload?.mediaId !== selectedMedia.id) {
+        const init = await api.initUpload({
+          mime_type: mimeType,
+          thumb_mime_type: thumbnailMimeType(),
+          media_type: selectedMedia.type,
+          size_bytes: file.size,
+        });
+        upload = { mediaId: selectedMedia.id, init, fileStored: false };
+      }
+      const { init } = upload;
       // A presigned URL expires, and sending to it again only overwrites the same object.
-      if (init.media.mode === 'proxy') {
-        unfinishedRef.current = { mediaId: selectedMedia.id, init };
+      if (init.media.mode === 'proxy') unfinishedRef.current = upload;
+
+      if (!upload.fileStored) {
+        setStep({ name: 'sending', sentBytes: 0, totalBytes: file.size });
+        await uploadBlobWithProgress(init.media, file, mimeType, (sentBytes) =>
+          setStep(
+            sentBytes < file.size
+              ? { name: 'sending', sentBytes, totalBytes: file.size }
+              : { name: 'storing' },
+          ),
+        );
+        upload.fileStored = true;
       }
 
-      await uploadBlobWithProgress(
-        init.media,
-        selectedMedia.file,
-        selectedMedia.file.type || 'application/octet-stream',
-        (pct) => setProgress(Math.max(10, Math.round(pct * 0.85))),
-      );
+      setStep({ name: 'posting' });
+      const { blob, durationSec } = await thumbnail;
+      const hasThumb = blob !== null && init.thumb !== null;
+      if (hasThumb) await uploadBlobWithProgress(init.thumb!, blob, blob.type);
 
-      if (prepared.blob && init.thumb) {
-        await uploadBlobWithProgress(init.thumb, prepared.blob, 'image/webp');
-      }
-
-      setProgress(95);
       const created = await api.commitMoment({
         upload_id: init.upload_id,
-        duration_sec: prepared.durationSec,
+        duration_sec: durationSec,
+        has_thumb: hasThumb,
         people: taggedPeople,
         caption: caption.trim() || '新しい思い出を追加しました。',
         notify_subscribers: notifySubscribers,
@@ -122,8 +168,9 @@ export function UploadMediaScreen({
 
       unfinishedRef.current = null;
       onMomentCreated(created, notifySubscribers);
+      setCandidates((prev) => prev.filter((item) => item.id !== selectedMedia.id));
+      setSelectedId(null);
       setCaption('');
-      setProgress(100);
       setShowSuccessToast(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
@@ -131,7 +178,7 @@ export function UploadMediaScreen({
       if (err instanceof ApiError && err.status < 500) unfinishedRef.current = null;
       setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
     } finally {
-      setUploading(false);
+      setStep(null);
     }
   };
 
@@ -394,12 +441,22 @@ export function UploadMediaScreen({
             </p>
           )}
 
-          {uploading && (
-            <div className="w-full bg-light-surface-container-low rounded-full h-2 overflow-hidden">
-              <div
-                className="bg-light-primary h-full transition-all duration-200"
-                style={{ width: `${progress}%` }}
-              />
+          {progress && (
+            <div className="flex flex-col gap-gutter-xs">
+              <p
+                role="status"
+                className="font-body text-body-sm text-light-on-surface-variant tabular-nums"
+              >
+                {progress.label}
+              </p>
+              <div className="w-full bg-light-surface-container-low rounded-full h-2 overflow-hidden">
+                <div
+                  className={`bg-light-primary h-full transition-all duration-200 ${
+                    step?.name === 'sending' ? '' : 'animate-pulse'
+                  }`}
+                  style={{ width: `${progress.percent}%` }}
+                />
+              </div>
             </div>
           )}
 
@@ -411,7 +468,13 @@ export function UploadMediaScreen({
             className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
           >
             <Icon name="publish" size={20} />
-            <span>{uploading ? `アップロード中... ${progress}%` : 'タイムラインに投稿'}</span>
+            <span>
+              {progress
+                ? `アップロード中... ${progress.percent}%`
+                : errorMsg
+                  ? 'もう一度投稿する'
+                  : 'タイムラインに投稿'}
+            </span>
           </button>
         </div>
       </div>

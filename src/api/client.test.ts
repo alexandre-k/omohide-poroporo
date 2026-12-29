@@ -1,0 +1,87 @@
+import assert from 'node:assert/strict';
+import { afterEach, beforeEach, test } from 'node:test';
+import { api, ApiError, uploadBlobWithProgress } from './client';
+
+type Listener = ((ev: { loaded: number }) => void) | null;
+
+class FakeRequest {
+  static last: FakeRequest;
+  upload: { onprogress: Listener; onload: (() => void) | null } = {
+    onprogress: null,
+    onload: null,
+  };
+  onload: (() => void) | null = null;
+  onerror: (() => void) | null = null;
+  status = 0;
+  aborted = false;
+  withCredentials = false;
+  open() {}
+  setRequestHeader() {}
+  send() {
+    FakeRequest.last = this;
+  }
+  abort() {
+    this.aborted = true;
+  }
+  answer(status: number) {
+    this.status = status;
+    this.onload?.();
+  }
+}
+
+const original = {
+  xhr: globalThis.XMLHttpRequest,
+  fetch: globalThis.fetch,
+  setTimeout: globalThis.setTimeout,
+};
+const file = new Blob(['0123456789']);
+const target = { mode: 'proxy', upload_url: '/api/uploads/u/content' } as const;
+
+beforeEach(() => {
+  globalThis.XMLHttpRequest = FakeRequest as unknown as typeof XMLHttpRequest;
+  globalThis.setTimeout = ((run: () => void) =>
+    original.setTimeout(run, 20)) as unknown as typeof setTimeout;
+});
+
+afterEach(() => {
+  globalThis.XMLHttpRequest = original.xhr;
+  globalThis.fetch = original.fetch;
+  globalThis.setTimeout = original.setTimeout;
+});
+
+test('an upload reports its bytes and ends when the server has stored it', async () => {
+  const sent: number[] = [];
+  const upload = uploadBlobWithProgress(target, file, 'image/jpeg', (n) => sent.push(n));
+  const request = FakeRequest.last;
+  request.upload.onprogress?.({ loaded: 4 });
+  request.upload.onload?.();
+  request.answer(200);
+  await upload;
+  assert.deepEqual(sent, [4, 10]);
+});
+
+test('an upload that stops moving ends with an error', async () => {
+  const upload = uploadBlobWithProgress(target, file, 'image/jpeg');
+  await assert.rejects(upload, /送信が止まりました/);
+  assert.ok(FakeRequest.last.aborted);
+});
+
+test('an upload the server never answers ends with an error', async () => {
+  const upload = uploadBlobWithProgress(target, file, 'image/jpeg');
+  FakeRequest.last.upload.onload?.();
+  await assert.rejects(upload, /保存の確認ができませんでした/);
+});
+
+test('a file the site refuses as too large says so', async () => {
+  const upload = uploadBlobWithProgress(target, file, 'video/mp4');
+  FakeRequest.last.answer(413);
+  await assert.rejects(upload, (e) => e instanceof ApiError && /大きすぎて/.test(e.message));
+});
+
+test('a request the server never answers ends with an error', async () => {
+  globalThis.fetch = ((_url: string, init: RequestInit) =>
+    new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
+    })) as unknown as typeof fetch;
+  await assert.rejects(api.getMe(), /応答がありません/);
+});

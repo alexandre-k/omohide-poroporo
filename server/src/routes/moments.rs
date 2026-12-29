@@ -87,10 +87,17 @@ pub struct InitUploadResponse {
 pub struct CommitMomentRequest {
     pub upload_id: String,
     pub duration_sec: Option<i64>,
+    /// False when the browser could not make the thumbnail it had reserved.
+    #[serde(default = "yes")]
+    pub has_thumb: bool,
     pub people: Vec<String>,
     pub caption: String,
     pub notify_subscribers: bool,
     pub captured_at: Option<i64>,
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Debug, Deserialize)]
@@ -437,7 +444,7 @@ pub async fn commit_moment(
     .bind(&caption)
     .bind(&upload.backend)
     .bind(&upload.object_key)
-    .bind(&upload.thumb_object_key)
+    .bind(upload.thumb_object_key.filter(|_| req.has_thumb))
     .bind(&upload.mime_type)
     .bind(req.captured_at.unwrap_or(now))
     .bind(now)
