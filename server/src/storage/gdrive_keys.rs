@@ -215,7 +215,11 @@ impl GDriveStorage {
             None => owner.new_like().map_err(key_error)?,
         };
         let used: HashSet<_> = used.into_iter().map(|(key, _)| key).collect();
-        if let Some(needed) = owner.only(|key| used.contains(key)) {
+        // What this server opened files with so far must never get lost, whatever happened to the
+        // file in Drive since the start.
+        if let Ok(known) = self.keys()
+            && let Some(needed) = known.only(|key| !owner.has(key) || used.contains(key))
+        {
             keys = keys.and(&needed);
         }
 

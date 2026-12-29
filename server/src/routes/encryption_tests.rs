@@ -923,6 +923,12 @@ async fn the_nightly_copy_is_encrypted_and_restores_with_the_key() {
         ..album
     };
     restored.assert_shows(&moment, b"video", "preview").await;
+    // Someone deletes the file with the keys just after the start. The server still has them.
+    restored
+        .drive
+        .lock()
+        .nodes
+        .retain(|_, n| n.name != "album-keys.age");
     restored.settle().await;
     let restored = restored.restarted(Some(&new)).await.unwrap();
     restored.assert_shows(&moment, b"video", "preview").await;
