@@ -261,3 +261,24 @@ async fn files_never_posted_go_to_the_trash_after_a_week() {
         .unwrap();
     assert_eq!(left, 2);
 }
+
+/// On a bad connection the page gives up waiting and asks again while the server is still at it.
+#[tokio::test]
+async fn the_same_post_arriving_several_times_at_once_is_posted_once() {
+    let phone = Phone::new().await;
+    let init = phone.init().await;
+    phone
+        .send(&init["media"]["upload_url"], 0, FILE.len())
+        .await;
+    let answers = futures_util::future::join_all((0..6).map(|_| phone.commit(&init))).await;
+    let mut ids = Vec::new();
+    for answer in answers {
+        ids.push(json_of(answer).await["id"].clone());
+    }
+    assert!(ids.iter().all(|id| *id == ids[0]), "{ids:?}");
+    let posts: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM moments")
+        .fetch_one(&phone.state.db)
+        .await
+        .unwrap();
+    assert_eq!(posts, 1);
+}

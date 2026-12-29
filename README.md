@@ -157,6 +157,7 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 - The phone makes the preview of a video while adding it. When it cannot in time, the video is posted without one, and the next phone that opens it in the album makes the preview then. Until it is there, the album says so in place of the black that a phone would show.
 - Drive answers only pages from `FRONTEND_ORIGIN`, so it must be exactly the address people open.
 - What was sent but never posted moves to Drive's trash after a week.
+- Without a network the page says so and waits, however long it takes; tags and captions stay. While it sends, it asks the server whether the album can be reached, because a phone often believes to be online when nothing gets through. Tries that a lost network or a locked phone cut short do not count. The page has to stay open: iOS stops it while the phone is locked, it goes on after unlocking, and a page that was closed or reloaded has forgotten what was not posted yet.
 
 #### Folders in Google Drive
 

@@ -14,7 +14,7 @@ export function notificationLabel(
     case 'told':
       return `登録済みの家族${subscribers}人に、まとめて1回だけ通知しました`;
     case 'later':
-      return '通知はまだ送れていません。次にアルバムを開いたときに送ります';
+      return '通知はまだ送れていません。つながりしだい、自動で送ります';
     case 'earlier':
       return '通知は先ほど送ったので、もう一度は送っていません';
     case 'off':
@@ -62,9 +62,11 @@ export interface Progress {
   waiting: boolean;
 }
 
-export function sendProgress(items: UploadItem[]): Progress | null {
+/** `paused`: without a connection. How far it got stays on the screen. */
+export function sendProgress(items: UploadItem[], paused = false): Progress | null {
   if (items.some((i) => i.status === 'checking')) {
-    return { label: 'もうアルバムにあるものがないか、調べています…', percent: 2, waiting: true };
+    const label = 'もうアルバムにあるものがないか、調べています…';
+    return { label: paused ? '待っています…' : label, percent: 2, waiting: !paused };
   }
   const active = items.filter((i) => i.status !== 'failed');
   if (!active.some((i) => i.status === 'waiting' || i.status === 'sending')) return null;
@@ -72,8 +74,8 @@ export function sendProgress(items: UploadItem[]): Progress | null {
   const sent = active.reduce((sum, i) => sum + i.sentBytes, 0);
   const arrived = active.filter((i) => i.status === 'sent' || i.status === 'posting').length;
   return {
-    label: `送信中… ${arrived} / ${active.length}件（${megabytes(sent)} / ${megabytes(total)} MB）`,
+    label: `${paused ? '待っています…' : '送信中…'} ${arrived} / ${active.length}件（${megabytes(sent)} / ${megabytes(total)} MB）`,
     percent: Math.max(2, Math.floor((sent / Math.max(1, total)) * 100)),
-    waiting: sent === 0 || sent === total,
+    waiting: !paused && (sent === 0 || sent === total),
   };
 }
