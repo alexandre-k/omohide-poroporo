@@ -1,3 +1,4 @@
+import type { SharedMoments } from '../shared/sharedLink';
 import type {
   Family,
   FamilyMember,
@@ -200,7 +201,7 @@ export interface InitUploadResponse {
 export interface ShareResponse {
   token: string;
   url: string;
-  expires_at: number | null;
+  expires_at: number;
 }
 
 function formatDuration(sec?: number | null): string | undefined {
@@ -447,6 +448,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  getShared: (token: string) =>
+    requestJson<SharedMoments>(`/api/s/${encodeURIComponent(token)}`),
   createShare: (payload: { scope: 'album' | 'moment' | 'bundle'; target_ids: string[] }) =>
     requestJson<ShareResponse>('/api/shares', {
       method: 'POST',

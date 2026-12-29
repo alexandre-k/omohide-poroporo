@@ -75,12 +75,12 @@ export interface SubscriberDevice {
 }
 
 export interface ShareSheetPayload {
-  mode: 'album' | 'media';
   title: string;
   subtitle: string;
-  link: string;
-  confirmLabel: string;
-  confirmDoneText: string;
+  /** Null: the server could not make one, and `subtitle` says so. */
+  link: string | null;
+  /** Sent along with the link. */
+  message: string;
   thumbnails: Array<{ url: string; alt: string; type?: MediaType }>;
 }
 

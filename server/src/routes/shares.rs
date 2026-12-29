@@ -2,7 +2,7 @@ use axum::{
     Json,
     extract::{Path, State},
 };
-use chrono::{Duration, Utc};
+use chrono::Utc;
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -12,7 +12,8 @@ use crate::{
     state::AppState,
 };
 
-use super::moments::hydrate_moments;
+/// How long a link lives unless the request says otherwise.
+const DEFAULT_DAYS: i64 = 30;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateShareRequest {
@@ -25,7 +26,7 @@ pub struct CreateShareRequest {
 pub struct CreateShareResponse {
     pub token: String,
     pub url: String,
-    pub expires_at: Option<i64>,
+    pub expires_at: i64,
 }
 
 pub async fn create_share(
@@ -43,10 +44,8 @@ pub async fn create_share(
     }
 
     let token = random_url_safe(18);
-    let now = Utc::now();
-    let expires_at = req
-        .expires_days
-        .map(|d| (now + Duration::days(d.clamp(1, 365))).timestamp());
+    let now = Utc::now().timestamp();
+    let expires_at = expiry(now, req.expires_days.unwrap_or(DEFAULT_DAYS).clamp(1, 365));
     let targets_json = serde_json::to_string(&req.target_ids)
         .map_err(|e| AppError::Internal(anyhow::anyhow!("serialize share targets: {e}")))?;
 
@@ -59,7 +58,7 @@ pub async fn create_share(
     .bind(&targets_json)
     .bind(&auth.member.id)
     .bind(expires_at)
-    .bind(now.timestamp())
+    .bind(now)
     .execute(&state.db)
     .await?;
 
@@ -70,76 +69,127 @@ pub async fn create_share(
     }))
 }
 
+/// What a visitor gets to know. A list of its own, so that nothing added to a moment later on
+/// (names, captions, hearts, comments) reaches a visitor by itself.
+#[derive(Debug, Serialize)]
+pub struct SharedMoment {
+    #[serde(rename = "type")]
+    pub media_type: String,
+    pub image_url: String,
+    pub media_url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct SharedMoments {
+    pub expires_at: i64,
+    pub moments: Vec<SharedMoment>,
+}
+
 pub async fn resolve_share(
     State(state): State<AppState>,
     Path(token): Path<String>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let row: Option<(String, String, Option<i64>, Option<i64>)> = sqlx::query_as(
-        "SELECT scope, target_ids_json, expires_at, revoked_at FROM share_links WHERE token = ?",
-    )
-    .bind(&token)
-    .fetch_optional(&state.db)
-    .await?;
-
-    let (scope, target_ids_json, expires_at, revoked_at) =
-        row.ok_or_else(|| AppError::NotFound("Share link not found".into()))?;
-
-    if revoked_at.is_some() {
-        return Err(AppError::Forbidden("Share link revoked".into()));
-    }
-    if let Some(exp) = expires_at
-        && exp < Utc::now().timestamp()
-    {
-        return Err(AppError::Forbidden("Share link expired".into()));
-    }
-
-    let targets: Vec<String> = serde_json::from_str(&target_ids_json).unwrap_or_default();
-    let rows = match scope.as_str() {
-        "album" => {
-            if let Some(member_id) = targets.first() {
-                sqlx::query_as::<_, MomentRow>(
-                    "SELECT m.* FROM moments m
-                     JOIN moment_people mp ON mp.moment_id = m.id
-                     WHERE mp.member_id = ?
-                     ORDER BY m.created_at DESC",
-                )
-                .bind(member_id)
-                .fetch_all(&state.db)
-                .await?
-            } else {
-                Vec::new()
+) -> Result<Json<SharedMoments>, AppError> {
+    let link = ShareLink::open(&state, &token).await?;
+    let api = &state.config.api_base_url;
+    let moments = link
+        .moments(&state)
+        .await?
+        .into_iter()
+        .map(|m| {
+            let media_url = format!("{api}/api/media/{}?share={token}", m.id);
+            SharedMoment {
+                media_type: m.media_type,
+                image_url: format!("{media_url}&variant=thumb"),
+                media_url,
             }
-        }
-        "moment" | "bundle" => {
-            let mut list = Vec::new();
-            for id in &targets {
-                if let Some(row) =
-                    sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
-                        .bind(id)
-                        .fetch_optional(&state.db)
-                        .await?
-                {
-                    list.push(row);
-                }
-            }
-            list
-        }
-        _ => Vec::new(),
-    };
+        })
+        .collect();
+    Ok(Json(SharedMoments {
+        expires_at: link.expires_at,
+        moments,
+    }))
+}
 
-    let mut moments = hydrate_moments(&state, rows).await?;
-    for m in &mut moments {
-        m.image_url = format!("{}&share={token}", m.image_url);
-        m.media_url = format!("{}?share={token}", m.media_url);
-        // The link shares photos, not who is in the family.
-        m.author_id.clear();
-        m.author_name.clear();
-        m.author_avatar.clear();
-        m.people.clear();
+#[derive(sqlx::FromRow)]
+struct ShareRow {
+    scope: String,
+    target_ids_json: String,
+    expires_at: i64,
+    revoked_at: Option<i64>,
+}
+
+/// A link that is still good.
+pub struct ShareLink {
+    scope: String,
+    targets: Vec<String>,
+    expires_at: i64,
+}
+
+impl ShareLink {
+    /// The messages are shown to the visitor.
+    pub async fn open(state: &AppState, token: &str) -> Result<Self, AppError> {
+        let row: ShareRow = sqlx::query_as("SELECT * FROM share_links WHERE token = ?")
+            .bind(token)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("このリンクは見つかりません。".into()))?;
+        if row.revoked_at.is_some() {
+            return Err(AppError::Forbidden(
+                "このリンクの共有は終わりました。".into(),
+            ));
+        }
+        if row.expires_at < Utc::now().timestamp() {
+            return Err(AppError::Forbidden("このリンクの期限が切れました。".into()));
+        }
+        Ok(Self {
+            scope: row.scope,
+            targets: serde_json::from_str(&row.target_ids_json).unwrap_or_default(),
+            expires_at: row.expires_at,
+        })
     }
 
-    Ok(Json(serde_json::json!({
-        "scope": scope,
-        "moments": moments,
-    })))
+    /// An album link follows the album: photos added later are in it, too.
+    async fn moments(&self, state: &AppState) -> Result<Vec<MomentRow>, AppError> {
+        if self.scope == "album" {
+            return Ok(sqlx::query_as(
+                "SELECT m.* FROM moments m
+                 JOIN moment_people mp ON mp.moment_id = m.id
+                 WHERE mp.member_id = ?
+                 ORDER BY m.created_at DESC",
+            )
+            .bind(self.targets.first())
+            .fetch_all(&state.db)
+            .await?);
+        }
+        let mut moments = Vec::new();
+        for id in &self.targets {
+            moments.extend(
+                sqlx::query_as("SELECT * FROM moments WHERE id = ?")
+                    .bind(id)
+                    .fetch_optional(&state.db)
+                    .await?,
+            );
+        }
+        Ok(moments)
+    }
+
+    pub async fn covers(&self, state: &AppState, moment_id: &str) -> Result<bool, AppError> {
+        if self.scope != "album" {
+            return Ok(self.targets.iter().any(|id| id == moment_id));
+        }
+        Ok(sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM moment_people WHERE moment_id = ? AND member_id = ?)",
+        )
+        .bind(moment_id)
+        .bind(self.targets.first())
+        .fetch_one(&state.db)
+        .await?)
+    }
+}
+
+/// The end of the day in Japan, `days` after `from`: a link "until January 28" works all that day.
+fn expiry(from: i64, days: i64) -> i64 {
+    const DAY: i64 = 24 * 60 * 60;
+    const JAPAN: i64 = 9 * 60 * 60;
+    ((from + JAPAN) / DAY + days + 1) * DAY - JAPAN - 1
 }

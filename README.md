@@ -30,7 +30,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
-- **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
+- **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. Whoever has the link needs no login ([what they can see](#share-links)).
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
 ---
@@ -256,6 +256,19 @@ https://app.example.com/?memories=2026-12-29
 | **The pictures** | Not in the message: LINE could only show them from an address that is open to everyone. The message links to the album, which asks for the login. |
 
 The log has a line per day: `kubectl -n omohide-poroporo logs deploy/omohide-poroporo | grep "on this day"`.
+
+---
+
+## Share Links
+
+A link opens a page of its own (`/?share=<token>`), in Japanese, for anyone who has it.
+
+- **Shown:** the shared photos and videos, and the last day the link works.
+- **Not shown:** names, comments, dates, who posted, and everything else in the album. The server sends visitors only the kind and the address of each photo.
+- **An album link follows the album:** photos tagged with that person later on are in it, too, also when others are in the picture.
+- **How long:** until the end of the 30th day (Japan time). Whoever has the link can pass it on until then.
+- **Position and device are taken out:** an original file says where, when and with what it was taken. Visitors get JPEG, PNG and WebP photos with only the picture (and how the phone was held), and MP4 and MOV videos with those parts overwritten. Of any other photo, like HEIC, they get the preview; any other video does not play.
+- **Kept to those who have it:** every page asks search engines to stay away, and other sites are not told the address.
 
 ---
 

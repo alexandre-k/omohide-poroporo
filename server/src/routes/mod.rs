@@ -3,6 +3,7 @@ pub mod media;
 pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
+pub mod shared_media;
 pub mod shares;
 
 #[cfg(test)]
@@ -18,13 +19,15 @@ mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
 #[cfg(test)]
+mod share_tests;
+#[cfg(test)]
 mod test_app;
 #[cfg(test)]
 mod test_drive;
 
 use axum::{
     Json, Router,
-    http::{HeaderValue, Method, header},
+    http::{HeaderName, HeaderValue, Method, header},
     routing::{delete, get, patch, post, put},
 };
 use serde_json::json;
@@ -121,7 +124,14 @@ pub fn build_router(state: AppState) -> Router {
         None => router,
     };
 
-    router.layer(TraceLayer::new_for_http()).with_state(state)
+    router
+        // Nothing here is for search engines, least of all what a share link opens.
+        .layer(SetResponseHeaderLayer::if_not_present(
+            HeaderName::from_static("x-robots-tag"),
+            HeaderValue::from_static("noindex, nofollow"),
+        ))
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
 }
 
 async fn healthz() -> Json<serde_json::Value> {

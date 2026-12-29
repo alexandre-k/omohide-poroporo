@@ -113,6 +113,9 @@ async fn upgrade_drops_the_sample_family_and_joining_brings_the_uploads_along() 
         strings(&pool, "SELECT target_label FROM notifications").await,
         ["家族"]
     );
+    // Made on January 1 1970, it ends with January 31 in Japan.
+    let end = "SELECT datetime(expires_at, 'unixepoch', '+9 hours') FROM share_links";
+    assert_eq!(strings(&pool, end).await, ["1970-01-31 23:59:59"]);
     assert!(get_member_by_id(&pool, "maya").await.unwrap().is_none());
     assert!(
         get_member_by_line_id(&pool, "U-real")

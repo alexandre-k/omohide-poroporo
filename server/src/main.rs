@@ -9,6 +9,7 @@ mod on_this_day;
 mod routes;
 mod state;
 mod storage;
+mod without_metadata;
 
 use std::sync::Arc;
 
@@ -62,6 +63,7 @@ async fn main() -> Result<()> {
         notifier,
         join_limiter: Arc::default(),
         album_sync: Arc::default(),
+        cleaned_videos: Arc::default(),
     };
     spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());
     backup::spawn(app_state.clone());
