@@ -49,6 +49,9 @@ pub async fn get_media(
     let is_thumb = query.variant.as_deref() == Some("thumb");
     let (key, mime) = if is_thumb && let Some(thumb_key) = &moment.thumb_object_key {
         (thumb_key.as_str(), "image/webp")
+    } else if is_thumb && moment.media_type == "video" {
+        // The video in place of its preview would be a large download that shows as black.
+        return Err(AppError::NotFound("This video has no preview".into()));
     } else {
         (moment.object_key.as_str(), moment.mime_type.as_str())
     };

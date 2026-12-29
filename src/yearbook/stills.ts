@@ -1,4 +1,5 @@
 import type { MomentItem } from '../types';
+import { allowReading } from '../utils/media';
 import { cropToFill, type Pictures, type Size } from './layout';
 import type { JpegPicture } from './pdf';
 
@@ -27,6 +28,7 @@ export async function loadPictures(
     return onePicture(canvas, false, false);
   } catch {
     signal.throwIfAborted();
+    if (moment.imageUrl === null) throw new Error('no preview');
     // A format this browser cannot show, or no answer. The preview still tells the story.
     const canvas = await loadPhoto(moment.imageUrl, signal);
     return onePicture(canvas, moment.type === 'video', true);
@@ -97,14 +99,6 @@ function onePicture(
     isVideo,
     fromPreview,
   };
-}
-
-/** The album's files come from this site. When the API lives on another one, its permission has to
- * be asked for, or the browser refuses to hand the picture on. */
-function allowReading(element: HTMLImageElement | HTMLVideoElement, url: string) {
-  if (new URL(url, location.href).origin !== location.origin) {
-    element.crossOrigin = 'use-credentials';
-  }
 }
 
 async function loadPhoto(url: string, signal: AbortSignal): Promise<HTMLCanvasElement> {
