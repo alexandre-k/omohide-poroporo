@@ -142,6 +142,17 @@ interface MomentDto {
   created_at: number;
 }
 
+interface OnThisDayDto {
+  /** Like 2026-12-29. */
+  day: string;
+  years: Array<{ year: number; years_ago: number; moments: MomentDto[] }>;
+}
+
+export interface OnThisDay {
+  title: string;
+  items: Array<{ moment: MomentItem; yearsAgoLabel: string }>;
+}
+
 interface NotificationDto {
   id: string;
   moment_id?: string | null;
@@ -162,6 +173,7 @@ interface SubscriberDto {
   enabled: boolean;
   notify_line: boolean;
   notify_ntfy: boolean;
+  notify_memories: boolean;
 }
 
 export interface UploadTarget {
@@ -237,6 +249,23 @@ export function mapMomentDto(dto: MomentDto): MomentItem {
   };
 }
 
+export function mapOnThisDayDto(dto: OnThisDayDto): OnThisDay {
+  const [, month, day] = dto.day.split('-').map(Number);
+  return {
+    title: `あの日の思い出（${month}月${day}日）`,
+    items: dto.years.flatMap(({ year, years_ago, moments }) =>
+      moments.map((m) => {
+        const moment = mapMomentDto(m);
+        return {
+          // Without the year, the full-screen view would look like it was taken today.
+          moment: { ...moment, fullDateLabel: `${year}年${moment.shortDate} · ${moment.time}` },
+          yearsAgoLabel: `${years_ago}年前`,
+        };
+      }),
+    ),
+  };
+}
+
 export function mapMemberDto(dto: MemberDto): FamilyMember {
   return {
     id: dto.id,
@@ -282,6 +311,7 @@ export function mapSubscriberDto(dto: SubscriberDto): SubscriberDevice {
     enabled: dto.enabled,
     notifyLine: dto.notify_line,
     notifyNtfy: dto.notify_ntfy,
+    notifyMemories: dto.notify_memories,
   };
 }
 
@@ -359,6 +389,12 @@ export const api = {
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getFamily: () => requestJson<FamilyResponse>('/api/family'),
   getMoments: async () => (await requestJson<MomentDto[]>('/api/moments')).map(mapMomentDto),
+  getOnThisDay: async (day?: string) =>
+    mapOnThisDayDto(
+      await requestJson<OnThisDayDto>(
+        `/api/on-this-day${day ? `?day=${encodeURIComponent(day)}` : ''}`,
+      ),
+    ),
   initUpload: (payload: {
     mime_type: string;
     thumb_mime_type?: string;
@@ -400,15 +436,17 @@ export const api = {
     (await requestJson<SubscriberDto[]>('/api/subscribers')).map(mapSubscriberDto),
   updateSubscriber: (
     memberId: string,
-    patch: { enabled?: boolean; notify_line?: boolean; notify_ntfy?: boolean },
+    patch: {
+      enabled?: boolean;
+      notify_line?: boolean;
+      notify_ntfy?: boolean;
+      notify_memories?: boolean;
+    },
   ) =>
-    requestJson<{ ok: boolean; enabled: boolean; notify_line: boolean; notify_ntfy: boolean }>(
-      `/api/subscribers/${memberId}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      },
-    ),
+    requestJson<{ ok: boolean }>(`/api/subscribers/${memberId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
   createShare: (payload: { scope: 'album' | 'moment' | 'bundle'; target_ids: string[] }) =>
     requestJson<ShareResponse>('/api/shares', {
       method: 'POST',

@@ -13,7 +13,33 @@ interface NotificationsScreenProps {
   onMarkAllRead: () => void;
   onOpenNotification: (notification: NotificationItem) => void;
   onToggleSubscriber: (subscriberId: string) => void;
+  onToggleMemories: (subscriberId: string) => void;
   onLogout: () => void;
+}
+
+interface SwitchProps {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onToggle: () => void;
+}
+
+function Switch({ checked, label, disabled = false, onToggle }: SwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onToggle}
+      className={`w-11 h-6 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+        checked ? 'bg-light-primary justify-end' : 'bg-light-outline-variant justify-start'
+      }`}
+    >
+      <span className="w-4 h-4 rounded-full bg-light-on-primary block" />
+    </button>
+  );
 }
 
 export function NotificationsScreen({
@@ -24,6 +50,7 @@ export function NotificationsScreen({
   onMarkAllRead,
   onOpenNotification,
   onToggleSubscriber,
+  onToggleMemories,
   onLogout,
 }: NotificationsScreenProps) {
   const { name: familyName } = useFamily();
@@ -153,44 +180,55 @@ export function NotificationsScreen({
                   ? `${familyName}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。`
                   : 'いまは通知をお届けできません。新しい写真や動画は、いつもどおりアルバムで見られます。'}
               </p>
+              {channels.line_messaging && (
+                <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
+                  「あの日の思い出」は、過去の同じ日に撮った写真や動画があるとき、朝9時ごろにお届けします。新しい投稿のお知らせを優先するため、お休みする日もあります。
+                </p>
+              )}
             </div>
 
             <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md divide-y divide-light-outline-variant shadow-sm">
               {subscribers.map((sub) => (
                 <div
                   key={sub.id}
-                  className="px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md"
+                  className="px-gutter-lg py-gutter-md flex flex-col gap-gutter-sm"
                 >
-                  <div className="flex items-center gap-gutter-md min-w-0">
-                    <SafeImage
-                      src={sub.avatar}
-                      alt={sub.name}
-                      fallbackLabel={sub.name.slice(0, 1)}
-                      className="w-10 h-10 rounded-full object-cover border border-light-outline-variant shrink-0"
-                    />
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-title text-title-sm text-light-on-surface truncate">
-                        {sub.name}
-                      </span>
-                      <span className="font-body text-body-sm text-light-on-surface-variant truncate">
-                        {sub.roleLabel}
-                      </span>
+                  <div className="flex items-center justify-between gap-gutter-md">
+                    <div className="flex items-center gap-gutter-md min-w-0">
+                      <SafeImage
+                        src={sub.avatar}
+                        alt={sub.name}
+                        fallbackLabel={sub.name.slice(0, 1)}
+                        className="w-10 h-10 rounded-full object-cover border border-light-outline-variant shrink-0"
+                      />
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-title text-title-sm text-light-on-surface truncate">
+                          {sub.name}
+                        </span>
+                        <span className="font-body text-body-sm text-light-on-surface-variant truncate">
+                          {sub.roleLabel}
+                        </span>
+                      </div>
                     </div>
+                    <Switch
+                      checked={sub.enabled}
+                      label={`${sub.name}の通知を切り替え`}
+                      onToggle={() => onToggleSubscriber(sub.id)}
+                    />
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={sub.enabled}
-                    aria-label={`${sub.name}の通知を切り替え`}
-                    onClick={() => onToggleSubscriber(sub.id)}
-                    className={`w-11 h-6 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-                      sub.enabled
-                        ? 'bg-light-primary justify-end'
-                        : 'bg-light-outline-variant justify-start'
-                    }`}
-                  >
-                    <span className="w-4 h-4 rounded-full bg-light-on-primary block" />
-                  </button>
+                  {channels.line_messaging && (
+                    <div className="flex items-center justify-between gap-gutter-md">
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        あの日の思い出
+                      </span>
+                      <Switch
+                        checked={sub.enabled && sub.notifyMemories}
+                        label={`${sub.name}に「あの日の思い出」を届ける`}
+                        disabled={!sub.enabled}
+                        onToggle={() => onToggleMemories(sub.id)}
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
