@@ -5,6 +5,7 @@ import { useMomentPages } from '../utils/useMomentPages';
 import { Icon } from './Icon';
 import { LightboxReactions } from './LightboxReactions';
 import { MomentMenu } from './MomentMenu';
+import { PlaceButton } from './PlaceButton';
 import { SafeImage } from './SafeImage';
 import { isTopDialogOpen } from './TopDialog';
 
@@ -15,6 +16,7 @@ interface MediaLightboxModalProps {
   onShareMoment: (moment: MomentItem) => void;
   onSaveMoment: (moment: MomentItem) => void;
   onEditMoment: (moment: MomentItem) => void;
+  onShowDetails: (moment: MomentItem) => void;
   onDeleteMoment: (moment: MomentItem) => void;
 }
 
@@ -54,6 +56,7 @@ export function MediaLightboxModal({
   onShareMoment,
   onSaveMoment,
   onEditMoment,
+  onShowDetails,
   onDeleteMoment,
 }: MediaLightboxModalProps) {
   const { moment: activeItem, pager } = payload;
@@ -113,7 +116,7 @@ export function MediaLightboxModal({
             {payload.titleOverride ?? activeItem.authorName}
           </span>
           <span className="font-mono text-mono-sm text-light-inverse-on-surface/75 tabular-nums">
-            {activeItem.fullDateLabel}
+            {activeItem.dateKnown ? activeItem.fullDateLabel : '撮影日の記録なし'}
           </span>
         </div>
 
@@ -130,6 +133,7 @@ export function MediaLightboxModal({
             key={activeItem.id}
             moment={activeItem}
             onSave={() => onSaveMoment(activeItem)}
+            onShowDetails={() => onShowDetails(activeItem)}
             onEdit={() => onEditMoment(activeItem)}
             onDelete={() => onDeleteMoment(activeItem)}
             buttonClassName={ROUND_BUTTON}
@@ -157,10 +161,18 @@ export function MediaLightboxModal({
       {/* Bottom Caption & Prev/Next Bar */}
       <footer className="px-page-margin pt-gutter-md pb-gutter-sm">
         <div className="max-w-3xl mx-auto flex flex-col gap-gutter-sm">
+          {activeItem.place && (
+            <PlaceButton
+              place={activeItem.place}
+              onClick={() => onShowDetails(activeItem)}
+              className="self-start max-w-full -my-gutter-sm text-light-inverse-on-surface/85 hover:text-light-inverse-on-surface focus-visible:ring-light-inverse-primary"
+            />
+          )}
+
           {activeItem.caption && (
             // A long one scrolls, so that it never pushes the photo off the screen.
             <p
-              key={activeItem.id}
+              key={`caption-${activeItem.id}`}
               className="max-h-18 overflow-y-auto overscroll-contain font-body text-body-md text-light-inverse-on-surface text-pretty"
             >
               {activeItem.caption}

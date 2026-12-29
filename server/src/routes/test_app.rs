@@ -83,6 +83,7 @@ pub async fn test_state(drive_base: &str, static_dir: Option<&str>) -> AppState 
         join_limiter: Arc::default(),
         pairing: Arc::default(),
         album_sync: Arc::default(),
+        new_files: Arc::default(),
         cleaned_videos: Arc::default(),
     }
 }

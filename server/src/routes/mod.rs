@@ -52,9 +52,9 @@ mod test_app;
 #[cfg(test)]
 mod test_bot;
 #[cfg(test)]
-mod test_drive;
+pub mod test_drive;
 #[cfg(test)]
-mod timeline_tests;
+pub mod timeline_tests;
 
 use axum::{
     Json, Router,

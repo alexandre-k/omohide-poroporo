@@ -17,6 +17,22 @@ export function formatMomentDates(unixSec: number, now = new Date()) {
   return { dayGroup, daySubtitle: shortDate, time, shortDate, fullDateLabel: `${dayGroup} · ${time}` };
 }
 
+/** On a card, under a heading that already names the day it was taken, or was added. */
+export function takenLabel(moment: MomentItem, order: MomentOrder): string {
+  if (!moment.dateKnown) return '撮影日の記録なし';
+  return order === 'posted'
+    ? `${moment.shortDate} ${moment.time} 撮影`
+    : `${moment.time} 撮影`;
+}
+
+/** 2024年8月3日（土） 15:20 */
+export function longDate(ms: number): string {
+  const date = new Date(ms);
+  const weekday = '日月火水木金土'[date.getDay()];
+  const { time } = formatMomentDates(ms / 1000);
+  return `${date.getFullYear()}年${date.getMonth() + 1}月${date.getDate()}日（${weekday}） ${time}`;
+}
+
 export function startOfDay(ms: number): Date {
   const day = new Date(ms);
   day.setHours(0, 0, 0, 0);
