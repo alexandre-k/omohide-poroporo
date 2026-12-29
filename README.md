@@ -314,7 +314,7 @@ https://app.example.com/?memories=2026-12-29
 | | |
 |---|---|
 | **When** | From 09:00 Japanese time, at most once a day. If the server was down then, later that day until 20:00. Restarts never send it again. |
-| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. |
+| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. Neither does a date taken only from the file (`date_is_guess`), until someone corrects it. |
 | **LINE's monthly limit** | LINE counts every recipient. The server asks LINE for the limit and what is used. Memories take at most a quarter of the month's messages, spread over the month, and pause when new photos have used more than their even pace. If LINE does not answer, nothing is sent. |
 | **Turning it off** | Each person has a switch under 通知. |
 | **The pictures** | Not in the message: LINE could only show them from an address that is open to everyone. The message links to the album, which asks for the login. |

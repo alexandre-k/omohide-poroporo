@@ -146,6 +146,9 @@ pub struct CommitMomentRequest {
     pub caption: String,
     pub notify_subscribers: bool,
     pub captured_at: Option<i64>,
+    /// The camera wrote no date, so this is only that of the file.
+    #[serde(default)]
+    pub date_is_guess: bool,
 }
 
 fn yes() -> bool {
@@ -734,8 +737,8 @@ pub async fn commit_moment(
     // In one step, so that filing in Drive never sees a moment without its people.
     let mut tx = state.db.begin().await?;
     sqlx::query(
-        "INSERT INTO moments (id, author_id, media_type, duration_sec, title, caption, storage_backend, object_key, thumb_object_key, mime_type, captured_at, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        "INSERT INTO moments (id, author_id, media_type, duration_sec, title, caption, storage_backend, object_key, thumb_object_key, mime_type, captured_at, date_is_guess, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )
     .bind(&moment_id)
     .bind(&auth.member.id)
@@ -748,6 +751,7 @@ pub async fn commit_moment(
     .bind(upload.thumb_object_key.filter(|_| req.has_thumb))
     .bind(&upload.mime_type)
     .bind(captured_at.unwrap_or(now))
+    .bind(req.date_is_guess || captured_at.is_none())
     .bind(now)
     .execute(&mut *tx)
     .await?;
