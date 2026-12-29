@@ -8,6 +8,7 @@ import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
 import { PersonChip } from './PersonChip';
 import { SkippedFiles } from './SkippedFiles';
+import { Switch } from './Switch';
 import { UploadItemSheet } from './UploadItemSheet';
 import { UploadTile } from './UploadTile';
 
@@ -192,23 +193,14 @@ export function UploadMediaScreen({
                   filled={notify}
                   className={notify ? 'text-light-primary' : 'text-light-outline'}
                 />
-                家族に1回だけ知らせる
+                家族に、まとめて1回お知らせする
               </span>
-              <button
-                type="button"
-                role="switch"
-                aria-checked={notify}
-                aria-label="家族に1回だけ知らせる"
+              <Switch
+                checked={notify}
+                label="家族に、まとめて1回お知らせする"
                 disabled={posting}
-                onClick={() => queue.setNotify(!notify)}
-                className={`tap w-12 h-7 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-                  notify
-                    ? 'bg-light-primary justify-end'
-                    : 'bg-light-outline-variant justify-start'
-                }`}
-              >
-                <span className="w-5 h-5 rounded-full bg-light-on-primary block" />
-              </button>
+                onToggle={() => queue.setNotify(!notify)}
+              />
             </div>
           </section>
 
@@ -244,7 +236,9 @@ export function UploadMediaScreen({
                   role="group"
                   aria-label={single ? '写っている家族' : 'タグを付ける家族'}
                   className={`flex gap-gutter-sm ${
-                    single ? 'flex-wrap' : 'overflow-x-auto no-scrollbar lg:flex-wrap'
+                    single
+                      ? 'flex-wrap'
+                      : 'overflow-x-auto no-scrollbar lg:flex-wrap -mx-page-margin px-page-margin'
                   }`}
                 >
                   {members.map((member) => (

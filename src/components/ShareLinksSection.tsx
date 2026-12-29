@@ -69,7 +69,7 @@ export function ShareLinksSection({
               type="button"
               onClick={() => handleDelete(link)}
               aria-label={`${shareLinkLabel(link)}の共有リンクを削除`}
-              className="shrink-0 inline-flex items-center justify-center w-10 h-10 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-error-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
+              className="shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-error-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
             >
               <Icon name="delete" size={20} />
             </button>

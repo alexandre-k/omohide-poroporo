@@ -66,7 +66,8 @@ export const UploadTile = memo(function UploadTile({
         <span className="absolute inset-0 ring-4 ring-inset ring-light-primary rounded" />
       )}
 
-      {item.takenAt && (
+      {/* While tagging, the check mark needs that place. */}
+      {item.takenAt && !tagging && (
         <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-light-inverse-surface/85 text-light-inverse-on-surface font-mono text-[11px] leading-tight tabular-nums">
           {shortDate(item.takenAt)}
         </span>
