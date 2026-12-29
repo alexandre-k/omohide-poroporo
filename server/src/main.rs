@@ -8,6 +8,7 @@ mod notify;
 mod on_this_day;
 mod problems;
 mod routes;
+mod search;
 mod state;
 mod storage;
 

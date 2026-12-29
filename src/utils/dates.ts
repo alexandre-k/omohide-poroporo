@@ -17,6 +17,22 @@ export function formatMomentDates(unixSec: number, now = new Date()) {
   return { dayGroup, daySubtitle: shortDate, time, shortDate, fullDateLabel: `${dayGroup} · ${time}` };
 }
 
+export function startOfDay(ms: number): Date {
+  const day = new Date(ms);
+  day.setHours(0, 0, 0, 0);
+  return day;
+}
+
+export function nextDay(day: Date): Date {
+  return new Date(day.getFullYear(), day.getMonth(), day.getDate() + 1);
+}
+
+/** Reads what a date field holds, like 2015-08-03, as that day where the phone is. */
+export function dayFromInput(value: string): Date | null {
+  const [year, month, day] = value.split('-').map(Number);
+  return year && month && day ? new Date(year, month - 1, day) : null;
+}
+
 export interface DayGroup {
   key: string;
   label: string;
