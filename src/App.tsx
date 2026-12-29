@@ -69,7 +69,8 @@ export default function App() {
     const params = new URLSearchParams(window.location.search);
     const errParam = params.get('auth_error');
     if (errParam) {
-      setAuthError(errParam);
+      // LINE's own words are English and technical.
+      setAuthError('LINEでのログインが完了しませんでした。もう一度お試しください。');
     }
 
     try {

@@ -1,6 +1,7 @@
 pub mod gdrive;
 mod gdrive_album;
 mod gdrive_backup;
+mod gdrive_direct;
 pub mod s3;
 
 use std::{sync::Arc, time::Duration};
@@ -28,6 +29,43 @@ pub enum UploadTarget {
         upload_url: String,
         content_type: String,
     },
+    /// The browser PUTs the file there, with a Content-Range, and goes on where it stopped after
+    /// asking `POST /api/uploads/{id}/resume`.
+    Direct {
+        upload_url: String,
+        /// Takes the same file through this server, for a browser that cannot reach the other
+        /// address.
+        fallback_url: String,
+    },
+}
+
+/// A file the browser sends straight to the storage service.
+#[derive(Debug, Clone, Copy)]
+pub struct DirectUpload<'a> {
+    pub object_key: &'a str,
+    pub mime_type: &'a str,
+    pub size: u64,
+    /// The site the browser sends it from.
+    pub browser_origin: &'a str,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum DirectState {
+    /// The service has the whole file.
+    Stored,
+    /// The bytes from `received` on are still to be sent. The address is a secret of whoever
+    /// uploads the file: with it, anyone could send it.
+    Open { upload_url: String, received: u64 },
+}
+
+#[async_trait]
+pub trait DirectUploads: Send + Sync {
+    /// Opens an upload, or goes on with the one opened for the same key before.
+    async fn open(&self, upload: &DirectUpload<'_>) -> Result<DirectState, AppError>;
+
+    /// The identifier to persist, once the service has the file that was announced. None when it
+    /// has not, or has another one.
+    async fn confirm(&self, upload: &DirectUpload<'_>) -> Result<Option<String>, AppError>;
 }
 
 #[derive(Debug, Clone)]
@@ -42,7 +80,8 @@ pub trait StorageProvider: Send + Sync {
     fn backend_kind(&self) -> StorageBackendKind;
 
     /// Returns instructions for how the browser should upload bytes.
-    /// - Google Drive: proxy PUT to our Rust server (streams into resumable Drive upload).
+    /// - Google Drive: proxy PUT to our Rust server (streams into resumable Drive upload). Used for
+    ///   thumbnails, and for files when `direct_uploads` cannot be.
     /// - AWS S3: presigned PUT URL (direct browser -> S3).
     async fn prepare_upload(
         &self,
@@ -76,6 +115,11 @@ pub trait StorageProvider: Send + Sync {
     /// such folders. Safe to repeat, and to interrupt.
     async fn sync_album(&self) -> Result<(), AppError> {
         Ok(())
+    }
+
+    /// None: files come through this server, or `prepare_upload` gives a presigned address.
+    fn direct_uploads(&self) -> Option<&dyn DirectUploads> {
+        None
     }
 
     /// Where the daily copy of the database goes. None: this backend holds no copies.

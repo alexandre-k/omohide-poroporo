@@ -25,7 +25,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
-  - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), resumable uploads, and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
+  - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
 - **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
@@ -86,6 +86,7 @@ flowchart LR
   API --> DB
   API -- "STORAGE_BACKEND=gdrive" --> GDrive
   API -- "STORAGE_BACKEND=s3" --> S3
+  Browser -- "Photos and videos (upload)" --> GDrive
   Browser -. "Direct upload/download (S3)" .-> S3
   API -. "Async push" .-> LINEMsg
   API -. "Async push" .-> Ntfy
@@ -135,6 +136,14 @@ GDRIVE_CLIENT_ID=... GDRIVE_CLIENT_SECRET=... cargo run -- gdrive-auth
 The OAuth client is one from Google Cloud > Credentials (type **Desktop app**), in a project with the Google Drive API enabled.
 
 > **Tip:** Switch your Google Cloud OAuth consent screen to **In production** so the refresh token does not expire every 7 days.
+
+#### How uploads travel
+
+Photos and videos go straight from the browser to Google Drive. The server opens a resumable upload for each file and gives the browser an address that is good for that file only; the Google token never leaves the server. After a broken connection the browser asks the server how far Drive got and sends the rest. Before a post counts, the server checks with Drive that the whole file is there.
+
+- Captions, tags and the small preview pictures go through the server. So do files from a browser that cannot reach Drive at all; the log then says `a file comes through the server`, and a proxy's size limit applies (100 MB on Cloudflare's Free and Pro plans).
+- Drive answers only pages from `FRONTEND_ORIGIN`, so it must be exactly the address people open.
+- What was sent but never posted moves to Drive's trash after a week.
 
 #### Folders in Google Drive
 

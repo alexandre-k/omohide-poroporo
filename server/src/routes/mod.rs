@@ -10,6 +10,8 @@ mod album_folder_tests;
 #[cfg(test)]
 mod backup_tests;
 #[cfg(test)]
+mod direct_upload_tests;
+#[cfg(test)]
 mod drive_tests;
 #[cfg(test)]
 mod family_tests;
@@ -89,6 +91,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/uploads/{id}/content",
             put(moments::upload_proxy_content),
         )
+        .route("/api/uploads/{id}/resume", post(moments::resume_upload))
         .route("/api/uploads/{id}/thumb", put(moments::upload_proxy_thumb))
         // Media streaming / presigned redirect
         .route("/api/media/{id}", get(media::get_media))

@@ -450,7 +450,7 @@ fn old_files(drive: &mut FakeDrive) -> (String, Vec<Moment>) {
     let unposted = drive.add("u-9.jpg", "image/jpeg", &months[0]);
     sql += &format!(
         "INSERT INTO uploads (id, member_id, backend, object_key, mime_type, media_type, status, created_at) VALUES
-           ('u-9', 'hanako', 'gdrive', '{unposted}', 'image/jpeg', 'photo', 'uploaded', 1),
+           ('u-9', 'hanako', 'gdrive', '{unposted}', 'image/jpeg', 'photo', 'uploaded', unixepoch()),
            ('u-8', 'hanako', 'gdrive', '2026-12/u-8.jpg', 'image/jpeg', 'photo', 'pending', 1);"
     );
     (sql, moments)
