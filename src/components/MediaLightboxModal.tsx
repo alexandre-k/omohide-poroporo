@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import type { LightboxPayload, MomentItem } from '../types';
 import { Icon } from './Icon';
+import { LightboxReactions } from './LightboxReactions';
 import { SafeImage } from './SafeImage';
 import { isTopDialogOpen } from './TopDialog';
 
@@ -88,7 +89,7 @@ export function MediaLightboxModal({
       </header>
 
       {/* Center Media Stage */}
-      <div className="relative flex-1 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
         {activeItem.type === 'video' ? (
           <video
             key={activeItem.id}
@@ -96,13 +97,13 @@ export function MediaLightboxModal({
             poster={activeItem.imageUrl}
             controls
             playsInline
-            className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md bg-black"
+            className="max-h-full max-w-full lg:max-w-4xl w-full object-contain rounded-md bg-black"
           />
         ) : (
           <SafeImage
             src={activeItem.mediaUrl}
             alt={activeItem.title}
-            className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md"
+            className="max-h-full max-w-full lg:max-w-4xl w-full object-contain rounded-md"
           />
         )}
       </div>
@@ -113,6 +114,12 @@ export function MediaLightboxModal({
           <p className="font-body text-body-md text-light-inverse-on-surface text-pretty text-center sm:text-left">
             {activeItem.caption}
           </p>
+
+          <LightboxReactions
+            key={activeItem.id}
+            momentId={activeItem.id}
+            startWithComments={payload.showComments}
+          />
 
           <div className="flex items-center justify-between gap-gutter-md">
             <button

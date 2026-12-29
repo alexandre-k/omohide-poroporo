@@ -8,7 +8,8 @@ interface NotificationsScreenProps {
   currentUser: FamilyMember;
   notifications: NotificationItem[];
   subscribers: SubscriberDevice[];
-  channels?: { line_messaging: boolean; ntfy: boolean };
+  /** What the server can send through. How it does that is never shown to the family. */
+  channels: { line_messaging: boolean; ntfy: boolean };
   onMarkAllRead: () => void;
   onOpenNotification: (notification: NotificationItem) => void;
   onToggleSubscriber: (subscriberId: string) => void;
@@ -55,11 +56,12 @@ export function NotificationsScreen({
   const { name: familyName } = useFamily();
   const [showPopupPreview, setShowPopupPreview] = useState(true);
   const unreadCount = notifications.filter((n) => n.unread).length;
+  const canNotify = channels.line_messaging || channels.ntfy;
 
   return (
     <div className="flex flex-col gap-gutter-xl animate-surface-enter">
       {/* Live Pop-up Notification Preview */}
-      {showPopupPreview && (
+      {canNotify && showPopupPreview && (
         <div
           role="status"
           aria-live="polite"
@@ -144,10 +146,26 @@ export function NotificationsScreen({
 
                 <div className="flex-1 min-w-0 flex flex-col gap-gutter-xs">
                   <p className="font-body text-body-md text-light-on-surface text-pretty">
-                    <strong className="font-semibold">{item.authorName}</strong>が
-                    <strong className="font-semibold">{item.targetLabel}</strong>の
-                    {item.mediaLabel}を追加しました
+                    <strong className="font-semibold">{item.authorName}</strong>
+                    {item.kind === 'added' ? (
+                      <>
+                        が<strong className="font-semibold">{item.targetLabel}</strong>の
+                        {item.mediaLabel}を追加しました
+                      </>
+                    ) : item.kind === 'comment' ? (
+                      <>があなたの{item.mediaLabel}にコメントしました</>
+                    ) : (
+                      <>
+                        {item.otherHearts > 0 && ` ほか${item.otherHearts}人`}があなたの
+                        {item.mediaLabel}にハートを送りました
+                      </>
+                    )}
                   </p>
+                  {item.comment && (
+                    <p className="font-body text-body-md text-light-on-surface-variant line-clamp-2">
+                      「{item.comment}」
+                    </p>
+                  )}
                   <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
                     {item.timestampLabel}
                   </span>
@@ -174,34 +192,14 @@ export function NotificationsScreen({
                 通知を受け取る家族
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
-                {familyName}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。
+                {canNotify
+                  ? `${familyName}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。`
+                  : 'いまは通知をお届けできません。新しい写真や動画は、いつもどおりアルバムで見られます。'}
               </p>
-              {channels?.line_messaging && (
+              {channels.line_messaging && (
                 <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
-                  「あの日の思い出」は、過去の同じ日に撮った写真や動画があるとき、朝9時ごろにLINEでお届けします。新しい投稿のお知らせを優先するため、お休みする日もあります。
+                  「あの日の思い出」は、過去の同じ日に撮った写真や動画があるとき、朝9時ごろにお届けします。新しい投稿のお知らせを優先するため、お休みする日もあります。
                 </p>
-              )}
-              {channels && (
-                <div className="flex items-center gap-gutter-xs flex-wrap pt-gutter-xs">
-                  <span
-                    className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm border ${
-                      channels.line_messaging
-                        ? 'bg-light-primary/10 text-light-primary border-light-primary/30'
-                        : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant'
-                    }`}
-                  >
-                    LINE通知: {channels.line_messaging ? '有効' : '未設定'}
-                  </span>
-                  <span
-                    className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm border ${
-                      channels.ntfy
-                        ? 'bg-light-primary/10 text-light-primary border-light-primary/30'
-                        : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant'
-                    }`}
-                  >
-                    ntfy: {channels.ntfy ? '有効' : '未設定'}
-                  </span>
-                </div>
               )}
             </div>
 
@@ -234,14 +232,14 @@ export function NotificationsScreen({
                       onToggle={() => onToggleSubscriber(sub.id)}
                     />
                   </div>
-                  {channels?.line_messaging && (
+                  {channels.line_messaging && (
                     <div className="flex items-center justify-between gap-gutter-md">
                       <span className="font-body text-body-sm text-light-on-surface-variant">
-                        あの日の思い出（LINE）
+                        あの日の思い出
                       </span>
                       <Switch
                         checked={sub.enabled && sub.notifyMemories}
-                        label={`${sub.name}に「あの日の思い出」をLINEで届ける`}
+                        label={`${sub.name}に「あの日の思い出」を届ける`}
                         disabled={!sub.enabled}
                         onToggle={() => onToggleMemories(sub.id)}
                       />

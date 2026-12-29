@@ -127,7 +127,9 @@ pub async fn sync_members(pool: &SqlitePool, family: &[FamilyMember]) -> Result<
            AND line_user_id IS NULL
            AND id NOT IN (SELECT author_id FROM moments)
            AND id NOT IN (SELECT member_id FROM uploads)
-           AND id NOT IN (SELECT member_id FROM moment_people)",
+           AND id NOT IN (SELECT member_id FROM moment_people)
+           AND id NOT IN (SELECT member_id FROM comments)
+           AND id NOT IN (SELECT member_id FROM hearts)",
     )
     .execute(&mut *tx)
     .await?;
@@ -163,6 +165,9 @@ pub async fn claim_member(
                 "UPDATE moments SET author_id = ? WHERE author_id = ?",
                 "UPDATE uploads SET member_id = ? WHERE member_id = ?",
                 "UPDATE notifications SET author_id = ? WHERE author_id = ?",
+                "UPDATE notifications SET recipient_id = ? WHERE recipient_id = ?",
+                "UPDATE comments SET member_id = ? WHERE member_id = ?",
+                "UPDATE OR IGNORE hearts SET member_id = ? WHERE member_id = ?",
                 "UPDATE share_links SET created_by = ? WHERE created_by = ?",
                 "UPDATE share_links SET target_ids_json = json_array(?)
                  WHERE scope = 'album' AND target_ids_json = json_array(?)",

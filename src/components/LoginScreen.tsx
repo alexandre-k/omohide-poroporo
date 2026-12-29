@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client';
 import type { JoinOption, MemberId } from '../types';
+import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
 
@@ -60,7 +61,7 @@ export function LoginScreen({
 
   return (
     <div className="min-h-screen w-full bg-light-surface text-light-on-surface flex flex-col">
-      <div className="flex-1 w-full max-w-md lg:max-w-5xl mx-auto flex flex-col justify-between px-page-margin lg:px-gutter-xl py-gutter-xl relative">
+      <div className="flex-1 w-full max-w-md lg:max-w-6xl mx-auto flex flex-col justify-between px-page-margin lg:px-gutter-xl py-gutter-xl relative">
         {/* Top Brand Header */}
         <header className="flex items-center justify-between gap-gutter-sm pt-gutter-sm">
           <div className="flex items-center gap-gutter-sm">
@@ -80,16 +81,17 @@ export function LoginScreen({
 
         {/* Main Auth Content */}
         <main className="my-gutter-lg lg:my-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl lg:gap-section items-stretch">
-          {/* Editorial Family Photo Print Preview */}
+          {/* Drawn photo prints. On a phone their height is capped, so the button below stays in view. */}
           <section
-            aria-label="家族フォトブックのイメージ"
+            aria-label="アルバムの紹介"
             className="lg:col-span-7 flex flex-col justify-center gap-gutter-md lg:gap-gutter-lg"
           >
-            <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-sm shadow-sm">
-              <div className="rounded-md aspect-[16/10] bg-gradient-to-br from-light-surface-container-low via-light-surface-container to-light-surface-variant text-light-primary flex items-center justify-center">
-                <Icon name="photo_library" size={56} />
-              </div>
-            </div>
+            <FamilyPrints
+              arrangement="album"
+              className={`mx-auto w-full lg:max-w-none ${
+                needsOnboarding ? 'max-w-[32svh]' : 'max-w-[55svh]'
+              }`}
+            />
 
             <div className="flex flex-col gap-gutter-xs text-center lg:text-left px-gutter-sm lg:px-0">
               <h1 className="font-headline text-headline-lg-mobile lg:text-display-lg text-light-on-surface text-balance">
