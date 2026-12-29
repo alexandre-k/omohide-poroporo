@@ -255,32 +255,6 @@ App credentials (LINE, Google Drive) and the family's names live in `homelab-git
 
 ---
 
-## On This Day
-
-When there are photos or videos from the same date in past years, the family gets one LINE message, and the timeline shows them at the top all day.
-
-```text
-12月29日、あの日の思い出です。
-
-1年前（2025年）の写真2枚と動画1本
-そら「はじめての雪だるま」
-
-アルバムで見る
-https://app.example.com/?memories=2026-12-29
-```
-
-| | |
-|---|---|
-| **When** | From 09:00 Japanese time, at most once a day. If the server was down then, later that day until 20:00. Restarts never send it again. |
-| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. |
-| **LINE's monthly limit** | LINE counts every recipient. The server asks LINE for the limit and what is used. Memories take at most a quarter of the month's messages, spread over the month, and pause when new photos have used more than their even pace. If LINE does not answer, nothing is sent. |
-| **Turning it off** | Each person has a switch under 通知. |
-| **The pictures** | Not in the message: LINE could only show them from an address that is open to everyone. The message links to the album, which asks for the login. |
-
-The log has a line per day: `kubectl -n omohide-poroporo logs deploy/omohide-poroporo | grep "on this day"`.
-
----
-
 ## When Something Breaks
 
 Every ten minutes the server looks for problems that nobody would notice. Owners who have joined with LINE get one message when a problem lasts, and one when it is solved. While it is there, owners also see it at the top of the album, with the same explanation. Other members see and hear nothing.
@@ -316,6 +290,32 @@ Every ten minutes the server looks for problems that nobody would notice. Owners
 3. The server reads it when it starts. If the pod does not restart by itself: `kubectl -n omohide-poroporo rollout restart deploy/omohide-poroporo`.
 
 If this happens every week, the OAuth consent screen is still in *Testing*. Switch it to *In production* first.
+
+---
+
+## On This Day
+
+When there are photos or videos from the same date in past years, the family gets one LINE message, and the timeline shows them at the top all day.
+
+```text
+12月29日、あの日の思い出です。
+
+1年前（2025年）の写真2枚と動画1本
+そら「はじめての雪だるま」
+
+アルバムで見る
+https://app.example.com/?memories=2026-12-29
+```
+
+| | |
+|---|---|
+| **When** | From 09:00 Japanese time, at most once a day. If the server was down then, later that day until 20:00. Restarts never send it again. |
+| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. |
+| **LINE's monthly limit** | LINE counts every recipient. The server asks LINE for the limit and what is used. Memories take at most a quarter of the month's messages, spread over the month, and pause when new photos have used more than their even pace. If LINE does not answer, nothing is sent. |
+| **Turning it off** | Each person has a switch under 通知. |
+| **The pictures** | Not in the message: LINE could only show them from an address that is open to everyone. The message links to the album, which asks for the login. |
+
+The log has a line per day: `kubectl -n omohide-poroporo logs deploy/omohide-poroporo | grep "on this day"`.
 
 ---
 
