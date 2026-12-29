@@ -26,15 +26,40 @@ export class ApiError extends Error {
   }
 }
 
+const REQUEST_TIMEOUT_MS = 30_000;
+/** How long an upload may go without a byte leaving the device. */
+const UPLOAD_STALL_MS = 60_000;
+/** How long the server may take to answer once it has everything. */
+const UPLOAD_ANSWER_MS = 180_000;
+
 async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(apiUrl(path), {
-    ...init,
-    credentials: 'include',
-    headers: {
-      ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
-      ...init?.headers,
-    },
-  });
+  const timeout = new AbortController();
+  const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
+  try {
+    return await readJson<T>(
+      await fetch(apiUrl(path), {
+        ...init,
+        signal: timeout.signal,
+        credentials: 'include',
+        headers: {
+          ...(init?.body ? { 'Content-Type': 'application/json' } : {}),
+          ...init?.headers,
+        },
+      }),
+    );
+  } catch (err) {
+    if (err instanceof ApiError) throw err;
+    throw new Error(
+      timeout.signal.aborted
+        ? 'サーバーから応答がありません。もう一度お試しください。'
+        : 'サーバーに接続できませんでした。通信状況を確認してください。',
+    );
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
     let message = `Request failed (${res.status})`;
     try {
@@ -237,11 +262,12 @@ export function mapSubscriberDto(dto: SubscriberDto): SubscriberDevice {
   };
 }
 
+/** `onProgress` gets the bytes sent so far; all of them means the server is storing the file. */
 export function uploadBlobWithProgress(
   target: UploadTarget,
   blob: Blob,
   contentType: string,
-  onProgress?: (pct: number) => void,
+  onProgress?: (sentBytes: number) => void,
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -251,19 +277,43 @@ export function uploadBlobWithProgress(
       xhr.withCredentials = true;
     }
     xhr.setRequestHeader('Content-Type', target.content_type ?? contentType);
+
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const fail = (error: Error) => {
+      clearTimeout(timer);
+      reject(error);
+    };
+    const giveUpAfter = (ms: number, message: string) => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        fail(new Error(message));
+        xhr.abort();
+      }, ms);
+    };
+    const waitForBytes = () =>
+      giveUpAfter(UPLOAD_STALL_MS, '送信が止まりました。通信状況を確認して、もう一度お試しください。');
+
     xhr.upload.onprogress = (ev) => {
-      if (ev.lengthComputable && onProgress) {
-        onProgress(Math.round((ev.loaded / ev.total) * 100));
-      }
+      waitForBytes();
+      onProgress?.(Math.min(ev.loaded, blob.size));
+    };
+    xhr.upload.onload = () => {
+      giveUpAfter(UPLOAD_ANSWER_MS, '保存の確認ができませんでした。もう一度お試しください。');
+      onProgress?.(blob.size);
     };
     xhr.onload = () => {
       if (xhr.status >= 200 && xhr.status < 300) {
+        clearTimeout(timer);
         resolve();
+      } else if (xhr.status === 413) {
+        fail(new ApiError(413, 'ファイルが大きすぎて送れませんでした。'));
       } else {
-        reject(new ApiError(xhr.status, `Upload failed (${xhr.status})`));
+        fail(new ApiError(xhr.status, `保存できませんでした（${xhr.status}）。もう一度お試しください。`));
       }
     };
-    xhr.onerror = () => reject(new Error('Network error during upload'));
+    xhr.onerror = () =>
+      fail(new Error('送信中に接続が切れました。通信状況を確認して、もう一度お試しください。'));
+    waitForBytes();
     xhr.send(blob);
   });
 }
@@ -297,6 +347,7 @@ export const api = {
   commitMoment: async (payload: {
     upload_id: string;
     duration_sec?: number;
+    has_thumb: boolean;
     people: MemberId[];
     caption: string;
     notify_subscribers: boolean;

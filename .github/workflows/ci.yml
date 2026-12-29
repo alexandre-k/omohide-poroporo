@@ -15,7 +15,7 @@ permissions:
 
 jobs:
   frontend:
-    name: Frontend (typecheck & build)
+    name: Frontend (typecheck, test & build)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -29,6 +29,9 @@ jobs:
 
       - name: Typecheck
         run: bun run lint
+
+      - name: Unit tests
+        run: bun run test
 
       - name: Build SPA
         run: bun run build

@@ -131,6 +131,7 @@ impl GDriveStorage {
             .http
             .post(&self.token_url)
             .form(&form)
+            .timeout(METADATA_TIMEOUT)
             .send()
             .await
             .map_err(|e| AppError::Storage(format!("Google token refresh failed: {e}")))?;
