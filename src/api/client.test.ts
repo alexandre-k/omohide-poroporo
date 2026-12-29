@@ -134,8 +134,12 @@ test('the timeline asks for one part of the chosen people and reads where the ne
   assert.deepEqual([first.nextCursor, first.total], ['5.7', 40]);
   assert.equal(first.moments[0].capturedAt, -86_400_000);
   await api.getMomentPage({ people: ['sora', 'taro'], type: 'video', order: 'posted' }, '5.7');
+  await api.getMomentPage({ people: [], order: 'captured', text: '海 山', before: 9 }, null);
+  await api.getMomentPage({ people: [], order: 'captured', before: 9 }, '5.7', 'newer');
   assert.deepEqual(asked, [
     '/api/moments?order=captured',
     '/api/moments?order=posted&person=sora%2Ctaro&type=video&cursor=5.7',
+    '/api/moments?order=captured&text=%E6%B5%B7+%E5%B1%B1&before=9',
+    '/api/moments?order=captured&cursor=5.7&direction=newer',
   ]);
 });

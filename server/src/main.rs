@@ -9,6 +9,7 @@ mod on_this_day;
 mod problems;
 mod push;
 mod routes;
+mod search;
 mod state;
 mod storage;
 
