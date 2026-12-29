@@ -139,6 +139,19 @@ describe('videos', () => {
     assert.equal(view.shows, 'video');
   });
 
+  test('until its picture or the video is there, the screen says that it is loading', () => {
+    begin([item('a', 'video'), item('b', 'video')]);
+    assertView({ waiting: true });
+    on().still.fire('load');
+    assertView({ waiting: false, shows: 'still' });
+
+    decks = [fakeDeck(), fakeDeck()];
+    begin([{ ...item('a', 'video'), stillUrl: null }, item('b', 'video')]);
+    assertView({ waiting: true });
+    on().video.begin(20);
+    assertView({ waiting: false, shows: 'video' });
+  });
+
   test('the next one loads near the end, silently, and takes over when this one ends', () => {
     begin([item('a', 'video'), item('b', 'video')]);
     on().video.begin(40);
