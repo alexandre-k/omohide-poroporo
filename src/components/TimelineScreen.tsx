@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useFamily } from '../family';
 import type { MemberId, MomentItem, ToastBanner } from '../types';
+import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
 import { MomentMenu } from './MomentMenu';
 import { ReactionButtons } from './ReactionButtons';
@@ -238,9 +239,13 @@ export function TimelineScreen({
       {/* Empty State */}
       {groupedDays.length === 0 ? (
         <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
-          <div className="w-12 h-12 rounded-full bg-light-surface-container-low text-light-primary flex items-center justify-center">
-            <Icon name="photo_library" size={24} />
-          </div>
+          {moments.length === 0 ? (
+            <FamilyPrints arrangement="trio" className="w-60" />
+          ) : (
+            <div className="w-12 h-12 rounded-full bg-light-surface-container-low text-light-primary flex items-center justify-center">
+              <Icon name="photo_library" size={24} />
+            </div>
+          )}
           <div className="flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               {moments.length === 0
