@@ -6,6 +6,7 @@ import { MAX_BATCH, type UploadItem, type UploadQueue } from '../upload/queue';
 import { useQueueState } from '../upload/useUploadQueue';
 import { Icon } from './Icon';
 import { PersonChip } from './PersonChip';
+import { SkippedFiles } from './SkippedFiles';
 import { UploadItemSheet } from './UploadItemSheet';
 import { UploadTile } from './UploadTile';
 
@@ -24,7 +25,7 @@ export function UploadMediaScreen({
   onViewTimeline,
 }: UploadMediaScreenProps) {
   const { name: familyName, members, byId } = useFamily();
-  const { items, caption, notify, posting, postedCount, pickNotice, result } =
+  const { items, caption, notify, posting, postedCount, pickNotice, skipped, result } =
     useQueueState(queue);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [taggingId, setTaggingId] = useState<MemberId | null>(null);
@@ -127,7 +128,7 @@ export function UploadMediaScreen({
         <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
           {items.length === 0
             ? `${familyName}のタイムラインに共有する動画や写真を選びましょう。一度に${MAX_BATCH}件まで選べます。`
-            : '選んだものは、もう送り始めています。その間に、写っている人を選びましょう。'}
+            : '選んだものは、すぐに送り始めます。その間に、写っている人を選びましょう。'}
         </p>
       </section>
 
@@ -148,6 +149,8 @@ export function UploadMediaScreen({
           {pickNotice}
         </p>
       )}
+
+      {skipped.length > 0 && !posting && <SkippedFiles queue={queue} skipped={skipped} />}
 
       {items.length === 0 ? (
         <button

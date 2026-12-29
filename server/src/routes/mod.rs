@@ -1,6 +1,7 @@
 pub mod announcements;
 pub mod auth;
 pub mod deletes;
+pub mod duplicates;
 pub mod edits;
 pub mod media;
 pub mod moments;
@@ -24,6 +25,8 @@ mod direct_upload_tests;
 #[cfg(test)]
 mod drive_tests;
 #[cfg(test)]
+mod duplicate_tests;
+#[cfg(test)]
 mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
@@ -31,6 +34,8 @@ mod on_this_day_tests;
 mod problem_tests;
 #[cfg(test)]
 mod reaction_tests;
+#[cfg(test)]
+mod search_tests;
 #[cfg(test)]
 mod share_tests;
 #[cfg(test)]
@@ -115,6 +120,7 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(deletes::delete_moment),
         )
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
+        .route("/api/uploads/duplicates", post(duplicates::find_duplicates))
         // Hearts & comments
         .route("/api/reactions", get(reactions::list_reactions))
         .route(

@@ -11,7 +11,7 @@ import type {
   SubscriberDevice,
 } from '../types';
 import { formatMomentDates } from '../utils/dates';
-import type { MomentPage, MomentQuery } from '../utils/momentPages';
+import type { Direction, MomentPage, MomentQuery } from '../utils/momentPages';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
 
@@ -162,7 +162,9 @@ interface MomentDto {
 interface MomentPageDto {
   moments: MomentDto[];
   next_cursor: string | null;
-  total?: number;
+  newer_cursor: string | null;
+  total: number | null;
+  newer: number | null;
 }
 
 /** What is sent stays as it is unless it is named here. */
@@ -268,6 +270,19 @@ export interface InitUploadResponse {
   backend: string;
   media: UploadTarget;
   thumb: UploadTarget | null;
+}
+
+export interface PickedFile {
+  size_bytes: number;
+  media_type: MediaType;
+  /** Only when the camera wrote it. */
+  captured_at?: number;
+}
+
+/** What the album has that may be the same as one picked file. */
+export interface DuplicateMatches {
+  same_size: Array<{ image_url: string; md5: string }>;
+  same_time: Array<{ image_url: string; duration_sec: number | null }>;
 }
 
 /** Something that stays broken, in the server's own Japanese. */
@@ -478,16 +493,25 @@ export const api = {
     }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getFamily: () => requestJson<FamilyResponse>('/api/family'),
-  getMomentPage: async (query: MomentQuery, cursor: string | null): Promise<MomentPage> => {
+  getMomentPage: async (
+    query: MomentQuery,
+    cursor: string | null,
+    direction: Direction = 'older',
+  ): Promise<MomentPage> => {
     const params = new URLSearchParams({ order: query.order });
     if (query.people.length > 0) params.set('person', query.people.join(','));
     if (query.type) params.set('type', query.type);
+    if (query.text) params.set('text', query.text);
     if (cursor) params.set('cursor', cursor);
+    else if (query.before !== undefined) params.set('before', String(query.before));
+    if (direction === 'newer') params.set('direction', direction);
     const page = await requestJson<MomentPageDto>(`/api/moments?${params}`);
     return {
       moments: page.moments.map(mapMomentDto),
       nextCursor: page.next_cursor,
-      total: page.total,
+      newerCursor: page.newer_cursor,
+      total: page.total ?? undefined,
+      newer: page.newer ?? undefined,
     };
   },
   getMoment: async (id: string) =>
@@ -508,6 +532,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  findDuplicates: async (files: PickedFile[]) =>
+    (
+      await requestJson<{ files: DuplicateMatches[] }>('/api/uploads/duplicates', {
+        method: 'POST',
+        body: JSON.stringify({ files }),
+      })
+    ).files,
   resumeUpload: (uploadId: string) =>
     requestJson<ResumeUploadResponse>(`/api/uploads/${uploadId}/resume`, { method: 'POST' }),
   commitMoment: async (payload: {

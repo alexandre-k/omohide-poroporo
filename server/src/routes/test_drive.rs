@@ -444,6 +444,7 @@ async fn read(
         return Json(json!({
             "name": node.name, "parents": [node.parent], "trashed": trashed,
             "size": node.content.len().to_string(), "mimeType": node.mime,
+            "md5Checksum": fake_md5(&node.content),
             "shared": drive.is_open_to_others(&id), "inheritedPermissionsDisabled": node.limited,
         }))
         .into_response();
@@ -464,6 +465,11 @@ async fn read(
             .into_response();
     }
     data.into_response()
+}
+
+/// Not a real MD5: the server only passes on what Drive says.
+pub fn fake_md5(content: &[u8]) -> String {
+    format!("md5 of {}", String::from_utf8_lossy(content))
 }
 
 async fn patch(
