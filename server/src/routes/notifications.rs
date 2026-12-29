@@ -29,6 +29,7 @@ pub struct SubscriberDto {
     pub enabled: bool,
     pub notify_line: bool,
     pub notify_ntfy: bool,
+    pub notify_memories: bool,
 }
 
 #[derive(Debug, Deserialize)]
@@ -36,6 +37,8 @@ pub struct UpdateSubscriberRequest {
     pub enabled: Option<bool>,
     pub notify_line: Option<bool>,
     pub notify_ntfy: Option<bool>,
+    /// "On this day" messages on LINE.
+    pub notify_memories: Option<bool>,
 }
 
 /// id, moment id, author name, author avatar, target, media, thumbnail, created at, read at
@@ -50,6 +53,9 @@ type NotificationRow = (
     i64,
     Option<i64>,
 );
+
+/// id, name, role label, avatar, then the switches: all, LINE, ntfy, "on this day"
+type SubscriberRow = (String, String, String, String, i64, i64, i64, i64);
 
 pub async fn list_notifications(
     State(state): State<AppState>,
@@ -139,8 +145,8 @@ pub async fn list_subscribers(
     State(state): State<AppState>,
     _auth: AuthMember,
 ) -> Result<Json<Vec<SubscriberDto>>, AppError> {
-    let rows: Vec<(String, String, String, String, i64, i64, i64)> = sqlx::query_as(
-        "SELECT m.id, m.full_name, s.role_label, m.avatar_url, s.enabled, s.notify_line, s.notify_ntfy
+    let rows: Vec<SubscriberRow> = sqlx::query_as(
+        "SELECT m.id, m.full_name, s.role_label, m.avatar_url, s.enabled, s.notify_line, s.notify_ntfy, s.notify_memories
          FROM subscriber_settings s
          JOIN members m ON m.id = s.member_id
          WHERE m.retired = 0 AND m.can_login = 1
@@ -152,14 +158,17 @@ pub async fn list_subscribers(
     let subs = rows
         .into_iter()
         .map(
-            |(id, name, role_label, avatar, enabled, notify_line, notify_ntfy)| SubscriberDto {
-                id,
-                name,
-                role_label,
-                avatar,
-                enabled: enabled != 0,
-                notify_line: notify_line != 0,
-                notify_ntfy: notify_ntfy != 0,
+            |(id, name, role_label, avatar, enabled, notify_line, notify_ntfy, notify_memories)| {
+                SubscriberDto {
+                    id,
+                    name,
+                    role_label,
+                    avatar,
+                    enabled: enabled != 0,
+                    notify_line: notify_line != 0,
+                    notify_ntfy: notify_ntfy != 0,
+                    notify_memories: notify_memories != 0,
+                }
             },
         )
         .collect();
@@ -173,26 +182,28 @@ pub async fn update_subscriber(
     Path(member_id): Path<String>,
     Json(req): Json<UpdateSubscriberRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
-    let existing: Option<(i64, i64, i64)> = sqlx::query_as(
-        "SELECT enabled, notify_line, notify_ntfy FROM subscriber_settings WHERE member_id = ?",
+    let existing: Option<(i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT enabled, notify_line, notify_ntfy, notify_memories FROM subscriber_settings WHERE member_id = ?",
     )
     .bind(&member_id)
     .fetch_optional(&state.db)
     .await?;
 
-    let (cur_en, cur_line, cur_ntfy) =
+    let (cur_en, cur_line, cur_ntfy, cur_memories) =
         existing.ok_or_else(|| AppError::NotFound("Subscriber not found".into()))?;
 
     let enabled = req.enabled.map(i64::from).unwrap_or(cur_en);
     let notify_line = req.notify_line.map(i64::from).unwrap_or(cur_line);
     let notify_ntfy = req.notify_ntfy.map(i64::from).unwrap_or(cur_ntfy);
+    let notify_memories = req.notify_memories.map(i64::from).unwrap_or(cur_memories);
 
     sqlx::query(
-        "UPDATE subscriber_settings SET enabled = ?, notify_line = ?, notify_ntfy = ? WHERE member_id = ?",
+        "UPDATE subscriber_settings SET enabled = ?, notify_line = ?, notify_ntfy = ?, notify_memories = ? WHERE member_id = ?",
     )
     .bind(enabled)
     .bind(notify_line)
     .bind(notify_ntfy)
+    .bind(notify_memories)
     .bind(&member_id)
     .execute(&state.db)
     .await?;
@@ -202,5 +213,6 @@ pub async fn update_subscriber(
         "enabled": enabled != 0,
         "notify_line": notify_line != 0,
         "notify_ntfy": notify_ntfy != 0,
+        "notify_memories": notify_memories != 0,
     })))
 }
