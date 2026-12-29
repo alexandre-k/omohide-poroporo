@@ -29,6 +29,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
 - **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
+- **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
 - **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
@@ -232,6 +233,32 @@ App credentials (LINE, Google Drive) and the family's names live in `homelab-git
 
 ---
 
+## On This Day
+
+When there are photos or videos from the same date in past years, the family gets one LINE message, and the timeline shows them at the top all day.
+
+```text
+12月29日、あの日の思い出です。
+
+1年前（2025年）の写真2枚と動画1本
+そら「はじめての雪だるま」
+
+アルバムで見る
+https://app.example.com/?memories=2026-12-29
+```
+
+| | |
+|---|---|
+| **When** | From 09:00 Japanese time, at most once a day. If the server was down then, later that day until 20:00. Restarts never send it again. |
+| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. |
+| **LINE's monthly limit** | LINE counts every recipient. The server asks LINE for the limit and what is used. Memories take at most a quarter of the month's messages, spread over the month, and pause when new photos have used more than their even pace. If LINE does not answer, nothing is sent. |
+| **Turning it off** | Each person has a switch under 通知. |
+| **The pictures** | Not in the message: LINE could only show them from an address that is open to everyone. The message links to the album, which asks for the login. |
+
+The log has a line per day: `kubectl -n omohide-poroporo logs deploy/omohide-poroporo | grep "on this day"`.
+
+---
+
 ## Database Backup
 
 The photos are in Google Drive; who is in them, captions, albums and share links are only in the SQLite database on the server. With `STORAGE_BACKEND=gdrive` the server saves a copy of it every day. With `s3` there is no backup, and the log says so at the start.
@@ -295,6 +322,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │   ├── migrations/       # Single-family SQLite schema
 │   └── src/
 │       ├── backup.rs     # Daily copy of the database
+│       ├── on_this_day.rs # Daily LINE message with photos from past years
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
 │       ├── family.rs     # FAMILY_MEMBERS parser
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher

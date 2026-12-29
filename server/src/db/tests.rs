@@ -227,3 +227,27 @@ async fn a_member_held_by_another_account_cannot_be_claimed() {
     );
     assert!(claim_member(&pool, "taro", "U-real", "").await.unwrap());
 }
+
+/// Features are merged in any order, so a later number can reach the live database first.
+#[tokio::test]
+async fn a_migration_that_arrives_after_a_later_one_is_still_applied() {
+    let options = SqliteConnectOptions::from_str(&temp_db_url())
+        .unwrap()
+        .create_if_missing(true);
+    let pool = SqlitePool::connect_with(options).await.unwrap();
+    let all = sqlx::migrate!("./migrations");
+    let mut without_third = sqlx::migrate!("./migrations");
+    without_third.migrations = all
+        .migrations
+        .iter()
+        .filter(|m| m.version != 3)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    without_third.run(&pool).await.unwrap();
+    all.run(&pool).await.unwrap();
+    assert_eq!(
+        strings(&pool, "SELECT name FROM sqlite_master WHERE name IN ('drive_folders', 'on_this_day_messages') ORDER BY 1").await,
+        ["drive_folders", "on_this_day_messages"]
+    );
+}

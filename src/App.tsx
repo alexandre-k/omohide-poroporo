@@ -7,6 +7,7 @@ import { MediaLightboxModal } from './components/MediaLightboxModal';
 import { MemberAlbumsScreen } from './components/MemberAlbumsScreen';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { ShareSheetModal } from './components/ShareSheetModal';
+import { OnThisDaySection } from './components/OnThisDaySection';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { FamilyProvider } from './family';
@@ -264,6 +265,21 @@ export default function App() {
     }
   };
 
+  const handleToggleMemories = async (subscriberId: string) => {
+    const current = subscribers.find((s) => s.id === subscriberId);
+    if (!current) return;
+    const setMemories = (notifyMemories: boolean) =>
+      setSubscribers((prev) =>
+        prev.map((sub) => (sub.id === subscriberId ? { ...sub, notifyMemories } : sub)),
+      );
+    setMemories(!current.notifyMemories);
+    try {
+      await api.updateSubscriber(subscriberId, { notify_memories: !current.notifyMemories });
+    } catch {
+      setMemories(current.notifyMemories);
+    }
+  };
+
   const handleNavigate = (nextScreen: ScreenId) => {
     if (nextScreen === 'albums' && screen === 'albums') {
       setActiveAlbumMemberId(null);
@@ -355,6 +371,10 @@ export default function App() {
           ) : undefined
         }
       >
+        {screen === 'timeline' && selectedPeopleFilter.length === 0 && (
+          <OnThisDaySection onOpenLightbox={handleOpenLightbox} />
+        )}
+
         {screen === 'timeline' && (
           <TimelineScreen
             moments={moments}
@@ -402,6 +422,7 @@ export default function App() {
             onMarkAllRead={() => void handleMarkAllRead()}
             onOpenNotification={handleOpenNotification}
             onToggleSubscriber={(id) => void handleToggleSubscriber(id)}
+            onToggleMemories={(id) => void handleToggleMemories(id)}
             onLogout={() => void handleLogout()}
           />
         )}

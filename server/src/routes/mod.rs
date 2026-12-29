@@ -2,6 +2,7 @@ pub mod auth;
 pub mod media;
 pub mod moments;
 pub mod notifications;
+pub mod on_this_day;
 pub mod shares;
 
 #[cfg(test)]
@@ -14,6 +15,8 @@ mod direct_upload_tests;
 mod drive_tests;
 #[cfg(test)]
 mod family_tests;
+#[cfg(test)]
+mod on_this_day_tests;
 #[cfg(test)]
 mod test_app;
 #[cfg(test)]
@@ -74,6 +77,7 @@ pub fn build_router(state: AppState) -> Router {
             get(moments::list_moments).post(moments::commit_moment),
         )
         .route("/api/moments/{id}", delete(moments::delete_moment))
+        .route("/api/on-this-day", get(on_this_day::get_on_this_day))
         .route("/api/uploads/init", post(moments::init_upload))
         .route(
             "/api/uploads/{id}/content",

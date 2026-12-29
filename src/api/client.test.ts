@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { api, ApiError, uploadBlobWithProgress } from './client';
+import { api, ApiError, mapOnThisDayDto, uploadBlobWithProgress } from './client';
 
 type Listener = ((ev: { loaded: number }) => void) | null;
 
@@ -84,4 +84,37 @@ test('a request the server never answers ends with an error', async () => {
       init.signal?.addEventListener('abort', () => reject(new Error('aborted')));
     })) as unknown as typeof fetch;
   await assert.rejects(api.getMe(), /応答がありません/);
+});
+
+test('photos from past years say how long ago and which year they are from', () => {
+  Object.assign(globalThis, { window: { location: { origin: 'https://album.test' } } });
+  const taken = new Date(2023, 11, 29, 9, 5).getTime() / 1000;
+  const memories = mapOnThisDayDto({
+    day: '2026-12-29',
+    years: [
+      {
+        year: 2023,
+        years_ago: 3,
+        moments: [
+          {
+            id: 'm-1',
+            author_id: 'hanako',
+            author_name: '見本 花子',
+            author_avatar: '',
+            people: ['sora'],
+            type: 'photo',
+            title: 't',
+            caption: 'c',
+            image_url: '/thumb',
+            media_url: '/full',
+            captured_at: taken,
+            created_at: taken + 1,
+          },
+        ],
+      },
+    ],
+  });
+  assert.equal(memories.title, 'あの日の思い出（12月29日）');
+  assert.equal(memories.items[0].yearsAgoLabel, '3年前');
+  assert.equal(memories.items[0].moment.fullDateLabel, '2023年12月29日 · 09:05');
 });
