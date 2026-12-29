@@ -2,11 +2,15 @@ import { useState } from 'react';
 import { Icon } from './Icon';
 
 interface SafeImageProps {
-  src: string;
+  /** Null: there is no picture. */
+  src: string | null;
   alt: string;
   className?: string;
   fallbackIcon?: string;
   fallbackLabel?: string;
+  /** Said when there is no picture, where there is room for it. */
+  missingText?: string;
+  onLoad?: () => void;
 }
 
 export function SafeImage({
@@ -15,6 +19,8 @@ export function SafeImage({
   className = '',
   fallbackIcon = 'photo',
   fallbackLabel,
+  missingText,
+  onLoad,
 }: SafeImageProps) {
   const [failed, setFailed] = useState(false);
 
@@ -32,6 +38,11 @@ export function SafeImage({
         ) : (
           <Icon name={fallbackIcon} size={24} className="text-light-primary/60" />
         )}
+        {src === null && missingText && (
+          <span className="px-gutter-sm font-body text-body-sm text-center text-balance">
+            {missingText}
+          </span>
+        )}
       </div>
     );
   }
@@ -42,6 +53,7 @@ export function SafeImage({
       alt={alt}
       loading="lazy"
       referrerPolicy="no-referrer"
+      onLoad={onLoad}
       onError={() => setFailed(true)}
       className={className}
     />

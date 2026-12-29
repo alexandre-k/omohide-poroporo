@@ -1,5 +1,8 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
+import { previewStatus } from '../components/PreviewNote';
+import { PreviewVideo } from '../components/PreviewVideo';
+import { usePicture } from '../utils/usePicture';
 import { SharedPicture } from './SharedPicture';
 import type { SharedMoment } from './sharedLink';
 
@@ -73,7 +76,7 @@ export function SharedViewer({ moments, start, onClose }: SharedViewerProps) {
         {moments.map((moment, i) => (
           <li
             key={moment.media_url}
-            className="w-full h-full shrink-0 snap-center snap-always flex items-center justify-center"
+            className="relative w-full h-full shrink-0 snap-center snap-always flex items-center justify-center"
           >
             {moment.type === 'video' ? (
               <SharedVideo moment={moment} />
@@ -120,18 +123,18 @@ export function SharedViewer({ moments, start, onClose }: SharedViewerProps) {
 
 function SharedVideo({ moment }: { moment: SharedMoment }) {
   const [failed, setFailed] = useState(false);
+  const picture = usePicture(moment.image_url);
   if (failed) {
     return <p className="font-body text-body-md">この動画は再生できません。</p>;
   }
   return (
-    <video
+    <PreviewVideo
       src={moment.media_url}
       poster={moment.image_url}
+      status={previewStatus(moment.image_url, picture)}
       preload="none"
-      controls
-      playsInline
       onError={() => setFailed(true)}
-      className="w-full max-h-full"
+      className="w-full h-full object-contain"
     />
   );
 }

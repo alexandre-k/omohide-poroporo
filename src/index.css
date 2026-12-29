@@ -228,6 +228,17 @@
   animation: modalSheetUp 240ms cubic-bezier(0.2, 0, 0, 1) both;
 }
 
+/* Only for a wait that one would notice. */
+@keyframes late {
+  from {
+    opacity: 0;
+  }
+}
+
+.animate-late {
+  animation: late 200ms ease-out 400ms both;
+}
+
 /* A drawn photo print (FamilyPrints): falls the last bit onto the page, once, then lies still. */
 @keyframes printLand {
   from {

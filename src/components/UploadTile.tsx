@@ -56,6 +56,13 @@ export const UploadTile = memo(function UploadTile({
           }`}
         >
           <Icon name={isVideo ? 'movie' : 'photo'} size={28} className="text-light-primary/60" />
+          {item.previewUrl === undefined && (
+            <span className="font-body text-[11px] leading-tight text-center">
+              プレビュー
+              <br />
+              作成中
+            </span>
+          )}
           {item.previewUrl === null && (
             <span className="font-body text-body-sm truncate max-w-full">{item.file.name}</span>
           )}

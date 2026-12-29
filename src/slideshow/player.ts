@@ -20,6 +20,8 @@ export interface PlayerView {
   muted: boolean;
   /** This device cannot play the video, so its picture stands in for it. */
   unplayable: boolean;
+  /** Nothing has loaded yet, not even the preview. */
+  waiting: boolean;
   /** Several in a row did not load at all: the show has stopped. */
   failed: boolean;
 }
@@ -82,6 +84,7 @@ export class Player {
       this.listen(deck.still, 'load', () => {
         this.states[d].still = 'ready';
         paintBackdrop(deck.backdrop, deck.still);
+        if (d === this.active) this.changed();
       });
       this.listen(deck.still, 'error', () => (this.states[d].still = 'failed'));
       this.listen(deck.photo, 'load', () => {
@@ -367,6 +370,7 @@ export class Player {
       paused: this.paused,
       muted: this.muted,
       unplayable: this.unplayable,
+      waiting: this.shows === 'still' && !this.unplayable && this.states[this.active].still !== 'ready',
       failed: this.failed,
     });
   }

@@ -233,6 +233,12 @@ export function Slideshow({ onClose }: SlideshowProps) {
         })}
       </div>
 
+      {view?.waiting && !view.failed && (
+        <p key={view.position} className="ss-waiting" role="status">
+          {view.item.type === 'video' ? '動画' : '写真'}を読み込み中です
+        </p>
+      )}
+
       {view && !view.failed && (
         <div className={`ss-words ${wordsShown ? '' : 'ss-away'}`} aria-live="off">
           <p className="ss-day">{dayLabel(view.item.day)}</p>

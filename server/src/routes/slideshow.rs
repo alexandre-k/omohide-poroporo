@@ -18,7 +18,8 @@ pub struct SlideshowItem {
     /// The day in Japan, `YYYY-MM-DD`: a TV's own time zone is often wrong.
     pub day: String,
     pub people: Vec<String>,
-    /// Without a preview, `?variant=thumb` would send the whole original.
+    /// Without a preview, `?variant=thumb` has nothing for a video and the whole original for a
+    /// photo.
     pub has_thumb: bool,
 }
 
