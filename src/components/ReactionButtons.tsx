@@ -37,17 +37,17 @@ export function ReactionButtons({
     }
   };
 
-  const button = `inline-flex items-center justify-center gap-gutter-sm min-w-12 h-12 rounded-full font-label text-body-lg transition-colors focus-visible:outline-none focus-visible:ring-2 ${
+  const button = `inline-flex items-center justify-center gap-gutter-sm min-w-12 rounded-full font-label transition-colors focus-visible:outline-none focus-visible:ring-2 ${
     fullScreen
-      ? 'flex-1 px-gutter-md bg-light-inverse-on-surface/15 hover:bg-light-inverse-on-surface/25 focus-visible:ring-light-inverse-primary'
-      : 'px-gutter-md hover:bg-light-surface-container-low focus-visible:ring-light-primary'
+      ? 'h-11 flex-1 px-gutter-md text-label-lg bg-light-inverse-on-surface/15 hover:bg-light-inverse-on-surface/25 focus-visible:ring-light-inverse-primary'
+      : 'h-12 px-gutter-md text-body-lg hover:bg-light-surface-container-low focus-visible:ring-light-primary'
   }`;
   const plain = fullScreen ? 'text-light-inverse-on-surface' : 'text-light-on-surface-variant';
   const red = fullScreen ? 'text-light-inverse-primary' : 'text-light-primary';
 
   return (
     <div>
-      <div className={`flex items-center ${fullScreen ? 'gap-gutter-md' : '-ml-gutter-md'}`}>
+      <div className={`flex items-center ${fullScreen ? 'gap-gutter-sm' : '-ml-gutter-md'}`}>
         <button
           type="button"
           aria-pressed={hearted}
@@ -55,7 +55,7 @@ export function ReactionButtons({
           onClick={() => void handleHeart()}
           className={`${button} ${hearted ? red : plain}`}
         >
-          <Icon name="favorite" size={26} filled={hearted} />
+          <Icon name="favorite" size={fullScreen ? 24 : 26} filled={hearted} />
           {fullScreen && <span>ハート</span>}
           {hearts > 0 && <span className="tabular-nums">{hearts}</span>}
         </button>
@@ -65,7 +65,7 @@ export function ReactionButtons({
           onClick={onOpenComments}
           className={`${button} ${plain}`}
         >
-          <Icon name="chat_bubble" size={24} />
+          <Icon name="chat_bubble" size={fullScreen ? 22 : 24} />
           {fullScreen && <span>コメント</span>}
           {comments > 0 && <span className="tabular-nums">{comments}</span>}
         </button>

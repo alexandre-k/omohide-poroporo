@@ -28,7 +28,7 @@ export function SavedAlbumLogin({ onSignedIn }: { onSignedIn: () => void }) {
 
   return (
     <form onSubmit={(event) => void handleSubmit(event)} className="flex flex-col gap-gutter-lg">
-      <h2 className="text-[22px] leading-8 font-semibold text-light-on-surface">
+      <h2 className="font-headline text-headline-md text-light-on-surface">
         番号を入れてください
       </h2>
       <p className={TEXT}>

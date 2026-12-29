@@ -138,7 +138,7 @@ export function PointToButton({ via }: { via: SaveVia }) {
 
 export function AlbumIcon({ size = 64 }: GlyphProps) {
   return (
-    <span className="inline-flex flex-col items-center gap-gutter-xs">
+    <span className="shrink-0 inline-flex flex-col items-center gap-gutter-xs whitespace-nowrap">
       <img
         src="/apple-touch-icon.png"
         alt=""

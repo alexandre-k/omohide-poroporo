@@ -129,7 +129,7 @@ export function EncryptionPanel({ status, busy, error, onToggle, onConvert }: En
                 type="button"
                 disabled={busy}
                 onClick={() => onConvert(!converting)}
-                className="px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant font-label text-label-md hover:border-light-primary disabled:opacity-45 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                className="h-11 px-gutter-lg rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant font-label text-label-md hover:border-light-primary disabled:opacity-45 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
               >
                 {converting ? '止める' : enabled ? 'これまでの分も暗号化する' : '元の形に戻す'}
               </button>

@@ -17,7 +17,7 @@ interface UploadItemSheetProps {
 }
 
 const roundButton =
-  'inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-30 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+  'inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-30 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
 
 /** One picked file up close: play it, say who is in it, give it its own comment. */
 export function UploadItemSheet({
@@ -156,7 +156,7 @@ export function UploadItemSheet({
         <button
           type="button"
           onClick={remove}
-          className="self-center inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full text-light-error font-label text-label-lg hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+          className="self-center inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full text-light-error font-label text-label-lg hover:bg-light-surface-container-low transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
         >
           <Icon name="remove_circle" size={18} />
           <span>追加するのをやめる</span>

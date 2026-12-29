@@ -14,11 +14,11 @@ export function Switch({ checked, label, disabled = false, onToggle }: SwitchPro
       aria-label={label}
       disabled={disabled}
       onClick={onToggle}
-      className={`w-11 h-6 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-        checked ? 'bg-light-primary justify-end' : 'bg-light-outline-variant justify-start'
+      className={`tap w-12 h-7 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2 ${
+        checked ? 'bg-light-primary justify-end' : 'bg-light-outline justify-start'
       }`}
     >
-      <span className="w-4 h-4 rounded-full bg-light-on-primary block" />
+      <span className="w-5 h-5 rounded-full bg-light-on-primary block" />
     </button>
   );
 }

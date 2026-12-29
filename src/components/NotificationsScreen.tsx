@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { notificationDeletion } from '../deletion';
 import { useFamily } from '../family';
 import type { DeleteRequest, FamilyMember, NotificationItem, SubscriberDevice } from '../types';
@@ -36,47 +35,12 @@ export function NotificationsScreen({
   onToggleMemories,
   onLogout,
 }: NotificationsScreenProps) {
-  const { name: familyName, me } = useFamily();
-  const [showPopupPreview, setShowPopupPreview] = useState(true);
+  const { me } = useFamily();
   const unreadCount = notifications.filter((n) => n.unread).length;
   const canNotify = channels.line_messaging || channels.ntfy;
 
   return (
     <div className="flex flex-col gap-gutter-xl animate-surface-enter">
-      {/* Live Pop-up Notification Preview */}
-      {canNotify && showPopupPreview && (
-        <div
-          role="status"
-          aria-live="polite"
-          className="w-full flex items-center justify-between gap-gutter-md px-gutter-lg py-gutter-md rounded-lg bg-light-inverse-surface text-light-inverse-on-surface shadow-md"
-        >
-          <div className="flex items-center gap-gutter-sm min-w-0">
-            <Icon
-              name="notifications_active"
-              size={20}
-              filled
-              className="text-light-inverse-primary"
-            />
-            <div className="flex flex-col min-w-0">
-              <span className="font-label text-label-md text-light-inverse-on-surface">
-                ポップアップ通知がオンです
-              </span>
-              <span className="font-body text-body-sm text-light-inverse-on-surface/80">
-                新しい写真や動画が追加されると登録メンバーに通知されます
-              </span>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowPopupPreview(false)}
-            aria-label="通知を閉じる"
-            className="inline-flex items-center justify-center w-8 h-8 rounded-full hover:bg-light-inverse-on-surface/15 text-light-inverse-on-surface shrink-0 transition-colors"
-          >
-            <Icon name="close" size={18} />
-          </button>
-        </div>
-      )}
-
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl items-start">
         {/* Recent Activity Feed */}
         <section
@@ -94,7 +58,7 @@ export function NotificationsScreen({
               type="button"
               onClick={onMarkAllRead}
               disabled={unreadCount === 0}
-              className="font-label text-label-md text-light-primary hover:underline disabled:opacity-45 disabled:no-underline whitespace-nowrap"
+              className="tap font-label text-label-md text-light-primary hover:underline disabled:opacity-45 disabled:no-underline whitespace-nowrap"
             >
               すべて既読にする
             </button>
@@ -116,7 +80,7 @@ export function NotificationsScreen({
                 <button
                   type="button"
                   onClick={() => onOpenNotification(item)}
-                  className="flex-1 min-w-0 text-left p-gutter-md flex items-center gap-gutter-md"
+                  className="flex-1 min-w-0 text-left py-gutter-md pl-gutter-md pr-gutter-xs flex items-center gap-gutter-md"
                 >
                   <div className="relative shrink-0">
                     <SafeImage
@@ -160,7 +124,7 @@ export function NotificationsScreen({
                   <SafeImage
                     src={item.thumbnailUrl}
                     alt="サムネイル"
-                    className="w-12 h-12 rounded object-cover shrink-0 border border-light-outline-variant"
+                    className="w-14 h-14 rounded object-cover shrink-0"
                   />
                 </button>
                 {item.canDelete && (
@@ -172,7 +136,7 @@ export function NotificationsScreen({
                       )
                     }
                     aria-label="このお知らせを削除"
-                    className="shrink-0 mr-gutter-sm inline-flex items-center justify-center w-10 h-10 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-error-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
+                    className="shrink-0 mr-gutter-xs inline-flex items-center justify-center w-11 h-11 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-error-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
                   >
                     <Icon name="delete" size={20} />
                   </button>
@@ -194,12 +158,12 @@ export function NotificationsScreen({
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
                 {canNotify
-                  ? `${familyName}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。`
+                  ? 'オンにした人に、新しい写真や動画をお知らせします。'
                   : 'いまは通知をお届けできません。新しい写真や動画は、いつもどおりアルバムで見られます。'}
               </p>
               {channels.line_messaging && (
                 <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
-                  「あの日の思い出」は、過去の同じ日に撮った写真や動画があるとき、朝9時ごろにお届けします。新しい投稿のお知らせを優先するため、お休みする日もあります。
+                  「あの日の思い出」は、何年か前の同じ日の写真や動画を、朝9時ごろにお届けします。お休みする日もあります。
                 </p>
               )}
             </div>
@@ -273,7 +237,7 @@ export function NotificationsScreen({
             <button
               type="button"
               onClick={onLogout}
-              className="shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-primary font-label text-label-md hover:border-light-primary transition-colors whitespace-nowrap"
+              className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-primary font-label text-label-md hover:border-light-primary transition-colors whitespace-nowrap"
             >
               <Icon name="logout" size={16} />
               <span>ログアウト</span>

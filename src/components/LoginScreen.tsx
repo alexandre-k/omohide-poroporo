@@ -92,7 +92,7 @@ export function LoginScreen({
             <FamilyPrints
               arrangement="album"
               className={`mx-auto w-full lg:max-w-none ${
-                needsOnboarding ? 'max-w-[32svh]' : 'max-w-[55svh]'
+                needsOnboarding || savedOnApple ? 'max-w-[32svh]' : 'max-w-[55svh]'
               }`}
             />
 

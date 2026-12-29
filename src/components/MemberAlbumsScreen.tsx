@@ -7,6 +7,14 @@ import { YearBookButton } from '../yearbook/YearBookButton';
 import { Icon } from './Icon';
 import { LoadMore } from './LoadMore';
 import { SafeImage } from './SafeImage';
+import { SegmentedControl } from './SegmentedControl';
+import { SelectToggle } from './SelectToggle';
+
+const MEDIA_FILTERS = [
+  { id: 'all', label: 'すべて' },
+  { id: 'photo', label: '写真' },
+  { id: 'video', label: '動画' },
+] as const;
 
 interface MemberAlbumsScreenProps {
   pager: MomentPager;
@@ -35,7 +43,7 @@ export function MemberAlbumsScreen({
   onDeleteAlbum,
   onOpenSlideshow,
 }: MemberAlbumsScreenProps) {
-  const { name: familyName, members, momentCount, byId, me, canChange } = useFamily();
+  const { members, momentCount, byId, me, canChange } = useFamily();
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
   const [selectMode, setSelectMode] = useState(false);
   const [chosenIds, setSelectedIds] = useState<string[]>([]);
@@ -120,14 +128,14 @@ export function MemberAlbumsScreen({
             <button
               type="button"
               onClick={onOpenSlideshow}
-              className="shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap"
+              className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap"
             >
-              <Icon name="slideshow" size={16} />
+              <Icon name="slideshow" size={20} />
               <span className="font-label text-label-md">スライドショー</span>
             </button>
           </div>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
-            {familyName}のメンバーごとに、タイムラインの思い出が自動で整理されます。
+            写っている人ごとに、自動で分かれます。
           </p>
         </div>
 
@@ -166,9 +174,9 @@ export function MemberAlbumsScreen({
                     onShareAlbum(member);
                   }}
                   aria-label={`${member.fullName}のアルバムリンクを共有`}
-                  className="absolute top-gutter-xs right-gutter-xs w-8 h-8 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface border border-light-outline-variant flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
+                  className="tap absolute top-gutter-xs right-gutter-xs w-9 h-9 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
                 >
-                  <Icon name="ios_share" size={16} />
+                  <Icon name="ios_share" size={18} />
                 </button>
               </div>
               <div className="px-gutter-xs pb-gutter-xs flex flex-col gap-gutter-xs">
@@ -184,16 +192,13 @@ export function MemberAlbumsScreen({
         </div>
 
         {/* Shared Account Summary Strip */}
-        <div className="bg-light-surface-container-low border border-light-outline-variant rounded-md px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-sm">
+        <div className="bg-light-surface-container rounded-lg px-gutter-lg py-gutter-md">
           <div className="flex items-center gap-gutter-sm">
             <Icon name="auto_awesome" size={20} className="text-light-primary" />
             <span className="font-body text-body-md text-light-on-surface tabular-nums">
               家族{members.length}人 · {momentCount}件の思い出
             </span>
           </div>
-          <span className="font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
-            共有中
-          </span>
         </div>
 
         <YearBookButton />
@@ -212,7 +217,7 @@ export function MemberAlbumsScreen({
         <button
           type="button"
           onClick={handleBack}
-          className="inline-flex items-center gap-gutter-xs text-light-primary font-label text-label-lg hover:underline whitespace-nowrap"
+          className="inline-flex items-center gap-gutter-xs h-11 text-light-primary font-label text-label-lg hover:underline whitespace-nowrap"
         >
           <Icon name="arrow_back" size={20} />
           <span>すべてのアルバム</span>
@@ -222,15 +227,15 @@ export function MemberAlbumsScreen({
           type="button"
           aria-pressed={isSubscribed}
           onClick={() => onToggleAlbumSubscription(activeMember.id)}
-          className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+          className={`inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
             isSubscribed
-              ? 'bg-light-primary text-light-on-primary'
-              : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary'
+              ? 'bg-light-surface-container text-light-primary'
+              : 'text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary'
           }`}
         >
           <Icon
             name={isSubscribed ? 'notifications_active' : 'notifications_off'}
-            size={16}
+            size={20}
             filled={isSubscribed}
           />
           <span className="font-label text-label-md">
@@ -251,12 +256,12 @@ export function MemberAlbumsScreen({
           <div className="flex flex-col gap-gutter-xs min-w-0">
             <h2
               id="detail-member-name"
-              className="font-headline text-headline-md text-light-on-surface truncate"
+              className="font-headline text-headline-md text-light-on-surface"
             >
               {activeMember.fullName}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-              写真 {activeMember.photoCount}枚 · 動画 {activeMember.videoCount}本 · {familyName}
+              写真 {activeMember.photoCount}枚 · 動画 {activeMember.videoCount}本
             </p>
           </div>
         </div>
@@ -264,7 +269,7 @@ export function MemberAlbumsScreen({
           type="button"
           onClick={() => onShareAlbum(activeMember)}
           aria-label="アルバムリンクを共有"
-          className="shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap"
+          className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap"
         >
           <Icon name="ios_share" size={16} />
           <span className="font-label text-label-md">共有</span>
@@ -273,46 +278,13 @@ export function MemberAlbumsScreen({
 
       {/* Media Type Filter Chips + Multi-Select Toggle */}
       <div className="flex items-center justify-between gap-gutter-sm flex-wrap">
-        <div className="flex items-center gap-gutter-sm">
-          {(
-            [
-              { id: 'all', label: 'すべて' },
-              { id: 'photo', label: '写真' },
-              { id: 'video', label: '動画' },
-            ] as const
-          ).map((chip) => {
-            const active = mediaFilter === chip.id;
-            return (
-              <button
-                key={chip.id}
-                type="button"
-                aria-pressed={active}
-                onClick={() => setMediaFilter(chip.id)}
-                className={`px-gutter-md py-gutter-xs rounded-full font-label text-label-md transition-colors whitespace-nowrap ${
-                  active
-                    ? 'bg-light-primary text-light-on-primary'
-                    : 'bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary'
-                }`}
-              >
-                {chip.label}
-              </button>
-            );
-          })}
-        </div>
-
-        <button
-          type="button"
-          aria-pressed={selectMode}
-          onClick={toggleSelectMode}
-          className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-md transition-colors whitespace-nowrap ${
-            selectMode
-              ? 'bg-light-primary text-light-on-primary border-light-primary'
-              : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary'
-          }`}
-        >
-          <Icon name="check_circle" size={16} filled={selectMode} />
-          <span>{selectMode ? '完了' : '選択 (1–5)'}</span>
-        </button>
+        <SegmentedControl
+          label="表示する種類"
+          options={MEDIA_FILTERS}
+          value={mediaFilter}
+          onChange={setMediaFilter}
+        />
+        <SelectToggle active={selectMode} onToggle={toggleSelectMode} />
       </div>
 
       {/* Member Moments Grid */}
@@ -360,9 +332,9 @@ export function MemberAlbumsScreen({
                       type="button"
                       onClick={() => onShareMoments([item])}
                       aria-label="写真を共有"
-                      className="absolute top-gutter-xs right-gutter-xs w-7 h-7 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface border border-light-outline-variant flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
+                      className="tap absolute top-gutter-xs right-gutter-xs w-9 h-9 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
                     >
-                      <Icon name="ios_share" size={14} />
+                      <Icon name="ios_share" size={18} />
                     </button>
                   ) : (
                     <button
@@ -370,7 +342,7 @@ export function MemberAlbumsScreen({
                       aria-pressed={isSelected}
                       aria-label="写真を選択"
                       onClick={() => togglePhotoSelection(item.id)}
-                      className={`absolute top-gutter-xs right-gutter-xs w-7 h-7 rounded-full border flex items-center justify-center transition-colors ${
+                      className={`tap absolute top-gutter-xs right-gutter-xs w-9 h-9 rounded-full border flex items-center justify-center transition-colors ${
                         isSelected
                           ? 'bg-light-primary text-light-on-primary border-light-primary'
                           : 'bg-light-surface-container-lowest/90 text-light-on-surface border-light-outline-variant'
@@ -378,7 +350,7 @@ export function MemberAlbumsScreen({
                     >
                       <Icon
                         name={isSelected ? 'check_circle' : 'radio_button_unchecked'}
-                        size={16}
+                        size={24}
                         filled={isSelected}
                       />
                     </button>
@@ -413,7 +385,7 @@ export function MemberAlbumsScreen({
             type="button"
             disabled={askingForAlbum}
             onClick={() => void handleDeleteAlbum(activeMember)}
-            className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full text-light-error border border-light-outline-variant font-label text-label-md hover:border-light-error disabled:opacity-45 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
+            className="inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full text-light-error border border-light-outline-variant font-label text-label-md hover:border-light-error disabled:opacity-45 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
           >
             <Icon name="delete" size={16} />
             <span>このアルバムを削除</span>
@@ -428,7 +400,7 @@ export function MemberAlbumsScreen({
 
       {/* Floating Multi-Select Share Bar */}
       {selectMode && selectedIds.length > 0 && (
-        <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full px-gutter-lg py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
+        <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full pl-gutter-xl pr-gutter-sm py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
           <span className="font-label text-label-md tabular-nums whitespace-nowrap">
             {selectedIds.length}/5件を選択中
           </span>
@@ -437,7 +409,7 @@ export function MemberAlbumsScreen({
               <button
                 type="button"
                 onClick={handleDeleteSelected}
-                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 transition-colors whitespace-nowrap"
               >
                 <Icon name="delete" size={16} />
                 <span>削除</span>
@@ -446,7 +418,7 @@ export function MemberAlbumsScreen({
             <button
               type="button"
               onClick={handleShareSelected}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
             >
               <Icon name="ios_share" size={16} />
               <span>共有</span>
