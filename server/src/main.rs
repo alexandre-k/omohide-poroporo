@@ -6,6 +6,7 @@ mod error;
 mod family;
 mod notify;
 mod on_this_day;
+mod push;
 mod routes;
 mod state;
 mod storage;
@@ -43,7 +44,11 @@ async fn main() -> Result<()> {
         .build()?;
 
     let storage = build_storage(&config, http.clone(), pool.clone()).await?;
-    let notifier = Arc::new(NotificationDispatcher::from_config(&config, http.clone()));
+    let notifier = Arc::new(NotificationDispatcher::from_config(
+        &config,
+        http.clone(),
+        pool.clone(),
+    ));
 
     tracing::info!(
         bind_addr = %config.bind_addr,
@@ -61,6 +66,7 @@ async fn main() -> Result<()> {
         storage,
         notifier,
         join_limiter: Arc::default(),
+        pairing: Arc::default(),
         album_sync: Arc::default(),
     };
     spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());

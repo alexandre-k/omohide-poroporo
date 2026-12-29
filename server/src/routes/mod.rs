@@ -3,6 +3,7 @@ pub mod media;
 pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
+pub mod push;
 pub mod reactions;
 pub mod shares;
 
@@ -18,6 +19,8 @@ mod drive_tests;
 mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
+#[cfg(test)]
+mod push_tests;
 #[cfg(test)]
 mod reaction_tests;
 #[cfg(test)]
@@ -114,6 +117,15 @@ pub fn build_router(state: AppState) -> Router {
             "/api/subscribers/{member_id}",
             patch(notifications::update_subscriber),
         )
+        // Notifications on this phone, and signing in the album on its home screen
+        .route("/api/push", get(push::status))
+        .route(
+            "/api/push/subscription",
+            put(push::subscribe).delete(push::unsubscribe),
+        )
+        .route("/api/push/received/{id}", post(push::received))
+        .route("/api/auth/number", post(push::pairing_number))
+        .route("/api/auth/number/redeem", post(push::redeem_number))
         // Share links
         .route("/api/shares", post(shares::create_share))
         .route("/api/s/{token}", get(shares::resolve_share))
