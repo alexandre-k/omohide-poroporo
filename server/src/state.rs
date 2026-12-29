@@ -5,7 +5,7 @@ use tokio::sync::Notify;
 
 use crate::{
     auth::join_limiter::JoinLimiter, config::Config, notify::NotificationDispatcher,
-    storage::StorageProvider,
+    routes::shared_media::CleanedVideos, storage::StorageProvider,
 };
 
 #[derive(Clone)]
@@ -18,4 +18,5 @@ pub struct AppState {
     pub join_limiter: Arc<JoinLimiter>,
     /// Tells the background task that photos were posted, deleted or changed hands.
     pub album_sync: Arc<Notify>,
+    pub cleaned_videos: Arc<CleanedVideos>,
 }
