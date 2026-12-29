@@ -8,6 +8,7 @@ use axum::{
 };
 use chrono::{Datelike, Utc};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use sqlx::{QueryBuilder, Sqlite};
 use uuid::Uuid;
 
@@ -58,6 +59,8 @@ pub struct MomentDto {
     pub title: String,
     pub caption: String,
     pub image_url: String,
+    /// False for a video whose phone could not make one: `image_url` has nothing to show then.
+    pub has_preview: bool,
     pub media_url: String,
     pub captured_at: i64,
     /// False: nobody knows when it was taken, and `captured_at` is only good to sort by.
@@ -966,11 +969,21 @@ pub async fn hydrate_moments(
             author_name: author.map(|m| m.full_name.clone()).unwrap_or_default(),
             author_avatar: author.map(|m| m.avatar_url.clone()).unwrap_or_default(),
             people: people.remove(&row.id).unwrap_or_default(),
-            media_type: row.media_type,
             duration_sec: row.duration_sec,
             title: row.title,
             caption: row.caption,
-            image_url: thumb_url(state, &row.id),
+            // A photo stands in for its own preview.
+            has_preview: row.thumb_object_key.is_some() || row.media_type != "video",
+            image_url: match row.thumb_object_key.filter(|_| row.media_type == "video") {
+                // Browsers keep a preview for a day, and that of a video can come or change later.
+                Some(key) => format!(
+                    "{}&v={}",
+                    thumb_url(state, &row.id),
+                    &hex::encode(Sha256::digest(key))[..8]
+                ),
+                None => thumb_url(state, &row.id),
+            },
+            media_type: row.media_type,
             media_url: format!("{api}/api/media/{}", row.id),
             captured_at: row.captured_at,
             // A post from before the album read dates has the time it was posted in both.

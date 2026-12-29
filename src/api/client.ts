@@ -156,6 +156,7 @@ interface MomentDto {
   title: string;
   caption: string;
   image_url: string;
+  has_preview: boolean;
   media_url: string;
   captured_at: number;
   date_known: boolean;
@@ -352,7 +353,7 @@ export function mapMomentDto(dto: MomentDto): MomentItem {
     duration: formatDuration(dto.duration_sec),
     title: dto.title,
     caption: dto.caption,
-    imageUrl: dto.image_url,
+    imageUrl: dto.has_preview ? dto.image_url : null,
     mediaUrl: dto.media_url,
     shareLink: `${window.location.origin}/?moment=${dto.id}`,
     capturedAt: capturedAt * 1000,
@@ -617,6 +618,15 @@ export const api = {
       await requestJson<MomentDto>(`/api/moments/${id}`, {
         method: 'PATCH',
         body: JSON.stringify(change),
+      }),
+    ),
+  /** For a video that was posted without one. */
+  storePreview: async (id: string, preview: Blob) =>
+    mapMomentDto(
+      await requestJson<MomentDto>(`/api/moments/${id}/preview`, {
+        method: 'PUT',
+        headers: { 'Content-Type': preview.type },
+        body: preview,
       }),
     ),
   deleteMoment: (id: string) =>

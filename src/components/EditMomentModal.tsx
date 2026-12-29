@@ -65,6 +65,7 @@ export function EditMomentModal({ moment, onSave, onClose }: EditMomentModalProp
           <SafeImage
             src={moment.imageUrl}
             alt={moment.title}
+            fallbackIcon={moment.type === 'video' ? 'movie' : 'photo'}
             className="w-14 h-14 rounded object-cover border border-light-outline-variant shrink-0"
           />
           <h2

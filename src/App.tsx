@@ -266,6 +266,15 @@ export default function App() {
     }
   };
 
+  /** A video without a preview got one when it was opened. */
+  const handlePreviewMade = (moment: MomentItem) => {
+    for (const pager of [timelinePager, albumPager, lightboxPayload?.pager]) pager?.replace(moment);
+    setLightboxPayload((prev) =>
+      prev?.moment.id === moment.id ? { ...prev, moment } : prev,
+    );
+    setMemoriesVersion((v) => v + 1);
+  };
+
   const handleMomentDeleted = (id: string) => {
     // The full-screen view goes on with the photo next to the deleted one.
     if (lightboxPayload?.moment.id === id) {
@@ -557,6 +566,7 @@ export default function App() {
           onMomentChange={(moment) =>
             setLightboxPayload({ ...lightboxPayload, moment, showComments: false })
           }
+          onPreviewMade={handlePreviewMade}
           onShareMoment={(moment) => void handleShareMoments([moment])}
           onSaveMoment={handleSaveOriginal}
           onEditMoment={setEditing}

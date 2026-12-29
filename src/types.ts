@@ -48,7 +48,8 @@ export interface MomentItem {
   duration?: string;
   title: string;
   caption: string;
-  imageUrl: string;
+  /** The small preview picture. Null for a video that has none. */
+  imageUrl: string | null;
   mediaUrl: string;
   shareLink: string;
   /** Milliseconds, like `createdAt`: when it was taken, and when it was added to the album. */
@@ -124,7 +125,7 @@ export interface ShareSheetPayload {
   link: string | null;
   /** Sent along with the link. */
   message: string;
-  thumbnails: Array<{ url: string; alt: string; type?: MediaType }>;
+  thumbnails: Array<{ url: string | null; alt: string; type?: MediaType }>;
 }
 
 export interface LightboxPayload {

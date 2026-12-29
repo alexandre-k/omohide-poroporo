@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { createMediaThumbnail } from './media';
+import { createMediaThumbnail, createVideoPreview, drawFrame, isBlank } from './media';
 
 // Just enough of a browser: a <video> whose events each test decides, and a <canvas> that
 // writes a picture.
@@ -46,8 +46,11 @@ class FakeVideo extends EventTarget {
 let behave: (video: FakeVideo) => void;
 let onPlay: (video: FakeVideo) => void;
 let canDraw: boolean;
+/** How bright what was drawn is, 0 to 255. */
+let brightness: number;
 const original = {
   document: globalThis.document,
+  location: globalThis.location,
   createObjectURL: URL.createObjectURL,
   revokeObjectURL: URL.revokeObjectURL,
   setTimeout: globalThis.setTimeout,
@@ -57,6 +60,7 @@ beforeEach(() => {
   behave = () => undefined;
   onPlay = () => undefined;
   canDraw = true;
+  brightness = 120;
   globalThis.document = {
     createElement: (tag: string) =>
       tag === 'video'
@@ -69,11 +73,15 @@ beforeEach(() => {
               drawImage: () => {
                 if (!canDraw) throw new Error('no frame');
               },
+              getImageData: () => ({
+                data: new Uint8ClampedArray(16 * 16 * 4).map((_, i) => (i % 4 === 3 ? 255 : brightness)),
+              }),
             }),
             toBlob: (done: (blob: Blob) => void, type: string) =>
               done(new Blob(['picture'], { type })),
           },
   } as unknown as Document;
+  globalThis.location = new URL('https://album.test/') as unknown as Location;
   URL.createObjectURL = () => 'blob:video';
   URL.revokeObjectURL = () => undefined;
   // Nobody wants to wait for the real time limits.
@@ -83,6 +91,7 @@ beforeEach(() => {
 
 afterEach(() => {
   globalThis.document = original.document;
+  globalThis.location = original.location;
   URL.createObjectURL = original.createObjectURL;
   URL.revokeObjectURL = original.revokeObjectURL;
   globalThis.setTimeout = original.setTimeout;
@@ -130,4 +139,67 @@ test('a frame that cannot be drawn ends without a preview', async () => {
     v.fire('seeked');
   };
   assert.deepEqual(await createMediaThumbnail(video()), { blob: null, durationSec: 5 });
+});
+
+test('a black frame is passed over for a later one', async () => {
+  brightness = 0;
+  behave = (v) => {
+    v.duration = 5;
+    v.readyState = 4;
+    v.fire('loadedmetadata');
+    v.fire('seeked');
+  };
+  onPlay = (v) => {
+    v.fire('timeupdate');
+    brightness = 90;
+    v.fire('timeupdate');
+  };
+  assert.equal((await createMediaThumbnail(video())).blob?.type, 'image/webp');
+});
+
+test('a video that is black to the end goes without a preview', async () => {
+  brightness = 3;
+  behave = (v) => {
+    v.duration = 5;
+    v.readyState = 4;
+    v.fire('loadedmetadata');
+  };
+  onPlay = (v) => {
+    v.fire('timeupdate');
+    v.fire('ended');
+  };
+  assert.deepEqual(await createMediaThumbnail(video()), { blob: null, durationSec: 5 });
+});
+
+test('a dark evening is not black', () => {
+  brightness = 24;
+  assert.equal(isBlank(new FakeVideo() as unknown as HTMLVideoElement), false);
+  brightness = 6;
+  assert.equal(isBlank(new FakeVideo() as unknown as HTMLVideoElement), true);
+});
+
+test('a video in the album gets a preview, unless it is closed first', async () => {
+  behave = (v) => {
+    v.duration = 5;
+    v.readyState = 4;
+    v.fire('loadedmetadata');
+    v.fire('seeked');
+  };
+  const open = new AbortController();
+  assert.equal((await createVideoPreview('/api/media/m-1', open.signal))?.type, 'image/webp');
+
+  behave = () => open.abort();
+  assert.equal(await createVideoPreview('/api/media/m-1', open.signal), null);
+  behave = () => assert.fail('opened a video nobody looks at');
+  assert.equal(await createVideoPreview('/api/media/m-1', open.signal), null);
+});
+
+test('a video on the screen gives its frame once it shows one', async () => {
+  const onScreen = new FakeVideo();
+  const frame = () => drawFrame(onScreen as unknown as HTMLVideoElement);
+  assert.equal(await frame(), null);
+  onScreen.readyState = 3;
+  assert.equal((await frame())?.type, 'image/webp');
+  brightness = 0;
+  assert.equal(await frame(), null);
 });

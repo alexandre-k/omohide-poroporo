@@ -4,6 +4,8 @@ import { longDate } from '../upload/labels';
 import { similarPost, type UploadItem, type UploadQueue } from '../upload/queue';
 import { Icon } from './Icon';
 import { PersonChip } from './PersonChip';
+import { PreviewNote } from './PreviewNote';
+import { PreviewVideo } from './PreviewVideo';
 import { SafeImage } from './SafeImage';
 import { TopDialog } from './TopDialog';
 
@@ -18,6 +20,24 @@ interface UploadItemSheetProps {
 
 const roundButton =
   'inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:bg-light-surface-container disabled:opacity-30 transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+
+function PickedPhoto({ url, name }: { url: string; name: string }) {
+  const [state, setState] = useState<'loading' | 'seen' | 'broken'>('loading');
+  return (
+    <>
+      {state !== 'broken' && (
+        <img
+          src={url}
+          alt={name}
+          onLoad={() => setState('seen')}
+          onError={() => setState('broken')}
+          className="w-full h-full object-contain"
+        />
+      )}
+      {state !== 'seen' && <PreviewNote about={state === 'broken' ? 'brokenPhoto' : 'photo'} />}
+    </>
+  );
+}
 
 /** One picked file up close: play it, say who is in it, give it its own comment. */
 export function UploadItemSheet({
@@ -85,19 +105,20 @@ export function UploadItemSheet({
           </div>
         </div>
 
-        <div className="w-full h-[38dvh] rounded bg-light-inverse-surface overflow-hidden flex items-center justify-center">
+        <div className="relative w-full h-[38dvh] rounded bg-light-inverse-surface overflow-hidden flex items-center justify-center">
           {url &&
             (item.type === 'video' ? (
-              <video
+              <PreviewVideo
                 key={url}
                 src={url}
-                poster={item.previewUrl ?? undefined}
-                controls
-                playsInline
+                poster={item.previewUrl}
+                status={
+                  item.previewUrl ? 'ready' : item.previewUrl === undefined ? 'making' : 'none'
+                }
                 className="w-full h-full object-contain"
               />
             ) : (
-              <img src={url} alt={item.file.name} className="w-full h-full object-contain" />
+              <PickedPhoto key={url} url={url} name={item.file.name} />
             ))}
         </div>
         {item.takenAt && (

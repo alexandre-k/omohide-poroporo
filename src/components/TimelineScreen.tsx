@@ -19,6 +19,7 @@ import { LoadMore } from './LoadMore';
 import { MomentMenu } from './MomentMenu';
 import { PlaceButton } from './PlaceButton';
 import { ReactionButtons } from './ReactionButtons';
+import { NO_PREVIEW } from './PreviewNote';
 import { SafeImage } from './SafeImage';
 import { SegmentedControl } from './SegmentedControl';
 import { SelectToggle } from './SelectToggle';
@@ -527,6 +528,8 @@ export function TimelineScreen({
                       <SafeImage
                         src={moment.imageUrl}
                         alt={moment.title}
+                        fallbackIcon={moment.type === 'video' ? 'movie' : 'photo'}
+                        missingText={NO_PREVIEW}
                         className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.02]"
                       />
                       {moment.type === 'video' && (

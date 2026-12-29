@@ -8,6 +8,7 @@ pub mod media;
 pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
+pub mod previews;
 pub mod problems;
 pub mod push;
 pub mod reactions;
@@ -35,6 +36,8 @@ mod encryption_tests;
 mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
+#[cfg(test)]
+mod preview_tests;
 #[cfg(test)]
 mod problem_tests;
 #[cfg(test)]
@@ -128,6 +131,7 @@ pub fn build_router(state: AppState) -> Router {
                 .patch(edits::update_moment)
                 .delete(deletes::delete_moment),
         )
+        .route("/api/moments/{id}/preview", put(previews::store_preview))
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
         .route("/api/uploads/duplicates", post(duplicates::find_duplicates))
         // Hearts & comments

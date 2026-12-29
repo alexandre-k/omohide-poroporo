@@ -23,6 +23,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 
 - **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
+  - On an iPhone, the LINE app opens its answer in the default browser, wherever the login started, and only the browser that started it can finish it. A login from Safari or Chrome that lands elsewhere therefore shows one button that goes back there. From any other browser, people log in once more where they landed.
 - **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
 - **Search** — Find a photo by a word in its caption or comments or by a name, however it is typed (かめら, カメラ, ｶﾒﾗ), or go straight to a day.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
@@ -153,6 +154,7 @@ The OAuth client is one from Google Cloud > Credentials (type **Desktop app**), 
 Photos and videos go straight from the browser to Google Drive. The server opens a resumable upload for each file and gives the browser an address that is good for that file only; the Google token never leaves the server. After a broken connection the browser asks the server how far Drive got and sends the rest. Before a post counts, the server checks with Drive that the whole file is there.
 
 - Captions, tags and the small preview pictures go through the server. So do files from a browser that cannot reach Drive at all; the log then says `a file comes through the server`, and a proxy's size limit applies (100 MB on Cloudflare's Free and Pro plans).
+- The phone makes the preview of a video while adding it. When it cannot in time, the video is posted without one, and the next phone that opens it in the album makes the preview then. Until it is there, the album says so in place of the black that a phone would show.
 - Drive answers only pages from `FRONTEND_ORIGIN`, so it must be exactly the address people open.
 - What was sent but never posted moves to Drive's trash after a week.
 

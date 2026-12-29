@@ -1,6 +1,7 @@
 use axum::{
     Json,
     extract::{Query, State},
+    http::{HeaderMap, header},
     response::{IntoResponse, Redirect, Response},
 };
 use axum_extra::extract::cookie::CookieJar;
@@ -9,6 +10,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     auth::{
+        browser::Browser,
         line::{build_authorize_url, exchange_code_and_verify, generate_pkce},
         session::{
             OAUTH_COOKIE_NAME, OAuthStatePayload, SESSION_COOKIE_NAME, SessionContext,
@@ -33,6 +35,27 @@ pub struct LineCallbackQuery {
     pub state: Option<String>,
     pub error: Option<String>,
     pub error_description: Option<String>,
+    /// Another browser passed the answer on to this one, so it is not passed on again.
+    pub passed_on: Option<String>,
+}
+
+impl LineCallbackQuery {
+    /// The page that opens LINE's answer in the browser the login started in. That one checks it
+    /// like any other. The answer stands behind the `#`, which no server gets to see.
+    fn way_back(&self, origin: &str) -> Option<String> {
+        let state = self.state.as_deref()?;
+        let browser = Browser::from_login_state(state).filter(|_| self.passed_on.is_none())?;
+        let (kind, value) = match (&self.error, &self.code) {
+            (Some(error), _) => ("error", error),
+            (None, code) => ("code", code.as_ref()?),
+        };
+        Some(format!(
+            "{origin}/?return_to={}#{kind}={}&state={}",
+            browser.name(),
+            urlencoding::encode(value),
+            urlencoding::encode(state),
+        ))
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -95,9 +118,14 @@ pub struct MemberSummaryDto {
 pub async fn line_start(
     State(state): State<AppState>,
     jar: CookieJar,
+    headers: HeaderMap,
     Query(query): Query<LineStartQuery>,
 ) -> Result<Response, AppError> {
-    let pkce = generate_pkce();
+    let browser = headers
+        .get(header::USER_AGENT)
+        .and_then(|value| value.to_str().ok())
+        .and_then(Browser::from_user_agent);
+    let pkce = generate_pkce(browser);
     let payload = OAuthStatePayload {
         state: pkce.state.clone(),
         nonce: pkce.nonce.clone(),
@@ -121,6 +149,11 @@ pub async fn line_callback(
         .get(OAUTH_COOKIE_NAME)
         .and_then(|cookie| verify_oauth_payload(&state.config.session_secret, cookie.value()).ok())
         .filter(|started| query.state.as_ref() == Some(&started.state));
+    if started_here.is_none()
+        && let Some(page) = query.way_back(&state.config.frontend_origin)
+    {
+        return Ok(Redirect::to(&page).into_response());
+    }
     // Someone who came from a share link goes back to it, whatever comes of the login.
     let link = started_here
         .as_ref()
@@ -145,8 +178,8 @@ pub async fn line_callback(
     }
 
     let Some(oauth_state) = started_here else {
-        // LINE came back to another browser than the one the login started in, for example from
-        // the album on an iPhone's home screen. Trying again from here works.
+        // LINE came back to another browser than the one the login started in, and there is no
+        // way back, for example to a private tab. Trying again from here works.
         let redirect_url = format!("{}/?auth_error=browser", state.config.frontend_origin);
         return Ok(Redirect::to(&redirect_url).into_response());
     };

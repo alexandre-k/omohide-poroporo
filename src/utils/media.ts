@@ -9,6 +9,8 @@ const PHOTO_TIMEOUT_MS = 15_000;
 const VIDEO_TIMEOUT_MS = 10_000;
 /** After a video without a picture, the next ones get less: with many the waits would add up. */
 const NEXT_VIDEO_TIMEOUT_MS = 2_500;
+/** A video that comes from the album first has to load. */
+const ALBUM_VIDEO_TIMEOUT_MS = 45_000;
 
 let lastVideoFailed = false;
 
@@ -24,6 +26,38 @@ export function thumbnailMimeType(): string {
       : 'image/jpeg';
   }
   return thumbMime;
+}
+
+/** The album's files come from this site. When the API lives on another one, its permission has to
+ * be asked for, or the browser refuses to hand the picture on. */
+export function allowReading(element: HTMLImageElement | HTMLVideoElement, url: string) {
+  if (new URL(url, location.href).origin !== location.origin) {
+    element.crossOrigin = 'use-credentials';
+  }
+}
+
+/** Enough to tell a dark evening from nothing at all. */
+const BLANK_BELOW = 16;
+
+/**
+ * Black all over. A video that opens with black has such frames, and a phone that is not done
+ * with a frame draws nothing, which a JPEG keeps as black.
+ */
+export function isBlank(source: HTMLImageElement | HTMLVideoElement): boolean {
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 16;
+  const ctx = canvas.getContext('2d', { willReadFrequently: true });
+  if (!ctx) return false;
+  ctx.drawImage(source, 0, 0, 16, 16);
+  const { data } = ctx.getImageData(0, 0, 16, 16);
+  // Red, green, blue and how solid it is. What was never drawn is 0 everywhere.
+  return data.every((value, i) => i % 4 === 3 || value < BLANK_BELOW);
+}
+
+/** The frame a video shows right now, as a preview. Null: nothing to see in it. */
+export async function drawFrame(video: HTMLVideoElement): Promise<Blob | null> {
+  if (video.readyState < 2 || !video.videoWidth || isBlank(video)) return null;
+  return drawThumbnail(video, video.videoWidth, video.videoHeight);
 }
 
 async function drawThumbnail(
@@ -70,6 +104,8 @@ function videoThumbnail(
   video.muted = true;
   video.playsInline = true;
   video.preload = 'auto';
+  // A picked file is on this device.
+  if (!url.startsWith('blob:')) allowReading(video, url);
 
   return new Promise<PreparedThumbnail>((resolve, reject) => {
     let drawing = false;
@@ -80,6 +116,13 @@ function videoThumbnail(
     // the first event with a frame at the right place wins.
     const draw = () => {
       if (drawing || video.readyState < 2 || video.currentTime < seekTo - 0.1) return;
+      try {
+        // It plays on, and the next event brings a later frame.
+        if (isBlank(video)) return;
+      } catch (err) {
+        reject(err);
+        return;
+      }
       drawing = true;
       video.pause();
       drawThumbnail(video, video.videoWidth, video.videoHeight).then(
@@ -97,6 +140,9 @@ function videoThumbnail(
       }
       video.currentTime = seekTo;
       video.play()?.catch(() => undefined);
+    });
+    video.addEventListener('ended', () => {
+      if (!drawing) reject(new Error('nothing but black'));
     });
     video.addEventListener('error', () => reject(new Error('unreadable video')));
     signal.addEventListener('abort', () => reject(new Error('timed out')));
@@ -142,5 +188,21 @@ export async function createMediaThumbnail(file: File): Promise<PreparedThumbnai
   } finally {
     clearTimeout(timer);
     URL.revokeObjectURL(url);
+  }
+}
+
+/** For a video that is in the album already. Null when this device cannot make one. */
+export async function createVideoPreview(url: string, signal: AbortSignal): Promise<Blob | null> {
+  if (signal.aborted) return null;
+  // `AbortSignal.any` is missing on iPhones from before iOS 17.4.
+  const stop = new AbortController();
+  const timer = setTimeout(() => stop.abort(), ALBUM_VIDEO_TIMEOUT_MS);
+  signal.addEventListener('abort', () => stop.abort());
+  try {
+    return (await videoThumbnail(url, () => undefined, stop.signal)).blob;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
   }
 }
