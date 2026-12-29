@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::{
     build_router,
     test_app::{call, json_of, request, session_cookie, test_state},
-    test_line::fake_line,
+    test_bot::fake_line,
 };
 use crate::{
     db,

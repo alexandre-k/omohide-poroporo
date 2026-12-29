@@ -10,8 +10,8 @@ use serde_json::{Value, json};
 use super::{
     build_router,
     test_app::{call, json_of, request, session_cookie, test_state},
+    test_bot::{Line, fake_line},
     test_drive::{Drive, Fault, start_fake_drive},
-    test_line::{Line, fake_line},
 };
 use crate::{
     backup, db,

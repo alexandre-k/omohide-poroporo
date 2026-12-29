@@ -30,9 +30,9 @@ mod reaction_tests;
 #[cfg(test)]
 mod test_app;
 #[cfg(test)]
-mod test_drive;
+mod test_bot;
 #[cfg(test)]
-mod test_line;
+mod test_drive;
 
 use axum::{
     Json, Router,

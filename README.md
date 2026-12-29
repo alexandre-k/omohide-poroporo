@@ -29,10 +29,10 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
 - **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
+- **Alerts for Owners** — When the backup, Google Drive or the server's disk stays broken, owners hear of it [once on LINE](#when-something-breaks), and again when it works.
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
 - **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
-- **Alerts for Owners** — When the backup, Google Drive or the server's disk stays broken, owners hear of it [once on LINE](#when-something-breaks), and again when it works.
 - **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
@@ -281,6 +281,44 @@ The log has a line per day: `kubectl -n omohide-poroporo logs deploy/omohide-por
 
 ---
 
+## When Something Breaks
+
+Every ten minutes the server looks for problems that nobody would notice. Owners who have joined with LINE get one message when a problem lasts, and one when it is solved. While it is there, owners also see it at the top of the album, with the same explanation. Other members see and hear nothing.
+
+| Problem | Told after | What to do |
+|---|---|---|
+| Google does not accept the token | 15 minutes | [Make a new token](#a-new-google-token) |
+| Google Drive does not answer | 3 hours | Wait if Google has an outage; otherwise look at the server's network and log |
+| Less than 5 GB left in Google Drive | 1 hour | Free some space, also in Gmail and the trash, or get more |
+| Today's [backup](#database-backup) is not in Drive | 6 hours, so 09:00 | Look for `database backup FAILED` in the log. The next try is within an hour |
+| Less than 1 GB (or a tenth) left on the disk with the database | 15 minutes | Free some space on the server |
+| LINE does not accept the access token | 15 minutes, album only | Issue a new channel access token in LINE Developers and replace `LINE_MESSAGING_CHANNEL_ACCESS_TOKEN` |
+| LINE does not answer | 3 hours, album only | Wait, or look at the server's network and log |
+| The month's LINE messages do not reach for one more post | at once, album only | Wait for the next month, or change the plan |
+| An owner has not added the album's LINE account as a friend, or blocked it | 1 hour, album only | Add it. If that does not help, the Messaging API channel and the LINE Login channel are not under the same provider |
+
+- LINE messages go out between 08:00 and 21:00 Japanese time. What is solved during the night is not mentioned. Each one counts once per owner towards the month's messages.
+- The switches under 通知 are for new photos and do not turn these messages off.
+- If LINE does not take a message, the server tries again every ten minutes without sending it twice. Restarts repeat nothing.
+- With `s3`, only the disk and LINE are checked.
+- **Not covered:** a server that is off or has no internet cannot tell anyone. That takes a check from outside, such as an uptime monitor that opens `/healthz`. The server also does not check whether every single photo is still in Drive.
+
+### A new Google token
+
+1. Make one, signed in with the Google account that holds the album:
+
+   ```bash
+   cd server
+   GDRIVE_CLIENT_ID=... GDRIVE_CLIENT_SECRET=... cargo run -- gdrive-auth
+   ```
+
+2. Put it in as `GDRIVE_REFRESH_TOKEN`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml` in `homelab-gitops`, and push.
+3. The server reads it when it starts. If the pod does not restart by itself: `kubectl -n omohide-poroporo rollout restart deploy/omohide-poroporo`.
+
+If this happens every week, the OAuth consent screen is still in *Testing*. Switch it to *In production* first.
+
+---
+
 ## Database Backup
 
 The photos are in Google Drive; who is in them, captions, albums and share links are only in the SQLite database on the server. With `STORAGE_BACKEND=gdrive` the server saves a copy of it every day. With `s3` there is no backup, and the log says so at the start.
@@ -329,44 +367,6 @@ The keys are not in the copy. They come from the encrypted secrets in `homelab-g
    ```
 
 Everyone logs in with LINE again, without the invite code. Photos open as before, because the database points to them by Drive id, which stays the same. Photos posted after the copy was made are still in Drive but not in the album, so post them again. Photos deleted after it are listed again, without a picture once Drive has emptied its trash. Once all is well, delete the `before-restore` folder.
-
----
-
-## When Something Breaks
-
-Every ten minutes the server looks for problems that nobody would notice. Owners who have joined with LINE get one message when a problem lasts, and one when it is solved. While it is there, owners also see it at the top of the album, with the same explanation. Other members see and hear nothing.
-
-| Problem | Told after | What to do |
-|---|---|---|
-| Google does not accept the token | 15 minutes | [Make a new token](#a-new-google-token) |
-| Google Drive does not answer | 3 hours | Wait if Google has an outage; otherwise look at the server's network and log |
-| Less than 5 GB left in Google Drive | 1 hour | Free some space, also in Gmail and the trash, or get more |
-| Today's [backup](#database-backup) is not in Drive | 6 hours, so 09:00 | Look for `database backup FAILED` in the log. The next try is within an hour |
-| Less than 1 GB (or a tenth) left on the disk with the database | 15 minutes | Free some space on the server |
-| LINE does not accept the access token | 15 minutes, album only | Issue a new channel access token in LINE Developers and replace `LINE_MESSAGING_CHANNEL_ACCESS_TOKEN` |
-| LINE does not answer | 3 hours, album only | Wait, or look at the server's network and log |
-| The month's LINE messages do not reach for one more post | at once, album only | Wait for the next month, or change the plan |
-| An owner has not added the album's LINE account as a friend, or blocked it | 1 hour, album only | Add it. If that does not help, the Messaging API channel and the LINE Login channel are not under the same provider |
-
-- LINE messages go out between 08:00 and 21:00 Japanese time. What is solved during the night is not mentioned. Each one counts once per owner towards the month's messages.
-- The switches under 通知 are for new photos and do not turn these messages off.
-- If LINE does not take a message, the server tries again every ten minutes without sending it twice. Restarts repeat nothing.
-- With `s3`, only the disk and LINE are checked.
-- **Not covered:** a server that is off or has no internet cannot tell anyone. That takes a check from outside, such as an uptime monitor that opens `/healthz`. The server also does not check whether every single photo is still in Drive.
-
-### A new Google token
-
-1. Make one, signed in with the Google account that holds the album:
-
-   ```bash
-   cd server
-   GDRIVE_CLIENT_ID=... GDRIVE_CLIENT_SECRET=... cargo run -- gdrive-auth
-   ```
-
-2. Put it in as `GDRIVE_REFRESH_TOKEN`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml` in `homelab-gitops`, and push.
-3. The server reads it when it starts. If the pod does not restart by itself: `kubectl -n omohide-poroporo rollout restart deploy/omohide-poroporo`.
-
-If this happens every week, the OAuth consent screen is still in *Testing*. Switch it to *In production* first.
 
 ---
 
