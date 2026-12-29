@@ -54,7 +54,8 @@ pub fn build_router(state: AppState) -> Router {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::RANGE]);
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::RANGE])
+        .expose_headers([header::CONTENT_DISPOSITION]);
 
     let router = Router::new()
         .route("/healthz", get(healthz))

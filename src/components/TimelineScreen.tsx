@@ -92,6 +92,7 @@ interface TimelineScreenProps {
   onOpenMemberAlbum: (memberId: MemberId) => void;
   onOpenLightbox: (items: MomentItem[], index: number) => void;
   onShareMoments: (items: MomentItem[]) => void;
+  onSaveMoment: (moment: MomentItem) => void;
   onEditMoment: (moment: MomentItem) => void;
   onDeleteMoments: (items: MomentItem[]) => void;
 }
@@ -106,6 +107,7 @@ export function TimelineScreen({
   onOpenMemberAlbum,
   onOpenLightbox,
   onShareMoments,
+  onSaveMoment,
   onEditMoment,
   onDeleteMoments,
 }: TimelineScreenProps) {
@@ -349,6 +351,7 @@ export function TimelineScreen({
                             </button>
                             <MomentMenu
                               moment={moment}
+                              onSave={() => onSaveMoment(moment)}
                               onEdit={() => onEditMoment(moment)}
                               onDelete={() => onDeleteMoments([moment])}
                               buttonClassName="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"

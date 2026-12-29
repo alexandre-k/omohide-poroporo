@@ -5,6 +5,7 @@ import { Icon } from './Icon';
 
 interface MomentMenuProps {
   moment: MomentItem;
+  onSave: () => void;
   onEdit: () => void;
   onDelete: () => void;
   /** The look of the "…" button, which sits on cards and on the dark full-screen view. */
@@ -15,6 +16,7 @@ interface MomentMenuProps {
 /** What can be done with one post, behind a "…" so that the photo stays uncluttered. */
 export function MomentMenu({
   moment,
+  onSave,
   onEdit,
   onDelete,
   buttonClassName,
@@ -35,13 +37,15 @@ export function MomentMenu({
     return () => document.removeEventListener('pointerdown', handlePointer);
   }, [open]);
 
-  const actions = canChange(moment.authorId)
-    ? [
-        { icon: 'edit', label: '編集', run: onEdit, danger: false },
-        { icon: 'delete', label: '削除', run: onDelete, danger: true },
-      ]
-    : [];
-  if (actions.length === 0) return null;
+  const actions = [
+    { icon: 'download', label: '保存', run: onSave, danger: false },
+    ...(canChange(moment.authorId)
+      ? [
+          { icon: 'edit', label: '編集', run: onEdit, danger: false },
+          { icon: 'delete', label: '削除', run: onDelete, danger: true },
+        ]
+      : []),
+  ];
 
   const close = () => {
     setOpen(false);

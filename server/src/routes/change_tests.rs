@@ -440,6 +440,36 @@ async fn deleting_a_news_entry_leaves_the_photo() {
     assert!(album.plays(&m).await);
 }
 
+// Saving
+
+#[tokio::test]
+async fn the_family_saves_the_original_under_its_date_and_a_link_does_not() {
+    let album = Album::new().await;
+    let m = album.post(&["sora"]).await;
+    let token = share(&album, &album.cookie, "moment", &[&m.id]).await;
+    let taro = cookie_of(&album, TARO_MEMBER).await;
+    let uri = format!("/api/media/{}?download=1", m.id);
+
+    let res = call(&album.app, request("GET", &uri, &taro), Body::empty()).await;
+    let expected = format!("attachment; filename=\"{}\"", m.file);
+    assert_eq!(res.headers()[header::CONTENT_DISPOSITION], expected);
+    assert_eq!(text_of(res).await, "media", "the original, not the preview");
+
+    // A long video arrives in parts.
+    let part = request("GET", &uri, &taro).header(header::RANGE, "bytes=0-1");
+    let part = call(&album.app, part, Body::empty()).await;
+    assert_eq!(part.headers()[header::CONTENT_DISPOSITION], expected);
+
+    // Shown in the page, it is not a download.
+    let shown = format!("/api/media/{}", m.id);
+    let shown = call(&album.app, request("GET", &shown, &taro), Body::empty()).await;
+    assert!(!shown.headers().contains_key(header::CONTENT_DISPOSITION));
+
+    let by_link = format!("{uri}&share={token}");
+    let by_link = call(&album.app, request("GET", &by_link, ""), Body::empty()).await;
+    assert_eq!(by_link.status(), StatusCode::UNAUTHORIZED);
+}
+
 // Edits
 
 #[tokio::test]

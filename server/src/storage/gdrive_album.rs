@@ -118,7 +118,11 @@ fn folder_names(members: &[MemberRow]) -> HashMap<&str, String> {
 }
 
 /// The month folder and the file name for a photo, in Japanese time.
-fn month_and_name(captured_at: i64, moment_id: &str, extension: &str) -> (String, String) {
+pub(super) fn month_and_name(
+    captured_at: i64,
+    moment_id: &str,
+    extension: &str,
+) -> (String, String) {
     let japan = FixedOffset::east_opt(9 * 3600).expect("valid offset");
     let taken = DateTime::from_timestamp(captured_at, 0)
         .unwrap_or_default()

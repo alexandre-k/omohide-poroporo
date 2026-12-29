@@ -103,11 +103,13 @@ pub trait StorageProvider: Send + Sync {
     ) -> Result<String, AppError>;
 
     /// Builds an HTTP response for reading an object (stream/proxy for Drive, 302 presigned GET for S3).
+    /// With `save_as` the browser saves it under that name instead of showing it.
     async fn read_object_response(
         &self,
         object_key: &str,
         mime_type: &str,
         range_header: Option<&str>,
+        save_as: Option<&str>,
     ) -> Result<Response, AppError>;
 
     /// For good, without a trash to get it back from.
@@ -188,6 +190,17 @@ pub fn spawn_s3_removal(storage: Arc<dyn StorageProvider>, moments: &[MomentRow]
             }
         }
     });
+}
+
+/// The name a photo or video has in Drive and when it is saved: date, time and a few letters that
+/// tell apart what was taken in the same minute.
+pub fn file_name(captured_at: i64, moment_id: &str, mime: &str) -> String {
+    gdrive_album::month_and_name(captured_at, moment_id, ext_from_mime(mime)).1
+}
+
+/// The header for `save_as`, which is plain ASCII.
+fn attachment(file_name: &str) -> String {
+    format!("attachment; filename=\"{file_name}\"")
 }
 
 pub fn ext_from_mime(mime: &str) -> &'static str {

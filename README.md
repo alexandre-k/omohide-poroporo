@@ -169,7 +169,7 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 
 #### Editing and deleting
 
-The "…" on a photo or video edits its caption, the people in it and its date, or deletes it. The picture itself cannot be changed. An edit notifies nobody.
+The "…" on a photo or video saves the original, edits its caption, the people in it and its date, or deletes it. The picture itself cannot be changed. An edit notifies nobody.
 
 | What | Who can delete it | What goes | What stays |
 |---|---|---|---|
@@ -178,6 +178,7 @@ The "…" on a photo or video edits its caption, the people in it and its date, 
 | Share link | whoever made it, an `owner` | access through the link | the photos |
 | News entry | whoever posted, an `owner` | the entry, for everyone | the photo |
 
+- 「保存」 in the same menu gives anyone in the family the original in full quality, named by its date. On an iPhone or iPad it goes through the share sheet into Photos; a file over 50 MB goes to the Files app instead, so that it never has to fit in memory. A share link shows photos but does not offer the original as a download.
 - Editing follows the same rule as deleting a photo. The server enforces both.
 - A person disappears from the album list only when `FAMILY_MEMBERS` no longer lists them.
 - Taking a file out of Drive's trash does not put it back in the app. Post it again.

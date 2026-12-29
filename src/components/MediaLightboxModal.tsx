@@ -9,6 +9,7 @@ interface MediaLightboxModalProps {
   onClose: () => void;
   onIndexChange: (nextIndex: number) => void;
   onShareMoment: (moment: MomentItem) => void;
+  onSaveMoment: (moment: MomentItem) => void;
   onEditMoment: (moment: MomentItem) => void;
   onDeleteMoment: (moment: MomentItem) => void;
   /** Another dialog is open on top: it gets the keys, and a playing video pauses. */
@@ -20,6 +21,7 @@ export function MediaLightboxModal({
   onClose,
   onIndexChange,
   onShareMoment,
+  onSaveMoment,
   onEditMoment,
   onDeleteMoment,
   covered,
@@ -100,6 +102,7 @@ export function MediaLightboxModal({
           <MomentMenu
             key={activeItem.id}
             moment={activeItem}
+            onSave={() => onSaveMoment(activeItem)}
             onEdit={() => onEditMoment(activeItem)}
             onDelete={() => onDeleteMoment(activeItem)}
             buttonClassName="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"

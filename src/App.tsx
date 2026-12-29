@@ -8,6 +8,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { MediaLightboxModal } from './components/MediaLightboxModal';
 import { MemberAlbumsScreen } from './components/MemberAlbumsScreen';
 import { NotificationsScreen } from './components/NotificationsScreen';
+import { SaveOriginalModal } from './components/SaveOriginalModal';
 import { ShareSheetModal } from './components/ShareSheetModal';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
@@ -26,6 +27,7 @@ import type {
   SubscriberDevice,
   ToastBanner,
 } from './types';
+import { download, needsShareSheet } from './utils/saveOriginal';
 
 export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
@@ -53,6 +55,7 @@ export default function App() {
   const [sharePayload, setSharePayload] = useState<ShareSheetPayload | null>(null);
   const [lightboxPayload, setLightboxPayload] = useState<LightboxPayload | null>(null);
   const [editing, setEditing] = useState<MomentItem | null>(null);
+  const [saving, setSaving] = useState<MomentItem | null>(null);
   const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
 
   // The server lists them by when they were posted. An edited date moves one to its own day.
@@ -243,6 +246,11 @@ export default function App() {
       .getFamily()
       .then((loaded) => setFamily(mapFamily(loaded)))
       .catch(() => undefined);
+  };
+
+  const handleSaveOriginal = (moment: MomentItem) => {
+    if (needsShareSheet()) setSaving(moment);
+    else download(moment);
   };
 
   const handleSaveMoment = async (moment: MomentItem, change: MomentChange) => {
@@ -444,6 +452,7 @@ export default function App() {
             onOpenMemberAlbum={handleOpenMemberAlbum}
             onOpenLightbox={handleOpenLightbox}
             onShareMoments={(items) => void handleShareMoments(items)}
+            onSaveMoment={handleSaveOriginal}
             onEditMoment={setEditing}
             onDeleteMoments={handleRequestDeleteMoments}
           />
@@ -507,12 +516,17 @@ export default function App() {
           )
         }
         onShareMoment={(moment) => void handleShareMoments([moment])}
+        onSaveMoment={handleSaveOriginal}
         onEditMoment={setEditing}
         onDeleteMoment={(moment) => handleRequestDeleteMoments([moment])}
-        covered={sharePayload !== null || editing !== null || deleteRequest !== null}
+        covered={
+          sharePayload !== null || saving !== null || editing !== null || deleteRequest !== null
+        }
       />
 
       {/* These open from the full-screen view too, so they come after it. */}
+      {saving && <SaveOriginalModal moment={saving} onClose={() => setSaving(null)} />}
+
       {editing && (
         <EditMomentModal
           moment={editing}

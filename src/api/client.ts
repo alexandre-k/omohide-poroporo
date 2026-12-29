@@ -446,6 +446,7 @@ export const api = {
         body: JSON.stringify(payload),
       }),
     ),
+  originalUrl: (id: string) => apiUrl(`/api/media/${id}?download=1`),
   updateMoment: async (id: string, change: MomentChange) =>
     mapMomentDto(
       await requestJson<MomentDto>(`/api/moments/${id}`, {

@@ -463,6 +463,7 @@ impl StorageProvider for GDriveStorage {
         object_key: &str,
         mime_type: &str,
         range_header: Option<&str>,
+        save_as: Option<&str>,
     ) -> Result<Response, AppError> {
         let token = self.access_token().await?;
         let url = format!("{}/{object_key}?alt=media", self.files_url());
@@ -498,6 +499,10 @@ impl StorageProvider for GDriveStorage {
         builder = builder.header(header::CONTENT_TYPE, content_type);
         builder = builder.header(header::ACCEPT_RANGES, "bytes");
         builder = builder.header(header::CACHE_CONTROL, "private, max-age=86400");
+
+        if let Some(name) = save_as {
+            builder = builder.header(header::CONTENT_DISPOSITION, super::attachment(name));
+        }
 
         for hdr in [header::CONTENT_LENGTH, header::CONTENT_RANGE, header::ETAG] {
             if let Some(val) = upstream.headers().get(&hdr) {
