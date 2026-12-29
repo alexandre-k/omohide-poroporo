@@ -271,6 +271,19 @@ export interface InitUploadResponse {
   thumb: UploadTarget | null;
 }
 
+export interface PickedFile {
+  size_bytes: number;
+  media_type: MediaType;
+  /** Only when the camera wrote it. */
+  captured_at?: number;
+}
+
+/** What the album has that may be the same as one picked file. */
+export interface DuplicateMatches {
+  same_size: Array<{ image_url: string; md5: string }>;
+  same_time: Array<{ image_url: string; duration_sec: number | null }>;
+}
+
 /** Something that stays broken, in the server's own Japanese. */
 export interface Problem {
   id: string;
@@ -518,6 +531,13 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  findDuplicates: async (files: PickedFile[]) =>
+    (
+      await requestJson<{ files: DuplicateMatches[] }>('/api/uploads/duplicates', {
+        method: 'POST',
+        body: JSON.stringify({ files }),
+      })
+    ).files,
   resumeUpload: (uploadId: string) =>
     requestJson<ResumeUploadResponse>(`/api/uploads/${uploadId}/resume`, { method: 'POST' }),
   commitMoment: async (payload: {
