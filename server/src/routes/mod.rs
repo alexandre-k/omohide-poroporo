@@ -1,3 +1,4 @@
+pub mod announcements;
 pub mod auth;
 pub mod deletes;
 pub mod edits;
@@ -5,11 +6,14 @@ pub mod media;
 pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
+pub mod problems;
 pub mod reactions;
 pub mod shares;
 
 #[cfg(test)]
 mod album_folder_tests;
+#[cfg(test)]
+mod announcement_tests;
 #[cfg(test)]
 mod backup_tests;
 #[cfg(test)]
@@ -23,11 +27,15 @@ mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
 #[cfg(test)]
+mod problem_tests;
+#[cfg(test)]
 mod reaction_tests;
 #[cfg(test)]
 mod search_tests;
 #[cfg(test)]
 mod test_app;
+#[cfg(test)]
+mod test_bot;
 #[cfg(test)]
 mod test_drive;
 #[cfg(test)]
@@ -96,6 +104,10 @@ pub fn build_router(state: AppState) -> Router {
             get(moments::list_moments).post(moments::commit_moment),
         )
         .route(
+            "/api/moments/announce",
+            post(announcements::announce_moments),
+        )
+        .route(
             "/api/moments/{id}",
             get(moments::get_moment)
                 .patch(edits::update_moment)
@@ -139,6 +151,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/subscribers/{member_id}",
             patch(notifications::update_subscriber),
         )
+        .route("/api/problems", get(problems::list_problems))
         // Share links
         .route(
             "/api/shares",

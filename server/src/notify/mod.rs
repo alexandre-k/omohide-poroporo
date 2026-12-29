@@ -63,6 +63,15 @@ impl NotificationDispatcher {
         }
     }
 
+    #[cfg(test)]
+    pub fn only(notifier: Arc<dyn Notifier>) -> Self {
+        Self {
+            notifiers: vec![notifier],
+            line_enabled: true,
+            ntfy_enabled: false,
+        }
+    }
+
     pub fn spawn_send(self: &Arc<Self>, event: MomentCreatedEvent, targets: NotifyTargets) {
         let dispatcher = Arc::clone(self);
         tokio::spawn(async move {

@@ -26,11 +26,13 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
 - **Search** — Find a photo by a word in its caption or comments or by a name, however it is typed (かめら, カメラ, ｶﾒﾗ), or go straight to a day.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
+- **Add Up to 100 at Once** — Files start sending as soon as they are picked. Meanwhile, pick a name and tap everything that person is in. Each file keeps the date it was taken, and the family gets one notification for the whole batch.
 - **Edit & Delete** — Correct a caption, the people in a photo or its date, and delete photos, albums, share links and news entries, always after a confirmation ([details](#editing-and-deleting)).
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
 - **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
+- **Alerts for Owners** — When the backup, Google Drive or the server's disk stays broken, owners hear of it [once on LINE](#when-something-breaks), and again when it works.
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
 - **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
@@ -256,6 +258,44 @@ App credentials (LINE, Google Drive) and the family's names live in `homelab-git
 
 ---
 
+## When Something Breaks
+
+Every ten minutes the server looks for problems that nobody would notice. Owners who have joined with LINE get one message when a problem lasts, and one when it is solved. While it is there, owners also see it at the top of the album, with the same explanation. Other members see and hear nothing.
+
+| Problem | Told after | What to do |
+|---|---|---|
+| Google does not accept the token | 15 minutes | [Make a new token](#a-new-google-token) |
+| Google Drive does not answer | 3 hours | Wait if Google has an outage; otherwise look at the server's network and log |
+| Less than 5 GB left in Google Drive | 1 hour | Free some space, also in Gmail and the trash, or get more |
+| Today's [backup](#database-backup) is not in Drive | 6 hours, so 09:00 | Look for `database backup FAILED` in the log. The next try is within an hour |
+| Less than 1 GB (or a tenth) left on the disk with the database | 15 minutes | Free some space on the server |
+| LINE does not accept the access token | 15 minutes, album only | Issue a new channel access token in LINE Developers and replace `LINE_MESSAGING_CHANNEL_ACCESS_TOKEN` |
+| LINE does not answer | 3 hours, album only | Wait, or look at the server's network and log |
+| The month's LINE messages do not reach for one more post | at once, album only | Wait for the next month, or change the plan |
+| An owner has not added the album's LINE account as a friend, or blocked it | 1 hour, album only | Add it. If that does not help, the Messaging API channel and the LINE Login channel are not under the same provider |
+
+- LINE messages go out between 08:00 and 21:00 Japanese time. What is solved during the night is not mentioned. Each one counts once per owner towards the month's messages.
+- The switches under 通知 are for new photos and do not turn these messages off.
+- If LINE does not take a message, the server tries again every ten minutes without sending it twice. Restarts repeat nothing.
+- With `s3`, only the disk and LINE are checked.
+- **Not covered:** a server that is off or has no internet cannot tell anyone. That takes a check from outside, such as an uptime monitor that opens `/healthz`. The server also does not check whether every single photo is still in Drive.
+
+### A new Google token
+
+1. Make one, signed in with the Google account that holds the album:
+
+   ```bash
+   cd server
+   GDRIVE_CLIENT_ID=... GDRIVE_CLIENT_SECRET=... cargo run -- gdrive-auth
+   ```
+
+2. Put it in as `GDRIVE_REFRESH_TOKEN`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml` in `homelab-gitops`, and push.
+3. The server reads it when it starts. If the pod does not restart by itself: `kubectl -n omohide-poroporo rollout restart deploy/omohide-poroporo`.
+
+If this happens every week, the OAuth consent screen is still in *Testing*. Switch it to *In production* first.
+
+---
+
 ## On This Day
 
 When there are photos or videos from the same date in past years, the family gets one LINE message, and the timeline shows them at the top all day.
@@ -345,6 +385,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │   ├── migrations/       # Single-family SQLite schema
 │   └── src/
 │       ├── backup.rs     # Daily copy of the database
+│       ├── problems/     # Tells owners when something stays broken
 │       ├── on_this_day.rs # Daily LINE message with photos from past years
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
 │       ├── family.rs     # FAMILY_MEMBERS parser
