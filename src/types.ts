@@ -1,0 +1,83 @@
+export type MemberId = 'milo' | 'maya' | 'leo' | 'lin';
+
+export type ScreenId = 'login' | 'timeline' | 'albums' | 'upload' | 'notifications';
+
+export type MediaType = 'photo' | 'video';
+
+export type OAuthProvider = 'Google' | 'Apple' | 'LINE';
+
+export interface FamilyMember {
+  id: MemberId;
+  shortName: string;
+  fullName: string;
+  email: string;
+  avatar: string;
+  coverImage: string;
+  albumLink: string;
+  basePhotoCount: number;
+  baseVideoCount: number;
+  canLogin: boolean;
+}
+
+export interface MomentItem {
+  id: string;
+  dayGroup: string;
+  daySubtitle: string;
+  time: string;
+  fullDateLabel: string;
+  shortDate: string;
+  authorId: Exclude<MemberId, 'milo'>;
+  authorName: string;
+  authorAvatar: string;
+  people: MemberId[];
+  type: MediaType;
+  duration?: string;
+  title: string;
+  caption: string;
+  imageUrl: string;
+  shareLink: string;
+  createdAt: number;
+}
+
+export interface NotificationItem {
+  id: string;
+  momentId?: string;
+  authorName: string;
+  authorAvatar: string;
+  targetLabel: string;
+  mediaLabel: string;
+  timestampLabel: string;
+  thumbnailUrl: string;
+  unread: boolean;
+}
+
+export interface SubscriberDevice {
+  id: string;
+  name: string;
+  roleLabel: string;
+  avatar: string;
+  enabled: boolean;
+}
+
+export interface ShareSheetPayload {
+  mode: 'album' | 'media';
+  title: string;
+  subtitle: string;
+  link: string;
+  confirmLabel: string;
+  confirmDoneText: string;
+  thumbnails: Array<{ url: string; alt: string; type?: MediaType }>;
+}
+
+export interface LightboxPayload {
+  items: MomentItem[];
+  index: number;
+  titleOverride?: string;
+}
+
+export interface ToastBanner {
+  title: string;
+  subtitle: string;
+  actionLabel?: string;
+  onAction?: () => void;
+}

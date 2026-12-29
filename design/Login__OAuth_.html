@@ -1,0 +1,424 @@
+<!DOCTYPE html><html lang="ja"><head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ログイン — Keepsake</title>
+  <script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+  <script id="tailwind-config" data-stitch-original-src="580804a053824f1a===../../tailwind.config.js">/** @type {import('tailwindcss').Config} */
+globalThis.tailwind = globalThis.tailwind || {};
+globalThis.tailwind.config = {
+  darkMode: 'class',
+  theme: {
+    extend: {
+      colors: {
+        'accent': '#D98A2B',
+        'light-primary': '#983224',
+        'light-on-primary': '#FFFFFF',
+        'light-primary-container': '#B84A39',
+        'light-on-primary-container': '#FFEDEA',
+        'light-secondary': '#874F46',
+        'light-on-secondary': '#FFFFFF',
+        'light-secondary-container': '#FDB5A8',
+        'light-on-secondary-container': '#79443B',
+        'light-tertiary': '#005F5E',
+        'light-on-tertiary': '#FFFFFF',
+        'light-tertiary-container': '#007A79',
+        'light-on-tertiary-container': '#ABFFFD',
+        'light-error': '#BA1A1A',
+        'light-on-error': '#FFFFFF',
+        'light-error-container': '#FFDAD6',
+        'light-on-error-container': '#93000A',
+        'light-background': '#FFF8F6',
+        'light-on-background': '#241917',
+        'light-surface': '#FFF8F6',
+        'light-surface-dim': '#EAD5D2',
+        'light-surface-bright': '#FFF8F6',
+        'light-surface-container-lowest': '#FFFFFF',
+        'light-surface-container-low': '#FFF0EE',
+        'light-surface-container': '#FFE9E5',
+        'light-surface-container-high': '#F9E4E0',
+        'light-surface-container-highest': '#F3DEDA',
+        'light-on-surface': '#241917',
+        'light-surface-variant': '#FBDCD6',
+        'light-on-surface-variant': '#57423E',
+        'light-outline': '#8A716D',
+        'light-outline-variant': '#DEC0BB',
+        'light-inverse-surface': '#3A2D2B',
+        'light-inverse-on-surface': '#FFEDEA',
+        'light-inverse-primary': '#FFB4A7',
+        'light-shadow': '#000000',
+        'light-scrim': '#000000',
+        'dark-primary': '#FFB4A7',
+        'dark-on-primary': '#640C04',
+        'dark-primary-container': '#B84A39',
+        'dark-on-primary-container': '#FFEDEA',
+        'dark-secondary': '#FDB5A8',
+        'dark-on-secondary': '#50231B',
+        'dark-secondary-container': '#6E3B32',
+        'dark-on-secondary-container': '#EDA79B',
+        'dark-tertiary': '#7AD5D4',
+        'dark-on-tertiary': '#003736',
+        'dark-tertiary-container': '#007A79',
+        'dark-on-tertiary-container': '#ABFFFD',
+        'dark-error': '#FFB4AB',
+        'dark-on-error': '#690005',
+        'dark-error-container': '#93000A',
+        'dark-on-error-container': '#FFDAD6',
+        'dark-background': '#1B110F',
+        'dark-on-background': '#F3DEDA',
+        'dark-surface': '#1B110F',
+        'dark-surface-dim': '#1B110F',
+        'dark-surface-bright': '#433634',
+        'dark-surface-container-lowest': '#150C0A',
+        'dark-surface-container-low': '#241917',
+        'dark-surface-container': '#281D1B',
+        'dark-surface-container-high': '#332725',
+        'dark-surface-container-highest': '#3F3230',
+        'dark-on-surface': '#F3DEDA',
+        'dark-surface-variant': '#57423E',
+        'dark-on-surface-variant': '#DEC0BB',
+        'dark-outline': '#A58B86',
+        'dark-outline-variant': '#57423E',
+        'dark-inverse-surface': '#F3DEDA',
+        'dark-inverse-on-surface': '#3A2D2B',
+        'dark-inverse-primary': '#A43B2C',
+        'dark-shadow': '#000000',
+        'dark-scrim': '#000000',
+      },
+      borderRadius: {
+        'sm': '4px',
+        'DEFAULT': '8px',
+        'md': '12px',
+        'lg': '16px',
+        'xl': '24px',
+        'full': '9999px',
+      },
+      spacing: {
+        'gutter-xs': '4px',
+        'gutter-sm': '8px',
+        'gutter-md': '12px',
+        'gutter-lg': '16px',
+        'gutter-xl': '24px',
+        'section': '32px',
+        'page-margin': '16px',
+      },
+      fontFamily: {
+        'display': ['"Fraunces"', 'sans-serif'],
+        'headline': ['"Fraunces"', 'sans-serif'],
+        'title': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'body': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'label': ['"Plus Jakarta Sans"', 'sans-serif'],
+        'mono': ['"JetBrains Mono"', 'monospace'],
+      },
+      fontSize: {
+        'display-lg': ['40px', { lineHeight: '48px', letterSpacing: '-0.5px', fontWeight: '600' }],
+        'display-lg-mobile': ['28px', { lineHeight: '34px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg': ['34px', { lineHeight: '40px', letterSpacing: '-0.25px', fontWeight: '600' }],
+        'headline-lg-mobile': ['24px', { lineHeight: '30px', letterSpacing: '-0.2px', fontWeight: '600' }],
+        'headline-md': ['20px', { lineHeight: '26px', letterSpacing: '-0.15px', fontWeight: '600' }],
+        'headline-sm': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '500' }],
+        'title-lg': ['18px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '600' }],
+        'title-md': ['15px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'title-sm': ['13px', { lineHeight: '18px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'body-lg': ['16px', { lineHeight: '24px', letterSpacing: '0px', fontWeight: '400' }],
+        'body-md': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '400' }],
+        'body-sm': ['12px', { lineHeight: '16px', letterSpacing: '0.15px', fontWeight: '400' }],
+        'label-lg': ['14px', { lineHeight: '20px', letterSpacing: '0.1px', fontWeight: '600' }],
+        'label-md': ['12px', { lineHeight: '16px', letterSpacing: '0.2px', fontWeight: '600' }],
+        'label-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.25px', fontWeight: '600' }],
+        'mono-sm': ['12px', { lineHeight: '14px', letterSpacing: '0.2px', fontWeight: '500' }],
+      },
+      transitionDuration: {
+        'state-change': '120ms',
+        'surface-enter': '240ms',
+        'surface-exit': '160ms',
+      },
+      transitionDelay: {
+        'state-change': '0ms',
+        'surface-enter': '0ms',
+        'surface-exit': '0ms',
+      },
+      transitionTimingFunction: {
+        'state-change': 'ease-out',
+        'surface-enter': 'cubic-bezier(0.2, 0, 0, 1)',
+        'surface-exit': 'cubic-bezier(0.3, 0, 1, 1)',
+      },
+    },
+  },
+};
+if (typeof module !== 'undefined') module.exports = globalThis.tailwind.config;
+</script>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@500&amp;display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=block" rel="stylesheet">
+  <style>
+    .material-symbols-outlined, .material-symbols-rounded, .material-symbols-sharp, .material-icons {
+      display: inline-block;
+      width: 1em;
+      height: 1em;
+      line-height: 1 !important;
+      box-sizing: content-box;
+      overflow: hidden;
+      white-space: nowrap;
+      direction: ltr;
+      vertical-align: middle;
+    }
+    [hidden] { display: none !important; }
+  </style>
+</head>
+<body class="bg-light-surface text-light-on-surface font-body antialiased">
+  <div class="min-h-screen w-full max-w-md mx-auto bg-light-surface flex flex-col justify-between px-page-margin py-gutter-xl relative">
+
+    <!-- Top Brand Header -->
+    <header class="flex items-center justify-between gap-gutter-sm pt-gutter-sm">
+      <div class="flex items-center gap-gutter-sm">
+        <div class="w-9 h-9 rounded-full bg-light-primary text-light-on-primary flex items-center justify-center shadow-sm">
+          <span class="material-symbols-outlined text-[20px]" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">auto_stories</span>
+        </div>
+        <span data-design-text-token="headline-md" class="font-headline text-headline-md text-light-on-surface">Keepsake</span>
+      </div>
+
+      <span class="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant">
+        <span class="material-symbols-outlined text-[15px] text-light-primary" aria-hidden="true">lock</span>
+        <span data-design-text-token="label-sm" class="font-label text-label-sm">家族専用</span>
+      </span>
+    </header>
+
+    <!-- Main Auth Content -->
+    <main class="flex flex-col gap-gutter-xl my-gutter-lg">
+
+      <!-- Editorial Family Photo Print Preview -->
+      <section aria-label="家族フォトブックのイメージ" class="flex flex-col gap-gutter-md">
+        <div class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-sm shadow-sm">
+          <div class="relative rounded-md overflow-hidden aspect-[16/10] bg-light-surface-container-low">
+            <img src="https://lh3.googleusercontent.com/aida/ALJJyrDOnHiJ_2hElWsYPVYmHeHe3jTnwm30sDRnq4WHPMjyVd2-zpMHMKumhLU7zOjAj24lrjpgGbeklWdvzManpbMQtrZfoJNJ3Q9GnZyX_UMgDAMHY4pfqtTvBrvvN3ZSEmwhff22I2GVutZirYdLyFhRku3doWVWLqcjEvxcb7tUGyeyq0s4X6MFfdJDGlkoG1GOK6RPAYhhFh0p83tAaAbxhg739bOqA7W2v_3oIJTnaCiO4pgU334UAIRQiVY" alt="チェン家の団らんの思い出" class="w-full h-full object-cover" data-stitch-original-src="0db9872c5ed185b9===../../images/moment_family_porch.jpg">
+            <div class="absolute inset-x-0 bottom-0 bg-gradient-to-t from-light-inverse-surface/80 via-light-inverse-surface/35 to-transparent p-gutter-md flex items-end justify-between gap-gutter-sm">
+              <div class="flex -space-x-2">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCs-4cF3QAWZ25PJeiff1UygFXLstF4SQp6yrTsMJlYn2TbJhmxOp7PSMh1EpAMHWy77sItADo3YZVvash2KtiJCt9Hfv48ddEipgCUqvwAblKtG2a8NxadZwyM6qjqq2e7eBi_Z1jBQdkpxorCKpgYmVMAdiP14VCWQkZkS7sjAHEBCehHoLnzKuyBigC5smZtQd_sHe5TvuChuiVS0SPdg3fi_5DNgyUm_7FlMC-NEJCnGvY" alt="ミロ" class="w-8 h-8 rounded-full object-cover ring-2 ring-light-surface-container-lowest" data-stitch-original-src="84add4bcbdef9914===../../images/avatar_milo.jpg">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrBIYLw4q9zRJCSJvzFYro1hIblS7a-wpFRzHkbgt0FIuq06BBca6PgKUufvp5TwGomb8DSykrAV0XjfUjAfPrCAcDwUTJasRCoaUa3s51Uj1a8Wk4nlolryEG2euP6Z7CCdlh4Ga1on37aHRBB-o01ho-SOPisRJcwTe1p2jCEga-fKRO4uwV1Rq2nynVuO4vUM2GrezmjdmhuxkS8rIjPpnYvnadg_mq9Cpx2McXVjqRieD3c" alt="マヤ" class="w-8 h-8 rounded-full object-cover ring-2 ring-light-surface-container-lowest" data-stitch-original-src="b178cb733abb8ef5===../../images/avatar_maya.jpg">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrAL-l7b-zCh_aSwrDaytRluJ_fJWyFFO4u6DGBQBHko7Svnv1VOxbPRzsxjYXxvHa206OKDyXcFiGtRa7ZaYOAwXG2jRSt5a87_4M8hyDfkSpg4DqeL8hAwIB5BEn01ZiKfHSwyP9ULmNUcHBvW8_p5FlwNEFliybnDVMZnEcS86pA-mTI_3x6rK5n5G-i-u9mcR4sJ6nuUd7weLcVa3wv7mm1A6LmuqMz2Ih_nO_VRzo9mEQ" alt="レオ" class="w-8 h-8 rounded-full object-cover ring-2 ring-light-surface-container-lowest" data-stitch-original-src="6a17a6a0f72c11c2===../../images/avatar_leo.jpg">
+                <img src="https://lh3.googleusercontent.com/aida/ALJJyrCzy0yfpyuQtxKqN45PmkdtTEOyynl354KgJ9jFS5kLLvWU0U7O8ev6WWj-hLq0pe3J1Uq-Y9d85_DPGsRFOx6v8sX_C5HmXSu3SmUAEUtPnjUoRIHe-eHvwf4i8J6tjE9MByDAcnQQcp38iBpFoEXTwETwWXmRggwo8j0NWGdYMJmlXdLkXRZJOznLpLj5uVWZyjuGmeLMcfl1JzBDZaxBpngOltYsy8-Df2xMzu8yHhXhCA" alt="リンおばあちゃん" class="w-8 h-8 rounded-full object-cover ring-2 ring-light-surface-container-lowest" data-stitch-original-src="18786d3cde47a715===../../images/avatar_lin.jpg">
+              </div>
+              <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-inverse-on-surface bg-light-inverse-surface/75 px-gutter-sm py-gutter-xs rounded-full">
+                チェン家のアルバム
+              </span>
+            </div>
+          </div>
+        </div>
+
+        <div class="flex flex-col gap-gutter-xs text-center px-gutter-sm">
+          <h1 data-design-text-token="headline-lg-mobile" class="font-headline text-headline-lg-mobile text-light-on-surface text-balance">
+            家族の思い出を、ひとつのアルバムに。
+          </h1>
+          <p data-design-text-token="body-md" class="font-body text-body-md text-light-on-surface-variant text-pretty">
+            成長のタイムラインや家族ごとのアルバムを、いつものアカウントで安全に共有できます。
+          </p>
+        </div>
+      </section>
+
+      <!-- OAuth Login Card -->
+      <section aria-label="ログイン方法" class="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col gap-gutter-md">
+        <div class="flex flex-col gap-gutter-xs">
+          <h2 data-design-text-token="title-md" class="font-title text-title-md text-light-on-surface">外部アカウントでログイン</h2>
+          <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">パスワードの登録は不要です。認証プロバイダーを選択してください。</p>
+        </div>
+
+        <div class="flex flex-col gap-gutter-sm">
+          <!-- Primary OAuth Provider: Google -->
+          <button type="button" data-oauth-provider="Google" class="oauth-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-full bg-light-surface-container-lowest border border-light-outline text-light-on-surface font-label text-label-lg shadow-sm hover:bg-light-surface-container-low hover:border-light-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <svg class="w-5 h-5 shrink-0" viewBox="0 0 24 24" aria-hidden="true">
+              <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z"></path>
+              <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.57-2.77c-.98.66-2.23 1.06-3.71 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84C3.99 20.53 7.7 23 12 23z"></path>
+              <path fill="#FBBC05" d="M5.84 14.09c-.22-.66-.35-1.36-.35-2.09s.13-1.43.35-2.09V7.07H2.18C1.43 8.55 1 10.22 1 12s.43 3.45 1.18 4.93l2.85-2.22.81-.62z"></path>
+              <path fill="#EA4335" d="M12 5.38c1.62 0 3.06.56 4.21 1.64l3.15-3.15C17.45 2.09 14.97 1 12 1 7.7 1 3.99 3.47 2.18 7.07l3.66 2.84c.87-2.6 3.3-4.53 6.16-4.53z"></path>
+            </svg>
+            <span>Googleでログイン</span>
+          </button>
+
+          <!-- Secondary OAuth Provider: Apple -->
+          <button type="button" data-oauth-provider="Apple" class="oauth-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-full bg-light-inverse-surface text-light-inverse-on-surface font-label text-label-lg hover:opacity-90 transition-opacity duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <svg class="w-5 h-5 shrink-0 fill-current" viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M17.05 20.28c-.98.95-2.05.8-3.08.35-1.09-.46-2.09-.48-3.24 0-1.44.62-2.2.44-3.06-.35C2.79 15.25 3.51 7.59 9.05 7.31c1.35.07 2.29.74 3.08.8 1.18-.24 2.31-.93 3.57-.84 1.51.12 2.65.72 3.4 1.8-3.12 1.87-2.38 5.98.48 7.13-.57 1.5-1.31 2.99-2.54 4.09zM12.03 7.25c-.15-2.23 1.66-4.07 3.74-4.25.29 2.58-2.34 4.5-3.74 4.25z"></path>
+            </svg>
+            <span>Appleでログイン</span>
+          </button>
+
+          <!-- Secondary OAuth Provider: LINE -->
+          <button type="button" data-oauth-provider="LINE" class="oauth-btn w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface font-label text-label-lg hover:bg-light-surface-container hover:border-light-primary transition-colors duration-state-change ease-state-change focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary">
+            <span class="material-symbols-outlined text-[20px] text-light-tertiary" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">chat_bubble</span>
+            <span>LINEでログイン</span>
+          </button>
+        </div>
+
+        <!-- Divider + Optional Family Invite Code -->
+        <div class="flex items-center gap-gutter-sm pt-gutter-xs">
+          <div class="flex-1 h-px bg-light-outline-variant"></div>
+          <span data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface-variant">または</span>
+          <div class="flex-1 h-px bg-light-outline-variant"></div>
+        </div>
+
+        <button id="toggle-invite-code-btn" type="button" aria-expanded="false" class="w-full inline-flex items-center justify-center gap-gutter-xs py-gutter-xs text-light-primary font-label text-label-md hover:underline">
+          <span class="material-symbols-outlined text-[18px]" aria-hidden="true">qr_code_2</span>
+          <span>家族の招待コードで参加する</span>
+        </button>
+
+        <div id="invite-code-panel" hidden class="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex flex-col gap-gutter-sm">
+          <label for="family-code-input" data-design-text-token="label-sm" class="font-label text-label-sm text-light-on-surface">
+            家族コード（例：CHEN-2026）
+          </label>
+          <div class="flex items-center gap-gutter-sm">
+            <input id="family-code-input" type="text" value="CHEN-2026" class="flex-1 min-w-0 rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-xs font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:ring-light-primary">
+            <button id="apply-invite-code-btn" type="button" class="shrink-0 px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors duration-state-change ease-state-change">
+              確認
+            </button>
+          </div>
+          <p id="invite-code-status" hidden data-design-text-token="body-sm" class="font-body text-body-sm text-light-tertiary">
+            「チェン家」の共有アルバムが見つかりました。上のOAuthボタンからログインしてください。
+          </p>
+        </div>
+      </section>
+
+    </main>
+
+    <!-- Footer Privacy Note -->
+    <footer class="text-center pb-gutter-sm">
+      <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">
+        招待された家族のみが写真・動画を閲覧できます
+      </p>
+    </footer>
+
+    <!-- OAuth Account Picker / Consent Modal -->
+    <div id="oauth-consent-modal" hidden role="dialog" aria-modal="true" aria-labelledby="oauth-modal-title" class="fixed inset-0 z-50 bg-light-on-surface/40 flex items-end justify-center p-gutter-md">
+      <div class="w-full max-w-md bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-lg shadow-xl flex flex-col gap-gutter-md">
+        <div class="flex items-start justify-between gap-gutter-sm">
+          <div class="flex flex-col gap-gutter-xs">
+            <span id="oauth-provider-badge" data-design-text-token="label-sm" class="font-label text-label-sm text-light-primary">Google アカウント認証</span>
+            <h2 id="oauth-modal-title" data-design-text-token="headline-sm" class="font-headline text-headline-sm text-light-on-surface">アカウントを選択</h2>
+          </div>
+          <button id="close-oauth-modal" type="button" aria-label="認証画面を閉じる" class="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface">
+            <span class="material-symbols-outlined text-[18px]" aria-hidden="true">close</span>
+          </button>
+        </div>
+
+        <p data-design-text-token="body-sm" class="font-body text-body-sm text-light-on-surface-variant">
+          ログインすると、共有ファミリーアカウント「チェン家」にアクセスします。
+        </p>
+
+        <!-- Selectable Family Accounts -->
+        <div class="flex flex-col gap-gutter-xs">
+          <button type="button" data-account="maya" aria-pressed="true" class="oauth-account-option flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md border border-light-primary bg-light-surface-container-low text-left transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrBIYLw4q9zRJCSJvzFYro1hIblS7a-wpFRzHkbgt0FIuq06BBca6PgKUufvp5TwGomb8DSykrAV0XjfUjAfPrCAcDwUTJasRCoaUa3s51Uj1a8Wk4nlolryEG2euP6Z7CCdlh4Ga1on37aHRBB-o01ho-SOPisRJcwTe1p2jCEga-fKRO4uwV1Rq2nynVuO4vUM2GrezmjdmhuxkS8rIjPpnYvnadg_mq9Cpx2McXVjqRieD3c" alt="マヤ・チェン" class="w-10 h-10 rounded-full object-cover shrink-0" data-stitch-original-src="b178cb733abb8ef5===../../images/avatar_maya.jpg">
+              <div class="min-w-0">
+                <p data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface truncate">マヤ・チェン</p>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant truncate">maya@chen.family</p>
+              </div>
+            </div>
+            <span class="account-check material-symbols-outlined text-[20px] text-light-primary" style="font-variation-settings: &#39;FILL&#39; 1;" aria-hidden="true">check_circle</span>
+          </button>
+
+          <button type="button" data-account="leo" aria-pressed="false" class="oauth-account-option flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-left hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrAL-l7b-zCh_aSwrDaytRluJ_fJWyFFO4u6DGBQBHko7Svnv1VOxbPRzsxjYXxvHa206OKDyXcFiGtRa7ZaYOAwXG2jRSt5a87_4M8hyDfkSpg4DqeL8hAwIB5BEn01ZiKfHSwyP9ULmNUcHBvW8_p5FlwNEFliybnDVMZnEcS86pA-mTI_3x6rK5n5G-i-u9mcR4sJ6nuUd7weLcVa3wv7mm1A6LmuqMz2Ih_nO_VRzo9mEQ" alt="レオ・チェン" class="w-10 h-10 rounded-full object-cover shrink-0" data-stitch-original-src="6a17a6a0f72c11c2===../../images/avatar_leo.jpg">
+              <div class="min-w-0">
+                <p data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface truncate">レオ・チェン</p>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant truncate">leo@chen.family</p>
+              </div>
+            </div>
+            <span class="account-check material-symbols-outlined text-[20px] text-light-outline-variant" aria-hidden="true">radio_button_unchecked</span>
+          </button>
+
+          <button type="button" data-account="lin" aria-pressed="false" class="oauth-account-option flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md border border-light-outline-variant bg-light-surface-container-lowest text-left hover:bg-light-surface-container-low transition-colors duration-state-change ease-state-change">
+            <div class="flex items-center gap-gutter-sm min-w-0">
+              <img src="https://lh3.googleusercontent.com/aida/ALJJyrCzy0yfpyuQtxKqN45PmkdtTEOyynl354KgJ9jFS5kLLvWU0U7O8ev6WWj-hLq0pe3J1Uq-Y9d85_DPGsRFOx6v8sX_C5HmXSu3SmUAEUtPnjUoRIHe-eHvwf4i8J6tjE9MByDAcnQQcp38iBpFoEXTwETwWXmRggwo8j0NWGdYMJmlXdLkXRZJOznLpLj5uVWZyjuGmeLMcfl1JzBDZaxBpngOltYsy8-Df2xMzu8yHhXhCA" alt="リンおばあちゃん" class="w-10 h-10 rounded-full object-cover shrink-0" data-stitch-original-src="18786d3cde47a715===../../images/avatar_lin.jpg">
+              <div class="min-w-0">
+                <p data-design-text-token="title-sm" class="font-title text-title-sm text-light-on-surface truncate">リンおばあちゃん</p>
+                <p data-design-text-token="mono-sm" class="font-mono text-mono-sm text-light-on-surface-variant truncate">lin@chen.family</p>
+              </div>
+            </div>
+            <span class="account-check material-symbols-outlined text-[20px] text-light-outline-variant" aria-hidden="true">radio_button_unchecked</span>
+          </button>
+        </div>
+
+        <a id="confirm-oauth-login-btn" href="../family-timeline/FamilyTimeline.html" class="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors duration-state-change ease-state-change">
+          <span>このアカウントで続ける</span>
+          <span class="material-symbols-outlined text-[20px]" aria-hidden="true">arrow_forward</span>
+        </a>
+      </div>
+    </div>
+
+  </div>
+
+  <script>
+    (function () {
+      const oauthBtns = Array.from(document.querySelectorAll('.oauth-btn'));
+      const oauthModal = document.getElementById('oauth-consent-modal');
+      const closeOauthModal = document.getElementById('close-oauth-modal');
+      const oauthProviderBadge = document.getElementById('oauth-provider-badge');
+      const accountOptions = Array.from(document.querySelectorAll('.oauth-account-option'));
+      const toggleInviteBtn = document.getElementById('toggle-invite-code-btn');
+      const invitePanel = document.getElementById('invite-code-panel');
+      const applyInviteBtn = document.getElementById('apply-invite-code-btn');
+      const inviteStatus = document.getElementById('invite-code-status');
+
+      oauthBtns.forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const provider = btn.getAttribute('data-oauth-provider') || 'Google';
+          oauthProviderBadge.textContent = provider + ' アカウント認証';
+          oauthModal.hidden = false;
+        });
+      });
+
+      if (closeOauthModal && oauthModal) {
+        closeOauthModal.addEventListener('click', () => {
+          oauthModal.hidden = true;
+        });
+      }
+
+      accountOptions.forEach((opt) => {
+        opt.addEventListener('click', () => {
+          accountOptions.forEach((o) => {
+            const active = o === opt;
+            o.setAttribute('aria-pressed', active ? 'true' : 'false');
+            const icon = o.querySelector('.account-check');
+            if (active) {
+              o.classList.add('border-light-primary', 'bg-light-surface-container-low');
+              o.classList.remove('border-light-outline-variant', 'bg-light-surface-container-lowest');
+              if (icon) {
+                icon.textContent = 'check_circle';
+                icon.classList.add('text-light-primary');
+                icon.classList.remove('text-light-outline-variant');
+                icon.style.fontVariationSettings = "'FILL' 1";
+              }
+            } else {
+              o.classList.remove('border-light-primary', 'bg-light-surface-container-low');
+              o.classList.add('border-light-outline-variant', 'bg-light-surface-container-lowest');
+              if (icon) {
+                icon.textContent = 'radio_button_unchecked';
+                icon.classList.remove('text-light-primary');
+                icon.classList.add('text-light-outline-variant');
+                icon.style.fontVariationSettings = "'FILL' 0";
+              }
+            }
+          });
+        });
+      });
+
+      if (toggleInviteBtn && invitePanel) {
+        toggleInviteBtn.addEventListener('click', () => {
+          const expanded = toggleInviteBtn.getAttribute('aria-expanded') === 'true';
+          toggleInviteBtn.setAttribute('aria-expanded', expanded ? 'false' : 'true');
+          invitePanel.hidden = expanded;
+        });
+      }
+
+      if (applyInviteBtn && inviteStatus) {
+        applyInviteBtn.addEventListener('click', () => {
+          inviteStatus.hidden = false;
+        });
+      }
+    })();
+  </script>
+
+
+</body></html>
