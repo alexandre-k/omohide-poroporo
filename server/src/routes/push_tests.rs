@@ -548,3 +548,73 @@ async fn a_login_that_lands_in_another_browser_is_refused_but_can_be_tried_again
         assert!(!res.headers().contains_key(header::SET_COOKIE));
     }
 }
+
+/// The LINE app opens its answer in the iPhone's default browser. Only the browser that started
+/// the login can finish it, so the answer goes back there, and nobody is logged in on the way.
+#[tokio::test]
+async fn a_login_goes_back_to_the_browser_it_started_in() {
+    const SAFARI: &str = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1";
+    let album = Album::new().await;
+    let app = build_router(album.state.clone());
+    let get = |uri: String, cookie: String| {
+        let app = app.clone();
+        async move { call(&app, request("GET", &uri, &cookie), Body::empty()).await }
+    };
+    let start = request("GET", "/api/auth/line/start", "").header(header::USER_AGENT, SAFARI);
+    let started = call(&app, start, Body::empty()).await;
+    let cookie = started.headers()[header::SET_COOKIE].to_str().unwrap();
+    let safari = cookie.split(';').next().unwrap().to_string();
+    let to_line = started.headers()[header::LOCATION].to_str().unwrap();
+    let state = to_line.split("&state=").nth(1).unwrap();
+    let state = state.split('&').next().unwrap().to_string();
+    assert!(state.starts_with("safari-") && state.len() > 32, "{state}");
+
+    // The default browser, not logged in and logged in, with its own unfinished login.
+    let own_login = sign_oauth_payload(
+        &album.state.config.session_secret,
+        &OAuthStatePayload {
+            state: "another-login".into(),
+            nonce: String::new(),
+            code_verifier: String::new(),
+            exp: Utc::now().timestamp() + 600,
+            share: None,
+        },
+    )
+    .unwrap();
+    let logged_in = session_cookie(&album.state, Some("taro"), "U-taro").await;
+    for cookie in [
+        String::new(),
+        logged_in,
+        format!("omohide_oauth={own_login}"),
+    ] {
+        for (answer, passed) in [
+            ("code=c%26d", "code=c%26d"),
+            ("error=no&error_description=No", "error=no"),
+        ] {
+            let uri = format!("/api/auth/line/callback?{answer}&state={state}");
+            let res = get(uri.clone(), cookie.clone()).await;
+            assert_eq!(
+                res.headers()[header::LOCATION].to_str().unwrap(),
+                format!("https://album.test/?return_to=safari#{passed}&state={state}")
+            );
+            assert!(!res.headers().contains_key(header::SET_COOKIE));
+        }
+    }
+
+    // Safari has the cookie and goes on as always. This answer is a refusal.
+    let refusal = format!("/api/auth/line/callback?error=no&state={state}&passed_on=1");
+    let res = get(refusal, safari).await;
+    assert_eq!(
+        res.headers()[header::LOCATION],
+        "https://album.test/?auth_error=no"
+    );
+
+    // A private tab in Safari has its own cookies: no login, and no second round either.
+    let private = format!("/api/auth/line/callback?code=c&state={state}&passed_on=1");
+    let res = get(private, String::new()).await;
+    assert_eq!(
+        res.headers()[header::LOCATION],
+        "https://album.test/?auth_error=browser"
+    );
+    assert!(!res.headers().contains_key(header::SET_COOKIE));
+}
