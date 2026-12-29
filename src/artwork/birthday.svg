@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 165">
+<path fill="#F7B9A4" d="M0 0h220v165H0z"/>
+<path fill="none" stroke="#983224" stroke-width="2" d="M0 14c60 26 160 26 220 0"/>
+<g fill="#FFF8F6"><path d="M16 20l16 4-11 14zM94 33h16l-8 16zM172 27l16-5-4 17z"/></g>
+<g fill="#F3B65B"><path d="M42 27l16 3-10 15zM120 33l16-1-7 17z"/></g>
+<g fill="#2F7F7C"><path d="M68 31l16 2-9 15zM146 32l16-3-5 17z"/></g>
+<path fill="#2F7F7C" d="M32 140v-22a22 22 0 0 1 44 0v22z"/>
+<path fill="#983224" d="M144 140v-22a22 22 0 0 1 44 0v22z"/>
+<g fill="#FFE0CF"><circle cx="54" cy="84" r="19"/><circle cx="166" cy="84" r="19"/></g>
+<path fill="#4B2A24" d="M34 86a20 20 0 0 1 40 0c-6-9-34-9-40 0z"/>
+<path fill="#4B2A24" d="M145 102V84a21 21 0 0 1 42 0v18c-5 2-8-1-7-8 1-14-29-14-28 0 1 7-2 10-7 8z"/>
+<g fill="#F2A091"><circle cx="43" cy="92" r="3"/><circle cx="65" cy="92" r="3"/><circle cx="156" cy="93" r="3"/><circle cx="176" cy="93" r="3"/></g>
+<g fill="none" stroke="#4B2A24" stroke-width="2" stroke-linecap="round"><path d="M45 87q2-3 4 0M59 87q2-3 4 0M50 93q4 4 8 0M158 88q2-3 4 0M170 88q2-3 4 0M162 94q4 4 8 0"/></g>
+<path fill="#F3B65B" d="M42 69l14-26 11 27c-7-4-18-5-25-1z"/><circle cx="56" cy="43" r="4" fill="#FFF8F6"/>
+<path fill="#5FA8A2" d="M153 68l14-26 12 27c-7-4-19-4-26-1z"/><circle cx="167" cy="42" r="4" fill="#FFF8F6"/>
+<path fill="#FFF0E8" d="M0 134h220v31H0z"/><path fill="#F9DCD0" d="M0 134h220v4H0z"/>
+<ellipse cx="110" cy="146" rx="46" ry="6" fill="#EFC3B3"/>
+<path fill="#FFF8F6" d="M74 104h72v38a36 5 0 0 1-72 0z"/>
+<path fill="#F2A091" d="M74 122h72v8H74z"/>
+<path fill="#FFE6E0" d="M74 104h72v6c-6 7-10 7-14 0-4 8-10 8-15 0-4 7-10 7-14 0-4 8-10 8-15 0-4 7-10 6-14 0z"/>
+<g fill="#B84A39"><path d="M80 104c-3-9 3-12 6-12s9 3 6 12zM128 104c-3-9 3-12 6-12s9 3 6 12zM104 104c-3-9 3-12 6-12s9 3 6 12z"/></g>
+<g stroke-width="4" stroke-linecap="round"><path stroke="#2F7F7C" d="M98 102V84"/><path stroke="#F3B65B" d="M122 102V84"/></g>
+<g fill="#FFF3C9"><circle cx="98" cy="74" r="10" opacity=".55"/><circle cx="122" cy="74" r="10" opacity=".55"/></g>
+<path fill="#D98A2B" d="M98 66c5 6 5 13 0 13s-5-7 0-13zM122 66c5 6 5 13 0 13s-5-7 0-13z"/>
+</svg>
