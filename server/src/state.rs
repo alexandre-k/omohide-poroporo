@@ -7,6 +7,7 @@ use crate::{
     auth::{join_limiter::JoinLimiter, pairing::Pairing},
     config::Config,
     notify::NotificationDispatcher,
+    routes::shared_media::CleanedVideos,
     storage::StorageProvider,
 };
 
@@ -21,4 +22,5 @@ pub struct AppState {
     pub pairing: Arc<Pairing>,
     /// Tells the background task that photos were posted, deleted or changed hands.
     pub album_sync: Arc<Notify>,
+    pub cleaned_videos: Arc<CleanedVideos>,
 }

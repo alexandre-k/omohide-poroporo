@@ -12,6 +12,7 @@ mod routes;
 mod search;
 mod state;
 mod storage;
+mod without_metadata;
 
 use std::sync::Arc;
 
@@ -70,6 +71,7 @@ async fn main() -> Result<()> {
         join_limiter: Arc::default(),
         pairing: Arc::default(),
         album_sync: Arc::default(),
+        cleaned_videos: Arc::default(),
     };
     spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());
     backup::spawn(app_state.clone());
