@@ -4,6 +4,7 @@ import { longDate } from '../upload/labels';
 import type { UploadItem, UploadQueue } from '../upload/queue';
 import { Icon } from './Icon';
 import { PersonChip } from './PersonChip';
+import { TopDialog } from './TopDialog';
 
 interface UploadItemSheetProps {
   queue: UploadQueue;
@@ -39,14 +40,6 @@ export function UploadItemSheet({
     return () => URL.revokeObjectURL(created);
   }, [item.file]);
 
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [onClose]);
-
   const remove = () => {
     const neighbour = next ?? previous;
     queue.remove(item.id);
@@ -55,17 +48,8 @@ export function UploadItemSheet({
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="upload-item-title"
-      className="fixed inset-0 z-50 bg-light-on-surface/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center sm:p-gutter-md"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md max-h-[94dvh] overflow-y-auto overscroll-contain bg-light-surface-container-lowest border border-light-outline-variant rounded-t-lg sm:rounded-lg p-gutter-lg pb-gutter-xl shadow-xl flex flex-col gap-gutter-md animate-sheet-up"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <TopDialog labelledBy="upload-item-title" onClose={onClose}>
+      <div className="w-full max-w-md max-h-full overflow-y-auto overscroll-contain bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant rounded-lg p-gutter-lg shadow-xl flex flex-col gap-gutter-md animate-sheet-up">
         <div className="flex items-center justify-between gap-gutter-sm">
           <button
             type="button"
@@ -163,6 +147,6 @@ export function UploadItemSheet({
           <span>追加するのをやめる</span>
         </button>
       </div>
-    </div>
+    </TopDialog>
   );
 }

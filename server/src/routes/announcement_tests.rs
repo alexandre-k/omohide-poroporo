@@ -147,6 +147,20 @@ async fn a_batch_sends_one_message_to_each_person() {
 }
 
 #[tokio::test]
+async fn a_comment_on_the_photo_does_not_stand_in_for_the_message() {
+    let family = Family::new().await;
+    let id = family.post("photo", &[], "", false).await;
+    let comment = json!({ "body": "いいね" });
+    json_of(
+        family
+            .send(&format!("/api/moments/{id}/comments"), comment)
+            .await,
+    )
+    .await;
+    assert_eq!(family.announce(&[&id]).await, true);
+}
+
+#[tokio::test]
 async fn different_captions_are_left_to_the_album() {
     let family = Family::new().await;
     let a = family.post("photo", &[], "朝", false).await;

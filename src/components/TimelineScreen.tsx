@@ -1,7 +1,9 @@
 import { useMemo, useState } from 'react';
 import { useFamily } from '../family';
 import type { MemberId, MomentItem, ToastBanner } from '../types';
+import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
+import { ReactionButtons } from './ReactionButtons';
 import { SafeImage } from './SafeImage';
 
 interface TimelineFilterStripProps {
@@ -90,6 +92,7 @@ interface TimelineScreenProps {
   onDismissToast: () => void;
   onOpenMemberAlbum: (memberId: MemberId) => void;
   onOpenLightbox: (items: MomentItem[], index: number) => void;
+  onOpenComments: (items: MomentItem[], index: number) => void;
   onShareMoments: (items: MomentItem[]) => void;
 }
 
@@ -102,6 +105,7 @@ export function TimelineScreen({
   onDismissToast,
   onOpenMemberAlbum,
   onOpenLightbox,
+  onOpenComments,
   onShareMoments,
 }: TimelineScreenProps) {
   const { byId } = useFamily();
@@ -222,9 +226,13 @@ export function TimelineScreen({
       {/* Empty State */}
       {groupedDays.length === 0 ? (
         <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
-          <div className="w-12 h-12 rounded-full bg-light-surface-container-low text-light-primary flex items-center justify-center">
-            <Icon name="photo_library" size={24} />
-          </div>
+          {moments.length === 0 ? (
+            <FamilyPrints arrangement="trio" className="w-60" />
+          ) : (
+            <div className="w-12 h-12 rounded-full bg-light-surface-container-low text-light-primary flex items-center justify-center">
+              <Icon name="photo_library" size={24} />
+            </div>
+          )}
           <div className="flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               {moments.length === 0
@@ -391,6 +399,11 @@ export function TimelineScreen({
                     <p className="font-body text-body-md text-light-on-surface text-pretty">
                       {moment.caption}
                     </p>
+
+                    <ReactionButtons
+                      momentId={moment.id}
+                      onOpenComments={() => onOpenComments(filteredMoments, flatIndex)}
+                    />
                   </article>
                 );
               })}

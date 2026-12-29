@@ -648,7 +648,7 @@ pub async fn create_and_dispatch_notifications(
     let added = sqlx::query(
         "INSERT INTO notifications (id, moment_id, author_id, target_label, media_label, thumbnail_url, created_at)
          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7
-         WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE moment_id = ?2 AND author_id = ?3)",
+         WHERE NOT EXISTS (SELECT 1 FROM notifications WHERE moment_id = ?2 AND kind = 'added')",
     )
     .bind(&notif_id)
     .bind(&moment_id)
