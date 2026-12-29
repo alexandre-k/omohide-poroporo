@@ -6,6 +6,7 @@ pub mod media;
 pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
+pub mod problems;
 pub mod reactions;
 pub mod shared_media;
 pub mod shares;
@@ -27,11 +28,15 @@ mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
 #[cfg(test)]
+mod problem_tests;
+#[cfg(test)]
 mod reaction_tests;
 #[cfg(test)]
 mod share_tests;
 #[cfg(test)]
 mod test_app;
+#[cfg(test)]
+mod test_bot;
 #[cfg(test)]
 mod test_drive;
 #[cfg(test)]
@@ -147,6 +152,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/subscribers/{member_id}",
             patch(notifications::update_subscriber),
         )
+        .route("/api/problems", get(problems::list_problems))
         // Share links
         .route(
             "/api/shares",

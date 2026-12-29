@@ -6,6 +6,7 @@ mod error;
 mod family;
 mod notify;
 mod on_this_day;
+mod problems;
 mod routes;
 mod state;
 mod storage;
@@ -68,6 +69,7 @@ async fn main() -> Result<()> {
     spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());
     backup::spawn(app_state.clone());
     on_this_day::spawn(app_state.clone());
+    problems::spawn(app_state.clone());
 
     let router = routes::build_router(app_state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;

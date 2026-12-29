@@ -270,6 +270,16 @@ export interface InitUploadResponse {
   thumb: UploadTarget | null;
 }
 
+/** Something that stays broken, in the server's own Japanese. */
+export interface Problem {
+  id: string;
+  title: string;
+  happened: string;
+  means: string;
+  fix: string;
+  help_url: string;
+}
+
 export interface ShareResponse {
   token: string;
   url: string;
@@ -567,6 +577,7 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ enabled }),
     }),
+  getProblems: () => requestJson<Problem[]>('/api/problems'),
   getNotifications: async () =>
     (await requestJson<NotificationDto[]>('/api/notifications')).map(mapNotificationDto),
   markAllNotificationsRead: () =>

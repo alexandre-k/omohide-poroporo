@@ -24,6 +24,11 @@ pub enum Delivery {
     Refused(String),
 }
 
+/// The access token is wrong or was taken back. Trying again does not help.
+#[derive(Debug, thiserror::Error)]
+#[error("LINE does not accept the channel access token")]
+pub struct TokenRefused;
+
 pub struct LineMessagingNotifier {
     channel_access_token: String,
     http: reqwest::Client,
@@ -68,6 +73,23 @@ impl LineMessagingNotifier {
         })
     }
 
+    /// Whether messages reach this person. LINE accepts them for people who have not added the
+    /// account as a friend, or blocked it, but delivers nothing.
+    pub async fn can_reach(&self, user_id: &str) -> anyhow::Result<bool> {
+        let resp = self
+            .http
+            .get(format!("{}/v2/bot/profile/{user_id}", self.base_url))
+            .bearer_auth(&self.channel_access_token)
+            .send()
+            .await
+            .map_err(|e| e.without_url())?;
+        match resp.status() {
+            StatusCode::NOT_FOUND => Ok(false),
+            status if status.is_success() => Ok(true),
+            status => anyhow::bail!("LINE profile lookup HTTP {status}"),
+        }
+    }
+
     async fn get_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> anyhow::Result<T> {
         let resp = self
             .http
@@ -76,6 +98,9 @@ impl LineMessagingNotifier {
             .send()
             .await?;
         let status = resp.status();
+        if status == StatusCode::UNAUTHORIZED {
+            return Err(TokenRefused.into());
+        }
         let body = resp.text().await?;
         anyhow::ensure!(
             status.is_success(),
