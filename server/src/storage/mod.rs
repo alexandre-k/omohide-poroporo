@@ -5,6 +5,7 @@ mod gdrive_convert;
 mod gdrive_direct;
 mod gdrive_encryption;
 mod gdrive_health;
+mod gdrive_keys;
 pub mod s3;
 
 use std::{sync::Arc, time::Duration};
@@ -91,12 +92,13 @@ pub enum DirectState {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct EncryptionStatus {
-    /// New files are encrypted.
+    /// New files are encrypted, and older ones one by one.
     pub enabled: bool,
     /// Files from before are being brought in line with that.
     pub converting: bool,
-    /// The public part of the key, to compare with a copy of it.
+    /// The public part of the owner's key, to compare with a copy of it.
     pub key: String,
+    pub key_change: Option<KeyChange>,
     /// Photos and videos in the album, and how many of them are encrypted.
     pub total: i64,
     pub encrypted: i64,
@@ -104,6 +106,15 @@ pub struct EncryptionStatus {
     pub left: i64,
     /// Why converting does not go on.
     pub trouble: Option<ConversionTrouble>,
+}
+
+/// A new owner's key was put in front of the old one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum KeyChange {
+    Running,
+    /// The old key is not needed any more.
+    Done,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -124,7 +135,8 @@ pub trait FileEncryption: Send + Sync {
     async fn set_converting(&self, converting: bool) -> Result<(), AppError>;
     /// The MD5 of what is in an encrypted file. The service only knows that of the outside.
     async fn remember_md5(&self, object_key: &str, md5: &str) -> Result<(), AppError>;
-    /// Goes through the files from before, if an owner asked for it.
+    /// Finishes a change of the key, then goes through the files that are not as the setting
+    /// wants them.
     async fn convert(&self) -> Result<(), AppError>;
     /// Returns when it is worth calling `convert`.
     async fn work_to_do(&self);
@@ -249,7 +261,7 @@ pub fn spawn_album_sync(storage: Arc<dyn StorageProvider>, wake: Arc<Notify>) {
     });
 }
 
-/// Converts files from before whenever an owner asks for it, and goes on after a restart.
+/// Brings the files from before in line with the encryption setting, and goes on after a restart.
 pub fn spawn_conversion(storage: Arc<dyn StorageProvider>) {
     tokio::spawn(async move {
         let Some(encryption) = storage.encryption() else {

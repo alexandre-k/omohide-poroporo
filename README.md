@@ -393,16 +393,17 @@ A link opens a page of its own (`/?share=<token>`), in Japanese, and only for fa
 
 ## Encryption
 
-Google encrypts what it stores, but holds the key. With this turned on, the album encrypts photos, videos, previews and the nightly database copy with **your** key first, so Google cannot look into them. It is off until an owner turns it on, and needs `STORAGE_BACKEND=gdrive`.
+Google encrypts what it stores, but holds the key. With this turned on, the album encrypts photos, videos, previews and the nightly database copies with **your** key first, so Google cannot look into them. It is off until an owner turns it on, and needs `STORAGE_BACKEND=gdrive`.
 
 | | |
 |---|---|
 | **What changes** | Encrypted files end in `.age` and open in the album, no longer in the Google Drive app. Uploads still go straight to Drive, videos still play from anywhere, and share links work as before. |
 | **What Google still sees** | File names (the date and time taken), the folders with the short names of the people, sizes, when files came and how many there are. They stay readable on purpose: opened with nothing but the key, the files are still sorted by person and month. |
-| **Who can open the files** | Whoever has the key. The server has it, so this is no protection from someone who controls the server. A browser only ever gets the key of the one file it is uploading. |
+| **Who can open the files** | Whoever has the key and access to the Drive. The server has it, so this is no protection from someone who controls the server. A browser only ever gets the key of the one file it is uploading. |
+| **The keys** | The album makes keys of its own for the files. They are in one small file, `アプリ用データ/album-keys.age`, that only your key opens. So [your key can change](#changing-the-key) in seconds, however many photos there are. |
 | **If the key is lost** | Every encrypted photo, video and backup is lost with it. Nobody can bring them back. |
 
-Each file is an ordinary [age](https://age-encryption.org/v1) file with a random key of its own, so the [`age`](https://github.com/FiloSottile/age) tool opens it without the album.
+Each file is an ordinary [age](https://age-encryption.org/v1) file with a random key of its own, so the [`age`](https://github.com/FiloSottile/age) tool opens it [without the album](#without-the-album).
 
 ### Making the key
 
@@ -431,41 +432,64 @@ Each file is an ordinary [age](https://age-encryption.org/v1) file with a random
          - {file: apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml, key: DRIVE_ENCRYPTION_KEY}
    ```
 
-4. In the album, an owner opens 通知 and turns on 「新しい写真・動画を暗号化」. The question before it shows the public key: compare it with the one from step 2.
+4. In the album, an owner opens 通知 and turns on 「写真・動画を暗号化」. The question before it shows the public key: compare it with the one from step 2.
 
 The key alone changes nothing. A post-quantum key (`age-keygen -pq`, age 1.3 or newer) works too; then every computer that is to open the files needs such a version.
 
 ### Older photos
 
-They stay as they are until an owner presses 「これまでの分も暗号化する」. The server then goes through them one by one, also after a restart, and can be stopped at any time. It stores the encrypted copy, downloads it again, opens it and compares it with the original. Only then the album uses the copy and the original goes to Drive's trash. Older database copies are encrypted too.
+Once it is on, everything that is not encrypted yet is encrypted in the background, one file after the other, also after a restart. 通知 shows how many are left. A file that slips in unencrypted later, for example from a page that was open since before, is picked up too.
 
-- The originals stay in Drive's trash for 30 days, where Google can still read them and they count toward the storage. Empty the trash yourself to end both sooner. Converting pauses when less than 5 GB would be left.
-- It sends at most 8 MB/s so that the family does not notice, which is about three and a half hours for 100 GB. It also downloads each file twice, once to encrypt it and once to check the copy.
-- A database copy from before the conversion points to the originals. Once they are gone from the trash, restore only copies made after it.
+The server stores the encrypted copy, downloads it again, opens it and compares it with the original. Only then the album uses the copy and the original goes to Drive's trash. Older database copies are encrypted too.
+
+- **Nobody should notice.** It uses at most 8 MB/s (100 GB take about seven hours), and nearly stops while someone looks at photos or sends new ones.
+- **Space:** the originals stay in Drive's trash for 30 days, where Google can still read them and they count toward the storage. Empty the trash yourself to end both sooner. It pauses when less than 5 GB would be left, and goes on by itself.
+- A database copy from before a photo was encrypted points to its original. Once that is gone from the trash, restore only copies made after it.
+
+### Changing the key
+
+No photo is encrypted again. The server only locks `album-keys.age` with the new key.
+
+1. Make a new key and put it into your password manager, as [above](#making-the-key):
+
+   ```bash
+   age-keygen -o omohide-key-new.txt
+   ```
+
+2. In `DRIVE_ENCRYPTION_KEY`, put the new `AGE-SECRET-KEY-1...` **in front of** the old one, with a space between them. Keep the old one for now: without it the server cannot open the album's keys and does not start.
+
+3. After the restart, 通知 says that the change is done, usually within a minute. Then remove the old key from `DRIVE_ENCRYPTION_KEY`. It opens nothing in the Drive any more, and you need no copy of it.
+
+New photos also get a new album key from then on. So somebody who had the old key and a copy of the old `album-keys.age` cannot open what came after the change. What they could open before stays readable to them, as with every change of a key.
+
+Files that were encrypted before the album had `album-keys.age` (the first version, 29 December 2026) still open with the old key itself. To end that, turn encryption off, press 「元の形に戻す」, and turn it on again.
 
 ### Turning it off
 
-New files are stored as they are again. Encrypted ones still open in the album, **as long as the key stays where it is**; 「元の形に戻す」 turns them back into ordinary files. Encrypted database copies stay encrypted, so keep the key at least until they are gone (a year).
+New files are stored as they are again. Encrypted ones still open in the album, **as long as the key stays where it is**; 「元の形に戻す」 turns them back into ordinary files, and can be stopped at any time. Encrypted database copies stay encrypted, so keep the key at least until they are gone (a year).
 
 ### Without the album
 
-Download the folder おもひでぽろぽろ from Drive, unpack it and run this inside it. It puts the opened file next to each encrypted one:
+Download the folder おもひでぽろぽろ from Drive, unpack it and run this inside it. The first command opens the album's keys with yours. The second puts the opened file next to each encrypted one:
 
 ```bash
-find . -name '*.age' -exec sh -c 'for f; do age -d -i "$0" -o "${f%.age}" "$f"; done' ~/omohide-key.txt {} +
+age -d -i ~/omohide-key.txt -o ~/album-keys.txt アプリ用データ/album-keys.age
+find . -name '*.age' ! -name album-keys.age -exec sh -c 'for f; do age -d -i "$0" -o "${f%.age}" "$f"; done' ~/album-keys.txt {} +
 ```
 
 One file, for example a database copy to [restore](#restoring):
 
 ```bash
-age -d -i ~/omohide-key.txt -o omohide-2026-12-29.db omohide-2026-12-29.db.age
+age -d -i ~/album-keys.txt -o omohide-2026-12-29.db omohide-2026-12-29.db.age
 ```
+
+`album-keys.txt` opens everything, so delete it when you are done.
 
 ### When the key is missing or wrong
 
 The server does not start, names the public key it needs, and changes nothing. Put the key back from your copy.
 
-To change to a **new key**, put the new one in the first line of `DRIVE_ENCRYPTION_KEY` and leave the old one in the line below. New files get the new key and old ones still open. 「これまでの分も暗号化する」 then moves the older files to the new key as well. The old one can be taken off the server after that, but keep your copy of it: older database copies open only with it.
+If `album-keys.age` disappears from Drive, the server puts it back at the next start or that night. Please do not delete it: without it and without the server, your key alone opens nothing.
 
 ---
 

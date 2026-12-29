@@ -1,6 +1,10 @@
 //! Files that only the album's key opens, in the format of the `age` tool
-//! (<https://age-encryption.org/v1>). `age -d -i key.txt photo.jpg.age` opens every one of them
-//! without this server, its code or its database.
+//! (<https://age-encryption.org/v1>). `age` opens every one of them without this server, its code
+//! or its database.
+//!
+//! There are two layers of keys. The album's own keys encrypt the files and never leave the
+//! server unlocked. They are locked with the owner's key (DRIVE_ENCRYPTION_KEY), in one small
+//! file, so the owner's key can change at any time without touching a photo.
 //!
 //! An age file is a header, which holds the file's own random key locked with the album's key,
 //! and then the content in pieces of 64 KiB (`pieces`). The header is made and opened by the
@@ -10,9 +14,15 @@
 
 pub mod pieces;
 
-use std::{cell::RefCell, collections::HashSet, fmt};
+use std::{
+    cell::RefCell,
+    collections::HashSet,
+    fmt,
+    io::{Read, Write},
+    sync::Arc,
+};
 
-use age::secrecy::ExposeSecret;
+use age::secrecy::{ExposeSecret, SecretString};
 use age_core::format::{FileKey, Stanza};
 use anyhow::{Context, Result, anyhow, bail};
 use hkdf::Hkdf;
@@ -42,15 +52,19 @@ impl Seal {
     }
 }
 
-struct AlbumKey {
+struct Key {
+    /// As `age-keygen` writes it.
+    secret: SecretString,
+    post_quantum: bool,
     identity: Box<dyn age::Identity + Send + Sync>,
     recipient: Box<dyn age::Recipient + Send + Sync>,
     /// How its public part begins, like `age1...`. No secret, and enough to tell keys apart.
     public: String,
 }
 
-/// The key for new files, and older ones that still open files made with them.
-pub struct Keyring(Vec<AlbumKey>);
+/// A key that locks, the first one, and older ones that still open what was made with them.
+#[derive(Clone)]
+pub struct Keyring(Vec<Arc<Key>>);
 
 impl fmt::Debug for Keyring {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -61,7 +75,8 @@ impl fmt::Debug for Keyring {
 }
 
 impl Keyring {
-    /// Reads what `age-keygen` writes: one key per line, `#` starts a comment.
+    /// Reads what `age-keygen` writes: one key per line, `#` starts a comment. Several keys may
+    /// also stand in one line, which is easier to edit in a YAML file.
     pub fn parse(text: &str) -> Result<Self> {
         let mut keys = Vec::new();
         for (i, line) in text.lines().enumerate() {
@@ -69,15 +84,17 @@ impl Keyring {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            // The line itself must not get into the log.
-            let key = parse_key(line).ok_or_else(|| {
-                anyhow!(
-                    "line {} is not a key made by age-keygen (AGE-SECRET-KEY-1...), or a part of \
-                     it is missing",
-                    i + 1
-                )
-            })?;
-            keys.push(key);
+            for word in line.split_whitespace() {
+                // The line itself must not get into the log.
+                let key = parse_key(word).ok_or_else(|| {
+                    anyhow!(
+                        "line {} is not a key made by age-keygen (AGE-SECRET-KEY-1...), or a \
+                         part of it is missing",
+                        i + 1
+                    )
+                })?;
+                keys.push(Arc::new(key));
+            }
         }
         if keys.is_empty() {
             bail!("it holds no key (AGE-SECRET-KEY-1...)");
@@ -85,13 +102,76 @@ impl Keyring {
         Ok(Self(keys))
     }
 
-    /// The public part of the key for new files: the first one.
+    /// The public part of the key that locks: the first one.
     pub fn current(&self) -> &str {
         &self.0[0].public
     }
 
     pub fn has(&self, public: &str) -> bool {
         self.0.iter().any(|k| k.public == public)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn has_all(&self, other: &Keyring) -> bool {
+        other.0.iter().all(|k| self.has(&k.public))
+    }
+
+    /// The same with the keys of another one behind it, each key once.
+    pub fn and(&self, other: &Keyring) -> Keyring {
+        let mut keys = self.0.clone();
+        for key in &other.0 {
+            if !keys.iter().any(|k| k.public == key.public) {
+                keys.push(key.clone());
+            }
+        }
+        Keyring(keys)
+    }
+
+    /// Only those of the keys that `keep` is true for. None: there is none.
+    pub fn only(&self, keep: impl Fn(&str) -> bool) -> Option<Keyring> {
+        let keys: Vec<_> = self.0.iter().filter(|k| keep(&k.public)).cloned().collect();
+        (!keys.is_empty()).then_some(Keyring(keys))
+    }
+
+    /// A key that nobody has seen, of the same kind as the first one here.
+    #[allow(deprecated)]
+    pub fn new_like(&self) -> Result<Keyring> {
+        let secret = match self.0[0].post_quantum {
+            true => age::pq::Identity::generate().to_string(),
+            false => age::x25519::Identity::generate().to_string(),
+        };
+        Keyring::parse(secret.expose_secret())
+    }
+
+    /// Another ring of keys as an age file that only the first key here opens. What is in it is
+    /// a key file for the `age` tool.
+    pub fn lock(&self, keys: &Keyring) -> Result<Vec<u8>> {
+        let mut text = String::from(
+            "# The keys of the album's files, for: age -d -i <this file> <photo>.age\n",
+        );
+        for key in &keys.0 {
+            text.push_str(key.secret.expose_secret());
+            text.push('\n');
+        }
+        let mut locked = Vec::new();
+        let recipient = &*self.0[0].recipient as &dyn age::Recipient;
+        let mut writer = age::Encryptor::with_recipients(std::iter::once(recipient))?
+            .wrap_output(&mut locked)?;
+        writer.write_all(text.as_bytes())?;
+        writer.finish()?;
+        Ok(locked)
+    }
+
+    /// What `lock` made, with any of the keys here.
+    pub fn unlock(&self, locked: &[u8]) -> Result<Keyring> {
+        let mut text = String::new();
+        age::Decryptor::new(locked)?
+            .decrypt(self.0.iter().map(|k| &*k.identity as &dyn age::Identity))?
+            .read_to_string(&mut text)?;
+        Keyring::parse(&text)
     }
 
     /// A new file with a key of its own, which only `current` opens.
@@ -128,11 +208,13 @@ impl Keyring {
 
 /// Keys from before age had post-quantum ones are what most people have, so both kinds do.
 #[allow(deprecated)]
-fn parse_key(line: &str) -> Option<AlbumKey> {
+fn parse_key(line: &str) -> Option<Key> {
     let public = |recipient: String| recipient.chars().take(PUBLIC_CHARS).collect();
     if let Ok(identity) = line.parse::<age::x25519::Identity>() {
         let recipient = identity.to_public();
-        return Some(AlbumKey {
+        return Some(Key {
+            secret: identity.to_string(),
+            post_quantum: false,
             public: public(recipient.to_string()),
             identity: Box::new(identity),
             recipient: Box::new(recipient),
@@ -140,7 +222,9 @@ fn parse_key(line: &str) -> Option<AlbumKey> {
     }
     let identity = line.parse::<age::pq::Identity>().ok()?;
     let recipient = identity.to_public();
-    Some(AlbumKey {
+    Some(Key {
+        secret: identity.to_string(),
+        post_quantum: true,
         public: public(recipient.to_string()),
         identity: Box::new(identity),
         recipient: Box::new(recipient),

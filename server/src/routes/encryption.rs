@@ -8,9 +8,9 @@ use crate::{auth::session::AuthMember, error::AppError, state::AppState, storage
 
 #[derive(Debug, Deserialize)]
 pub struct EncryptionChange {
-    /// For new files.
+    /// Turned on, older files are encrypted too, in the background.
     pub enabled: Option<bool>,
-    /// Bring the files from before in line with `enabled`, or stop doing so.
+    /// While it is off: turn encrypted files back into ordinary ones, or stop doing so.
     pub converting: Option<bool>,
 }
 
@@ -44,7 +44,7 @@ pub async fn update_encryption(
         .ok_or_else(|| AppError::BadRequest("DRIVE_ENCRYPTION_KEY is not set".into()))?;
     if let Some(enabled) = change.enabled {
         encryption.set_enabled(enabled).await?;
-        tracing::info!(enabled, "an owner changed the encryption of new files");
+        tracing::info!(enabled, "an owner changed the encryption");
     }
     if let Some(converting) = change.converting {
         encryption.set_converting(converting).await?;

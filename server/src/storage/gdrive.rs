@@ -1,6 +1,6 @@
 use std::{
     collections::{HashMap, HashSet},
-    sync::Arc,
+    sync::{Arc, atomic::AtomicBool},
     time::Duration as StdDuration,
 };
 
@@ -19,13 +19,16 @@ use tokio::sync::{Mutex, Notify};
 use crate::{
     backup::BackupStore,
     config::{GDriveConfig, StorageBackendKind},
-    encryption::pieces,
+    encryption::{Keyring, pieces},
     error::AppError,
 };
 
 use super::{
     ConversionTrouble, DirectUploads, FileEncryption, StorageCheck, StorageProvider, UploadHint,
-    UploadTarget, gdrive_album::Folder, gdrive_convert::converted_name, gdrive_direct::Sessions,
+    UploadTarget,
+    gdrive_album::Folder,
+    gdrive_convert::{Family, converted_name},
+    gdrive_direct::Sessions,
     gdrive_encryption::SEALED_MIME,
 };
 
@@ -98,6 +101,12 @@ pub struct GDriveStorage {
     /// Files found gone or in the trash since the start, so they are not looked up every time.
     pub(super) left_alone: Mutex<HashSet<String>>,
     pub(super) sessions: Sessions,
+    /// The keys that open the files, once `check_keys` ran.
+    pub(super) album_keys: std::sync::RwLock<Option<Arc<Keyring>>>,
+    pub(super) keys_lock: Mutex<()>,
+    /// Since the start, the album's keys were found or put in order.
+    pub(super) keys_settled: AtomicBool,
+    pub(super) family: Family,
     pub(super) conversion_lock: Mutex<()>,
     pub(super) conversion_wake: Notify,
     pub(super) conversion_trouble: Mutex<Option<ConversionTrouble>>,
@@ -116,6 +125,10 @@ impl GDriveStorage {
             sync_lock: Mutex::default(),
             left_alone: Mutex::default(),
             sessions: Sessions::default(),
+            album_keys: Default::default(),
+            keys_lock: Mutex::default(),
+            keys_settled: AtomicBool::default(),
+            family: Family::default(),
             conversion_lock: Mutex::default(),
             conversion_wake: Notify::new(),
             conversion_trouble: Mutex::default(),
@@ -484,7 +497,10 @@ impl StorageProvider for GDriveStorage {
             "name": converted_name(filename, seal.is_some()),
             "parents": [parent_id],
         });
-        let body = body.into_data_stream();
+        let family = self.family.clone();
+        let body = body
+            .into_data_stream()
+            .inspect(move |_| family.is_waiting());
         let id = match &seal {
             Some(seal) => {
                 let size = content_length.map(|n| seal.stored_size(n));
@@ -513,6 +529,7 @@ impl StorageProvider for GDriveStorage {
         range_header: Option<&str>,
         save_as: Option<&str>,
     ) -> Result<Response, AppError> {
+        self.family.is_waiting();
         if let Some(file) = self.encrypted_file(object_key).await? {
             return self
                 .encrypted_response(object_key, file, range_header, save_as)
@@ -563,7 +580,11 @@ impl StorageProvider for GDriveStorage {
             }
         }
 
-        let body = Body::from_stream(upstream.bytes_stream());
+        let family = self.family.clone();
+        let body = upstream
+            .bytes_stream()
+            .inspect(move |_| family.is_waiting());
+        let body = Body::from_stream(body);
         builder
             .body(body)
             .map_err(|e| AppError::Internal(anyhow::anyhow!("response build failed: {e}")))

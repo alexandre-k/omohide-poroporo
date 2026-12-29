@@ -31,7 +31,8 @@ use super::{
 
 const MIME: &str = "application/vnd.sqlite3";
 /// Only this app can see or set it.
-const MARK: (&str, &str) = ("omohideKind", "database-backup");
+pub(super) const MARK: &str = "omohideKind";
+const BACKUP: &str = "database-backup";
 /// Stays on the name until the stored bytes were compared with the original.
 const UNCHECKED: &str = ".unchecked";
 
@@ -60,11 +61,14 @@ impl GDriveStorage {
         self.folder(&Folder::Backups, &mut HashMap::new()).await
     }
 
-    async fn marked_files(&self, folder: &str) -> Result<Vec<StoredBackup>, AppError> {
-        let (key, value) = MARK;
+    pub(super) async fn marked_files(
+        &self,
+        folder: &str,
+        kind: &str,
+    ) -> Result<Vec<StoredBackup>, AppError> {
         let q = format!(
             "'{folder}' in parents and trashed = false \
-             and appProperties has {{ key='{key}' and value='{value}' }}"
+             and appProperties has {{ key='{MARK}' and value='{kind}' }}"
         );
         let mut found = Vec::new();
         let mut page = String::new();
@@ -81,7 +85,7 @@ impl GDriveStorage {
             let list: FileList = self
                 .request("backup list", req)
                 .await?
-                .ok_or_else(|| AppError::Storage("Drive backup list: folder is gone".into()))?
+                .ok_or_else(|| AppError::Storage("Drive file list: folder is gone".into()))?
                 .json()
                 .await
                 .map_err(|e| AppError::Storage(format!("Invalid Drive list response: {e}")))?;
@@ -133,11 +137,10 @@ impl GDriveStorage {
     }
 
     fn backup_metadata(folder: &str, name: &str) -> serde_json::Value {
-        let (key, value) = MARK;
         json!({
             "name": format!("{name}{UNCHECKED}"),
             "parents": [folder],
-            "appProperties": { key: value },
+            "appProperties": { MARK: BACKUP },
         })
     }
 
@@ -145,7 +148,7 @@ impl GDriveStorage {
     /// the older photos.
     pub(super) async fn encrypt_old_backups(&self) -> Result<(), AppError> {
         let folder = self.backup_folder().await?;
-        let mut stored = self.marked_files(&folder).await?;
+        let mut stored = self.marked_files(&folder, BACKUP).await?;
         stored.retain(|b| !b.name.ends_with(UNCHECKED));
         for old in &stored {
             let name = converted_name(&old.name, true);
@@ -185,7 +188,7 @@ impl BackupStore for GDriveStorage {
     async fn list_backups(&self) -> Result<Vec<StoredBackup>, AppError> {
         // Makes the folder too, so that already the first copy knows it.
         let folder = self.backup_folder().await?;
-        let mut files = self.marked_files(&folder).await?;
+        let mut files = self.marked_files(&folder, BACKUP).await?;
         files.retain(|f| !f.name.ends_with(UNCHECKED));
         for file in &mut files {
             file.name = converted_name(&file.name, false);
@@ -194,9 +197,11 @@ impl BackupStore for GDriveStorage {
     }
 
     async fn save_backup(&self, name: &str, file: &Path) -> Result<(), AppError> {
+        // An encrypted copy is worth nothing when the keys that open it are gone from Drive.
+        self.keep_album_keys().await?;
         let folder = self.backup_folder().await?;
         self.close_backup_folder(&folder).await?;
-        for old in self.marked_files(&folder).await? {
+        for old in self.marked_files(&folder, BACKUP).await? {
             if old.name.ends_with(UNCHECKED) {
                 self.delete_file(&old.id).await?;
             }

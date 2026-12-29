@@ -146,6 +146,7 @@ impl GDriveStorage {
 #[async_trait]
 impl DirectUploads for GDriveStorage {
     async fn open(&self, upload: &DirectUpload<'_>) -> Result<DirectState, AppError> {
+        self.family.is_uploading(upload.size);
         let (id, given_before) = self.id_for_upload(upload.object_key).await?;
         // Decided once, so that the rest of a half-sent file fits what is there.
         let seal = if given_before {
@@ -212,6 +213,7 @@ impl DirectUploads for GDriveStorage {
     }
 
     async fn confirm(&self, upload: &DirectUpload<'_>) -> Result<Option<String>, AppError> {
+        self.family.is_waiting();
         let Some(id) = self.drive_id_of(upload.object_key).await? else {
             return Ok(None);
         };
