@@ -25,6 +25,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
 - **Add Up to 100 at Once** — Files start sending as soon as they are picked. Meanwhile, pick a name and tap everything that person is in. Each file keeps the date it was taken, and the family gets one notification for the whole batch.
+- **No Duplicates** — A picked file that is byte for byte in the album already is left out, with a way to add it anyway. A post from the same second is only marked, because phones often convert a video each time it is picked.
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.

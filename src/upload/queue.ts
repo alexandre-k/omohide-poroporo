@@ -1,6 +1,7 @@
-import type { InitUploadResponse, api, uploadBlobWithProgress } from '../api/client';
+import type { DuplicateMatches, InitUploadResponse, api, uploadBlobWithProgress } from '../api/client';
 import type { MediaType, MemberId, MomentItem } from '../types';
 import type { PreparedThumbnail } from '../utils/media';
+import type { md5 } from './md5';
 import type { sendFile, isFinal, withRetries } from './sendFile';
 import type { TakenAt } from './takenAt';
 
@@ -10,11 +11,13 @@ export const MAX_BATCH = 100;
 const PARALLEL = 2;
 /** After this many files in a row that could not be sent, the rest is not tried. */
 const MAX_FAILED_IN_A_ROW = 3;
+/** Looking for duplicates must not keep the files waiting for long. */
+const CHECK_TIMEOUT_MS = 20_000;
 const DEFAULT_CAPTION = '新しい思い出を追加しました。';
 const UNANNOUNCED_KEY = 'omohide:unannounced';
 const ANNOUNCE_WITHIN_MS = 24 * 3600 * 1000;
 
-export type ItemStatus = 'waiting' | 'sending' | 'sent' | 'posting' | 'failed';
+export type ItemStatus = 'checking' | 'waiting' | 'sending' | 'sent' | 'posting' | 'failed';
 
 export interface UploadItem {
   id: string;
@@ -29,7 +32,17 @@ export interface UploadItem {
   people: MemberId[];
   /** Empty: the shared comment. */
   caption: string;
+  /** Posts from the same second. A phone changes a video when it is picked, so it can be one. */
+  similar: Array<{ imageUrl: string; durationSec: number | null }>;
   error?: string;
+}
+
+/** A file left out because the album, or this batch, has the very same one. */
+export interface SkippedFile {
+  id: string;
+  file: File;
+  /** The one in the album. Null when the file was picked twice. */
+  imageUrl: string | null;
 }
 
 export interface BatchResult {
@@ -48,12 +61,13 @@ export interface QueueState {
   postedCount: number;
   /** What happened to the files picked last, when not all were taken. */
   pickNotice: string | null;
+  skipped: SkippedFile[];
   result: BatchResult | null;
 }
 
 /** What the queue needs from the browser and the server, so that tests can stand in for them. */
 export interface QueueDeps {
-  api: Pick<typeof api, 'initUpload' | 'commitMoment' | 'announceMoments'>;
+  api: Pick<typeof api, 'findDuplicates' | 'initUpload' | 'commitMoment' | 'announceMoments'>;
   sendFile: typeof sendFile;
   withRetries: typeof withRetries;
   isFinal: typeof isFinal;
@@ -61,12 +75,14 @@ export interface QueueDeps {
   createThumbnail: (file: File) => Promise<PreparedThumbnail>;
   thumbnailMimeType: () => string;
   readTakenAt: (file: File) => Promise<TakenAt>;
+  md5: typeof md5;
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 }
 
 /** The parts of an upload that nobody sees. */
 interface Job {
   stop: AbortController;
+  takenAt: Promise<TakenAt>;
   prepared: Promise<Blob | null>;
   init?: InitUploadResponse;
   fileStored: boolean;
@@ -87,8 +103,22 @@ const EMPTY: QueueState = {
   posting: false,
   postedCount: 0,
   pickNotice: null,
+  skipped: [],
   result: null,
 };
+
+const same = (a: File, b: File) =>
+  a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
+
+/** The post that may be the same as this file, once its length is known too. */
+export function similarPost(item: UploadItem): UploadItem['similar'][number] | undefined {
+  return item.similar.find(
+    ({ durationSec }) =>
+      durationSec === null ||
+      item.durationSec === undefined ||
+      Math.abs(durationSec - item.durationSec) <= 1,
+  );
+}
 
 /**
  * Files on their way into the album. They are sent as soon as they are picked, so that choosing
@@ -102,12 +132,15 @@ export class UploadQueue {
   private state = EMPTY;
   private readonly listeners = new Set<() => void>();
   private readonly jobs = new Map<string, Job>();
+  private readonly md5s = new WeakMap<File, Promise<string>>();
+  private reading: Promise<unknown> = Promise.resolve();
   private preparing: Promise<unknown> = Promise.resolve();
   private nextId = 0;
   private sending = 0;
   private committing = false;
   private stopRequested = false;
   private failedInARow = 0;
+  private lastError: unknown;
   private posted: Array<{ id: string; type: MediaType; quiet: boolean }> = [];
 
   constructor(private readonly deps: QueueDeps) {}
@@ -122,8 +155,6 @@ export class UploadQueue {
   add(files: File[]): void {
     if (this.state.posting) return;
     const usable = files.filter((f) => !f.type || /^(image|video)\//.test(f.type));
-    const same = (a: File, b: File) =>
-      a.name === b.name && a.size === b.size && a.lastModified === b.lastModified;
     const fresh: File[] = [];
     for (const file of usable) {
       const known = [...this.state.items.map((item) => item.file), ...fresh];
@@ -144,34 +175,33 @@ export class UploadQueue {
       notices.push(`写真でも動画でもない${files.length - usable.length}件は、追加していません。`);
     }
 
-    const items = taken.map((file): UploadItem => {
-      const id = `file-${this.nextId++}`;
-      // One after the other: a phone runs out of memory when it opens many big photos at once.
-      const prepared = this.preparing.then(() => this.prepare(id, file));
-      this.preparing = prepared.catch(() => undefined);
-      this.jobs.set(id, {
-        stop: new AbortController(),
-        prepared,
-        fileStored: false,
-        thumbStored: false,
-        quiet: false,
-      });
-      return {
-        id,
-        file,
-        type: file.type.startsWith('video/') ? 'video' : 'photo',
-        status: 'waiting',
-        sentBytes: 0,
-        people: [],
-        caption: '',
-      };
-    });
+    this.failedInARow = 0;
+    const items = taken.map((file) => this.newItem(file, 'checking'));
     this.set({
       items: [...this.state.items, ...items],
+      // Picked again: it is looked at again.
+      skipped: this.state.skipped.filter((s) => !taken.some((file) => same(file, s.file))),
       pickNotice: notices.join('') || null,
       result: null,
     });
+    void this.check(items);
+  }
+
+  /** Adds a file although the album has it. */
+  addAnyway(id: string): void {
+    const skipped = this.state.skipped.find((s) => s.id === id);
+    if (!skipped || this.state.posting || this.state.items.length >= MAX_BATCH) return;
+    this.failedInARow = 0;
+    this.set({
+      items: [...this.state.items, this.newItem(skipped.file, 'waiting')],
+      skipped: this.state.skipped.filter((s) => s.id !== id),
+      result: null,
+    });
     this.run();
+  }
+
+  dismissSkipped(): void {
+    this.set({ skipped: [] });
   }
 
   remove(id: string): void {
@@ -240,7 +270,126 @@ export class UploadQueue {
     }
   }
 
+  private newItem(file: File, status: ItemStatus): UploadItem {
+    const id = `file-${this.nextId++}`;
+    // One after the other: a phone runs out of memory when it opens many big photos at once.
+    const takenAt = this.reading.then(() => this.deps.readTakenAt(file));
+    this.reading = takenAt.catch(() => undefined);
+    const prepared = this.preparing.then(() => this.prepare(id, file));
+    this.preparing = prepared.catch(() => undefined);
+    this.jobs.set(id, {
+      stop: new AbortController(),
+      takenAt,
+      prepared,
+      fileStored: false,
+      thumbStored: false,
+      quiet: false,
+    });
+    void takenAt.then((at) => this.update(id, { takenAt: at }));
+    return {
+      id,
+      file,
+      type: file.type.startsWith('video/') ? 'video' : 'photo',
+      status,
+      sentBytes: 0,
+      people: [],
+      caption: '',
+      similar: [],
+    };
+  }
+
+  /** Leaves out what is there already, byte for byte, and marks what may be. */
+  private async check(items: UploadItem[]): Promise<void> {
+    const matches = await this.matches(items);
+    const suspects: Array<{ id: string; stored: DuplicateMatches['same_size'] }> = [];
+    const clear: string[] = [];
+    const similar = new Map<string, UploadItem['similar']>();
+    for (const [i, { id, file }] of items.entries()) {
+      const { same_size: stored = [], same_time = [] } = matches[i] ?? {};
+      similar.set(
+        id,
+        same_time.map((s) => ({ imageUrl: s.image_url, durationSec: s.duration_sec })),
+      );
+      // Another size is another file, without reading it.
+      const twins = this.state.items.some((other) => other.id !== id && other.file.size === file.size);
+      if (stored.length > 0 || twins) suspects.push({ id, stored });
+      else clear.push(id);
+    }
+    this.edit([...similar.keys()], ({ id }) => ({ similar: similar.get(id) }));
+    this.edit(clear, () => ({ status: 'waiting' }));
+    this.run();
+
+    for (const { id, stored } of suspects) {
+      const twin = await this.twinOf(id, stored);
+      const item = this.state.items.find((i) => i.id === id);
+      if (!item) continue;
+      if (twin) {
+        this.drop(id);
+        this.set({ skipped: [...this.state.skipped, { id, file: item.file, ...twin }] });
+      } else {
+        this.update(id, { status: 'waiting' });
+        this.run();
+      }
+    }
+    // A batch of nothing but duplicates ends here.
+    this.run();
+  }
+
+  /** The very same file in the album, or picked before this one. */
+  private async twinOf(
+    id: string,
+    stored: DuplicateMatches['same_size'],
+  ): Promise<Pick<SkippedFile, 'imageUrl'> | undefined> {
+    const signal = this.jobs.get(id)?.stop.signal;
+    const at = this.state.items.findIndex((item) => item.id === id);
+    if (at < 0) return undefined;
+    const { file } = this.state.items[at];
+    const earlier = this.state.items.slice(0, at).filter((i) => i.file.size === file.size);
+    try {
+      const own = await this.md5Of(file, signal);
+      const inAlbum = stored.find((s) => s.md5 === own);
+      if (inAlbum) return { imageUrl: inAlbum.image_url };
+      for (const other of earlier) {
+        if ((await this.md5Of(other.file, signal)) === own) return { imageUrl: null };
+      }
+    } catch {
+      // Unreadable, or taken out meanwhile. Sending it will tell.
+    }
+    return undefined;
+  }
+
+  private md5Of(file: File, signal?: AbortSignal): Promise<string> {
+    const known = this.md5s.get(file) ?? this.deps.md5(file, signal);
+    this.md5s.set(file, known);
+    return known;
+  }
+
+  private async matches(items: UploadItem[]): Promise<DuplicateMatches[]> {
+    try {
+      const picked = await Promise.all(
+        items.map(async ({ id, file, type }) => {
+          const taken = await this.jobs.get(id)?.takenAt;
+          return {
+            size_bytes: file.size,
+            media_type: type,
+            captured_at: taken?.source === 'camera' ? taken.at : undefined,
+          };
+        }),
+      );
+      const tooLate = new Promise<never>((_, reject) => {
+        setTimeout(() => reject(new Error('too late')), CHECK_TIMEOUT_MS);
+      });
+      return await Promise.race([this.deps.api.findDuplicates(picked), tooLate]);
+    } catch {
+      // Without an answer everything is taken: a photo twice is better than one missing.
+      return [];
+    }
+  }
+
   private run(): void {
+    if (this.failedInARow >= MAX_FAILED_IN_A_ROW) {
+      for (const id of this.idsWith('waiting')) this.fail(id, this.lastError);
+    }
     while (this.sending < PARALLEL) {
       const next = this.state.items.find((item) => item.status === 'waiting');
       if (!next) break;
@@ -256,8 +405,6 @@ export class UploadQueue {
 
   private async prepare(id: string, file: File): Promise<Blob | null> {
     if (!this.jobs.has(id)) return null;
-    const takenAt = await this.deps.readTakenAt(file);
-    this.update(id, { takenAt });
     const { blob, durationSec } = await this.deps.createThumbnail(file);
     if (!this.jobs.has(id)) return null;
     this.update(id, { durationSec, previewUrl: blob && URL.createObjectURL(blob) });
@@ -294,6 +441,7 @@ export class UploadQueue {
         await sendFile(init, file, mimeType, progress, signal, again);
         job.fileStored = true;
       }
+      await job.takenAt;
       const thumb = await job.prepared;
       if (thumb && init.thumb && !job.thumbStored) {
         await withRetries(
@@ -309,9 +457,7 @@ export class UploadQueue {
       if (isFinal(err)) this.startOver(job);
       this.fail(id, err);
       this.failedInARow += 1;
-      if (this.failedInARow >= MAX_FAILED_IN_A_ROW) {
-        for (const waiting of this.idsWith('waiting')) this.fail(waiting, err);
-      }
+      this.lastError = err;
     }
   }
 
@@ -326,7 +472,7 @@ export class UploadQueue {
           await this.finish();
         } else if (item) {
           await this.commitOne(item);
-        } else if (this.state.items.some((i) => ['waiting', 'sending'].includes(i.status))) {
+        } else if (this.state.items.some((i) => ['checking', 'waiting', 'sending'].includes(i.status))) {
           return;
         } else {
           await this.finish();
@@ -384,7 +530,7 @@ export class UploadQueue {
     }
     const videos = posted.filter((p) => p.type === 'video').length;
     const result = { photos: posted.length - videos, videos, notification };
-    this.set({ result, postedCount: 0, ...(this.state.items.length === 0 && { caption: '' }) });
+    this.set({ result, skipped: [], postedCount: 0, ...(this.state.items.length === 0 && { caption: '' }) });
     this.onFinished(result);
   }
 

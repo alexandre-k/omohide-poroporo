@@ -63,6 +63,9 @@ export interface Progress {
 }
 
 export function sendProgress(items: UploadItem[]): Progress | null {
+  if (items.some((i) => i.status === 'checking')) {
+    return { label: 'もうアルバムにあるものがないか、調べています…', percent: 2, waiting: true };
+  }
   const active = items.filter((i) => i.status !== 'failed');
   if (!active.some((i) => i.status === 'waiting' || i.status === 'sending')) return null;
   const total = active.reduce((sum, i) => sum + i.file.size, 0);

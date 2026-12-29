@@ -111,6 +111,12 @@ pub trait StorageProvider: Send + Sync {
 
     async fn delete_object(&self, object_key: &str) -> Result<(), AppError>;
 
+    /// The MD5 of a stored file, in hex. None when the service does not know it, or the file is
+    /// gone.
+    async fn stored_md5(&self, _object_key: &str) -> Result<Option<String>, AppError> {
+        Ok(None)
+    }
+
     /// Brings the folders a person can browse in line with the database. Only Google Drive has
     /// such folders. Safe to repeat, and to interrupt.
     async fn sync_album(&self) -> Result<(), AppError> {
