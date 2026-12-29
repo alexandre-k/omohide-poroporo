@@ -174,12 +174,12 @@ async fn strangers_and_share_links_get_nothing() {
     )
     .await;
     let token = share["token"].as_str().unwrap();
-    let shared = call(
-        &album.app,
-        request("GET", &format!("/api/s/{token}"), &stranger),
-        Body::empty(),
-    )
-    .await;
+    let open = async |cookie: &str| {
+        let req = request("GET", &format!("/api/s/{token}"), cookie);
+        call(&album.app, req, Body::empty()).await
+    };
+    assert_eq!(open(&stranger).await.status(), StatusCode::FORBIDDEN);
+    let shared = open(&album.taro).await;
     assert_eq!(shared.status(), StatusCode::OK);
     let shared = text_of(shared).await;
     assert!(shared.contains("m-1"));

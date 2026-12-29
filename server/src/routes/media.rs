@@ -27,8 +27,8 @@ pub async fn get_media(
     Path(moment_id): Path<String>,
     Query(query): Query<MediaQuery>,
 ) -> Result<Response, AppError> {
-    // With a token everyone gets what a visitor gets, the family too. A link is for looking:
-    // saving the originals is for the family.
+    // A link is for looking, so with a token come the files without their position. The originals
+    // are saved from the album.
     if let Some(token) = &query.share
         && query.download.is_none()
     {
