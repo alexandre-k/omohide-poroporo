@@ -536,7 +536,6 @@ export const api = {
     query: MomentQuery,
     cursor: string | null,
     direction: Direction = 'older',
-    limit?: number,
   ): Promise<MomentPage> => {
     const params = new URLSearchParams({ order: query.order });
     if (query.people.length > 0) params.set('person', query.people.join(','));
@@ -545,7 +544,6 @@ export const api = {
     if (cursor) params.set('cursor', cursor);
     else if (query.before !== undefined) params.set('before', String(query.before));
     if (direction === 'newer') params.set('direction', direction);
-    if (limit) params.set('limit', String(limit));
     const page = await requestJson<MomentPageDto>(`/api/moments?${params}`);
     return {
       moments: page.moments.map(mapMomentDto),
