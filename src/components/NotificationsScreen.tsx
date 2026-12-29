@@ -127,7 +127,7 @@ export function NotificationsScreen({
                       <>があなたの{item.mediaLabel}にコメントしました</>
                     ) : (
                       <>
-                        {item.otherHearts > 0 && `ほか${item.otherHearts}人`}があなたの
+                        {item.otherHearts > 0 && ` ほか${item.otherHearts}人`}があなたの
                         {item.mediaLabel}にハートを送りました
                       </>
                     )}

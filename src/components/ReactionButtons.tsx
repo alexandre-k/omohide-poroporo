@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useReactions } from '../reactions';
 import { heartCount } from '../utils/reactions';
 import { Icon } from './Icon';
@@ -16,7 +16,7 @@ export function ReactionButtons({
   fullScreen = false,
 }: ReactionButtonsProps) {
   const { store, reactions } = useReactions(momentId);
-  const [saving, setSaving] = useState(false);
+  const saving = useRef(false);
   const [failed, setFailed] = useState(false);
 
   const hearted = reactions?.hearted ?? false;
@@ -25,15 +25,15 @@ export function ReactionButtons({
 
   const handleHeart = async () => {
     // A double tap counts as one.
-    if (saving) return;
-    setSaving(true);
+    if (saving.current) return;
+    saving.current = true;
     setFailed(false);
     try {
       await store.toggleHeart(momentId);
     } catch {
       setFailed(true);
     } finally {
-      setSaving(false);
+      saving.current = false;
     }
   };
 
