@@ -203,13 +203,6 @@ export default function App() {
     if (items.length > 0) setSharePayload(await momentShareSheet(items));
   };
 
-  const refreshCounts = () => {
-    void api
-      .getFamily()
-      .then((loaded) => setFamily(mapFamily(loaded)))
-      .catch(() => undefined);
-  };
-
   const handleMomentCreated = () => {
     // The post may belong anywhere in the lists, so they start over when they are next opened.
     timelinePager.markStale();
@@ -217,8 +210,10 @@ export default function App() {
   };
 
   const handleBatchPosted = (batch: BatchResult) => {
-    setMemoriesVersion((v) => v + 1);
-    refreshCounts();
+    void api
+      .getFamily()
+      .then((loaded) => setFamily(mapFamily(loaded)))
+      .catch(() => undefined);
     void api.getNotifications().then(setNotifications).catch(() => undefined);
     setToastBanner({
       title: `${currentUser?.shortName ?? ''}が${countLabel(batch.photos, batch.videos)}を追加しました`,
@@ -227,6 +222,13 @@ export default function App() {
   };
   uploadQueue.onPosted = handleMomentCreated;
   uploadQueue.onFinished = handleBatchPosted;
+
+  const refreshCounts = () => {
+    void api
+      .getFamily()
+      .then((loaded) => setFamily(mapFamily(loaded)))
+      .catch(() => undefined);
+  };
 
   const handleSaveOriginal = (moment: MomentItem) => {
     if (needsShareSheet()) setSaving(moment);
