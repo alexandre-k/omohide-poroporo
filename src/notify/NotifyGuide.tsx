@@ -26,7 +26,7 @@ export function NotifyGuide({ notify }: { notify: Notify }) {
   return (
     <TopDialog labelledBy={HEADING_ID} onClose={notify.close}>
       <div className="self-stretch w-full max-w-md bg-light-surface rounded-lg overflow-y-auto overscroll-contain flex flex-col">
-        <div className="flex justify-end px-gutter-sm pt-gutter-sm shrink-0">
+        <div className="relative z-10 flex justify-end px-gutter-sm pt-gutter-sm shrink-0">
           <button
             type="button"
             onClick={notify.close}
@@ -36,7 +36,8 @@ export function NotifyGuide({ notify }: { notify: Notify }) {
             とじる
           </button>
         </div>
-        <div className="flex flex-col gap-gutter-lg px-gutter-lg pb-24">
+        {/* The heading shares the line with the close button: on an iPhone every line counts. */}
+        <div className="-mt-10 flex flex-col gap-gutter-md px-gutter-lg pb-24">
           {notify.view === 'number' ? <NumberStep /> : <NextStep notify={notify} />}
         </div>
       </div>
@@ -48,7 +49,7 @@ function Heading({ children }: { children: ReactNode }) {
   return (
     <h2
       id={HEADING_ID}
-      className="font-headline text-[24px] leading-8 font-semibold text-light-on-surface text-balance"
+      className="pr-20 font-headline text-headline-md text-light-on-surface text-balance"
     >
       {children}
     </h2>

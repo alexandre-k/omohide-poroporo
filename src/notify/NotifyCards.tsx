@@ -3,7 +3,7 @@ import { Icon } from '../components/Icon';
 import type { Notify } from './useNotify';
 
 const CARD =
-  'p-gutter-lg flex flex-col gap-gutter-md bg-light-surface-container-low border border-light-outline-variant rounded-md animate-surface-enter';
+  'p-gutter-lg flex flex-col gap-gutter-md bg-light-surface-container rounded-lg animate-surface-enter';
 const START =
   'min-h-12 px-gutter-xl rounded-full bg-light-primary text-light-on-primary text-[17px] font-semibold';
 const QUIET = 'min-h-12 px-gutter-md text-[16px] text-light-on-surface-variant';

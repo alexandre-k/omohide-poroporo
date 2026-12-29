@@ -26,11 +26,11 @@ type Step =
   | { name: 'done'; book: MadeBook; file: File; url: string };
 
 const primaryButton =
-  'inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-light-primary';
+  'inline-flex items-center justify-center gap-gutter-xs min-h-12 px-gutter-xl rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-light-primary';
 const quietButton =
-  'inline-flex items-center justify-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant font-label text-label-lg hover:border-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+  'inline-flex items-center justify-center gap-gutter-xs min-h-12 px-gutter-xl rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant font-label text-label-lg hover:border-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
 const chip = (active: boolean) =>
-  `px-gutter-md py-gutter-xs rounded-full border font-label text-label-md whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+  `h-11 px-gutter-lg rounded-full border font-label text-label-md whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
     active
       ? 'bg-light-primary text-light-on-primary border-light-primary'
       : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary'
@@ -330,7 +330,7 @@ export function YearBookDialog({ onClose }: { onClose: () => void }) {
 
             {step.name === 'making' && (
               <div role="status" className="py-section flex flex-col items-center gap-gutter-lg">
-                <p className="font-title text-title-lg">フォトブックをつくっています</p>
+                <p className="font-headline text-headline-sm">フォトブックをつくっています</p>
                 <progress
                   value={step.done}
                   max={step.total}
@@ -464,7 +464,7 @@ function MomentTile({
         <button
           type="button"
           onClick={moment.type === 'video' ? onScene : onCover}
-          className="py-gutter-xs font-label text-label-md text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded"
+          className="min-h-11 font-label text-label-md text-light-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary rounded"
         >
           {moment.type === 'video' ? '場面を選ぶ' : '表紙にする'}
         </button>
@@ -479,7 +479,7 @@ function FinishedBook({ book, file, url }: { book: MadeBook; file: File; url: st
     <div className="py-section flex flex-col items-center gap-gutter-lg text-center">
       <Icon name="menu_book" size={48} className="text-light-primary" />
       <div role="status" className="flex flex-col gap-gutter-xs">
-        <p className="font-title text-title-lg">フォトブックができました</p>
+        <p className="font-headline text-headline-sm">フォトブックができました</p>
         <p className={`${noteText} tabular-nums`}>
           {book.pages}ページ · {Math.max(1, Math.round(file.size / 1_000_000))}MB
         </p>

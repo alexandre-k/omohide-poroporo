@@ -29,7 +29,7 @@ export function YearBookButton() {
       <button
         type="button"
         onClick={() => void handleOpen()}
-        className="inline-flex items-center gap-gutter-sm px-gutter-lg py-gutter-sm rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-lg hover:border-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+        className="inline-flex items-center gap-gutter-sm h-12 px-gutter-xl rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant font-label text-label-lg hover:border-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
       >
         <Icon name="menu_book" size={20} />
         <span>一年のフォトブックをつくる</span>
