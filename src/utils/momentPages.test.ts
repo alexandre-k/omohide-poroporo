@@ -230,3 +230,53 @@ test('a day with photos is gone to as asked, one without leads to the nearest da
   assert.equal(await goTo(2026, 0, 1), '8/9 0');
   assert.equal(await nearestDay(albumOf(), EVERYONE, new Date(2015, 0, 1)), null);
 });
+
+test('an edited post is replaced where it is, and a deleted one is gone from the count too', async () => {
+  const { pager, ids, answer } = fakeServer();
+  pager.show(EVERYONE);
+  await answer(0, page('abc', 'c1', 9));
+  pager.replace({ ...pager.getState().moments[1], caption: '海' });
+  pager.replace(post('not loaded'));
+  assert.deepEqual([ids(), pager.getState().moments[1].caption], ['abc', '海']);
+
+  pager.remove('b');
+  pager.remove('not loaded');
+  assert.deepEqual([ids(), pager.getState().total], ['ac', 8]);
+});
+
+test('an edited date moves a post to its place, and out of sight when that part is not loaded', async () => {
+  const at = (id: string, capturedAt: number, people = ['sora']) =>
+    ({ id, capturedAt, createdAt: 1, people }) as MomentItem;
+  const { pager, ids, answer } = fakeServer();
+  pager.show(SORA);
+  await answer(0, {
+    moments: [at('a', 90), at('b', 80), at('c', 70)],
+    nextCursor: 'c1',
+    total: 9,
+  });
+  pager.replace(at('a', 75));
+  assert.equal(ids(), 'bac');
+  // It will come with a later part.
+  pager.replace(at('a', 5));
+  assert.deepEqual([ids(), pager.getState().total], ['bc', 9]);
+  // Newer than a list that starts at some day: it is among those still to load on top.
+  pager.show({ ...SORA, before: 95 });
+  await answer(1, { moments: [at('b', 80), at('c', 70)], nextCursor: null, total: 9, newer: 3 });
+  pager.replace(at('b', 99));
+  assert.deepEqual([ids(), pager.getState().newer], ['c', 4]);
+  pager.show(SORA);
+  await answer(2, { moments: [at('b', 80), at('c', 70)], nextCursor: null, total: 9 });
+  // Not a photo of this person any more.
+  pager.replace(at('b', 80, ['taro']));
+  assert.deepEqual([ids(), pager.getState().total], ['c', 8]);
+});
+
+test('reloading asks for the same list again', async () => {
+  const { pager, ids, answer } = fakeServer();
+  pager.reload();
+  pager.show(EVERYONE);
+  await answer(0, page('ab', null, 2));
+  pager.reload();
+  await answer(1, page('b', null, 1));
+  assert.equal(ids(), 'b');
+});

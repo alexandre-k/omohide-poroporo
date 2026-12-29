@@ -1,4 +1,6 @@
 pub mod auth;
+pub mod deletes;
+pub mod edits;
 pub mod media;
 pub mod moments;
 pub mod notifications;
@@ -10,6 +12,8 @@ pub mod shares;
 mod album_folder_tests;
 #[cfg(test)]
 mod backup_tests;
+#[cfg(test)]
+mod change_tests;
 #[cfg(test)]
 mod direct_upload_tests;
 #[cfg(test)]
@@ -60,7 +64,8 @@ pub fn build_router(state: AppState) -> Router {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::RANGE]);
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::RANGE])
+        .expose_headers([header::CONTENT_DISPOSITION]);
 
     let router = Router::new()
         .route("/healthz", get(healthz))
@@ -73,7 +78,14 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/logout", post(auth::logout))
         // Family & albums
         .route("/api/family", get(moments::get_family))
-        .route("/api/albums/{member_id}", get(moments::get_album))
+        .route(
+            "/api/albums/{member_id}",
+            get(moments::get_album).delete(deletes::delete_album),
+        )
+        .route(
+            "/api/albums/{member_id}/deletion",
+            get(deletes::preview_album_deletion),
+        )
         .route(
             "/api/albums/{member_id}/subscription",
             patch(moments::toggle_album_subscription),
@@ -85,7 +97,9 @@ pub fn build_router(state: AppState) -> Router {
         )
         .route(
             "/api/moments/{id}",
-            get(moments::get_moment).delete(moments::delete_moment),
+            get(moments::get_moment)
+                .patch(edits::update_moment)
+                .delete(deletes::delete_moment),
         )
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
         // Hearts & comments
@@ -113,6 +127,10 @@ pub fn build_router(state: AppState) -> Router {
             post(notifications::mark_all_read),
         )
         .route(
+            "/api/notifications/{id}",
+            delete(deletes::delete_notification),
+        )
+        .route(
             "/api/notifications/{id}/read",
             post(notifications::mark_one_read),
         )
@@ -122,7 +140,11 @@ pub fn build_router(state: AppState) -> Router {
             patch(notifications::update_subscriber),
         )
         // Share links
-        .route("/api/shares", post(shares::create_share))
+        .route(
+            "/api/shares",
+            get(shares::list_shares).post(shares::create_share),
+        )
+        .route("/api/shares/{token}", delete(deletes::delete_share))
         .route("/api/s/{token}", get(shares::resolve_share))
         .layer(cors);
 

@@ -113,6 +113,46 @@ export class MomentPager {
     if (this.state !== NOTHING_YET) this.set(NOTHING_YET);
   }
 
+  /** Asks the server for the same list again, for changes too large to follow one by one. */
+  reload() {
+    const query = this.query;
+    this.reset();
+    if (query) this.show(query);
+  }
+
+  /** Puts an edited post in place of the old one, and where its date belongs. */
+  replace(moment: MomentItem) {
+    const old = this.state.moments.find((m) => m.id === moment.id);
+    if (!old) return;
+    const people = this.query?.people ?? [];
+    if (people.length > 0 && !people.some((id) => moment.people.includes(id))) {
+      this.remove(moment.id);
+      return;
+    }
+    if (moment.capturedAt === old.capturedAt || this.query?.order !== 'captured') {
+      const moments = this.state.moments.map((m) => (m === old ? moment : m));
+      this.set({ ...this.state, moments });
+      return;
+    }
+    const moments = this.state.moments.filter((m) => m !== old);
+    const place = moments.findIndex((m) => m.capturedAt < moment.capturedAt);
+    if (place === 0 && this.state.newer > 0) {
+      // Among the newer ones that are not loaded yet.
+      this.set({ ...this.state, moments, newer: this.state.newer + 1 });
+      return;
+    }
+    if (place >= 0) moments.splice(place, 0, moment);
+    // Older than everything here: it comes with a later part, if there is one.
+    else if (!this.state.hasMore) moments.push(moment);
+    this.set({ ...this.state, moments });
+  }
+
+  remove(id: string) {
+    const moments = this.state.moments.filter((m) => m.id !== id);
+    if (moments.length === this.state.moments.length) return;
+    this.set({ ...this.state, moments, total: this.state.total - 1 });
+  }
+
   /** Fetches the next part. Also the way to try again after a failure. */
   loadMore = () => {
     if (!this.query || !this.state.hasMore || this.state.status === 'loading') return;

@@ -1,17 +1,28 @@
-import { useCallback, useEffect, useState } from 'react';
-import { ApiError, api, mapFamily, type NotificationChannels } from './api/client';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import {
+  ApiError,
+  api,
+  mapFamily,
+  type MomentChange,
+  type NotificationChannels,
+} from './api/client';
 import { AppShell } from './components/AppShell';
+import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
+import { EditMomentModal } from './components/EditMomentModal';
 import { Icon } from './components/Icon';
 import { LoginScreen } from './components/LoginScreen';
 import { MediaLightboxModal } from './components/MediaLightboxModal';
 import { MemberAlbumsScreen } from './components/MemberAlbumsScreen';
 import { NotificationsScreen } from './components/NotificationsScreen';
+import { SaveOriginalModal } from './components/SaveOriginalModal';
 import { ShareSheetModal } from './components/ShareSheetModal';
 import { OnThisDaySection } from './components/OnThisDaySection';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
+import { albumDeletion, momentsDeletion } from './deletion';
 import { FamilyProvider } from './family';
 import type {
+  DeleteRequest,
   Family,
   FamilyMember,
   LightboxPayload,
@@ -23,7 +34,8 @@ import type {
   SubscriberDevice,
   ToastBanner,
 } from './types';
-import { MomentPager } from './utils/momentPages';
+import { MomentPager, neighbour } from './utils/momentPages';
+import { download, needsShareSheet } from './utils/saveOriginal';
 import { inOrder, isNarrowed, narrow, WHOLE_TIMELINE } from './utils/timelineView';
 
 export default function App() {
@@ -39,6 +51,7 @@ export default function App() {
 
   const [screen, setScreen] = useState<ScreenId>('timeline');
   const [currentUserId, setCurrentUserId] = useState<MemberId | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
   const [family, setFamily] = useState<Family | null>(null);
   const [timelinePager] = useState(() => new MomentPager(api.getMomentPage));
   const [albumPager] = useState(() => new MomentPager(api.getMomentPage));
@@ -51,6 +64,11 @@ export default function App() {
   const [toastBanner, setToastBanner] = useState<ToastBanner | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareSheetPayload | null>(null);
   const [lightboxPayload, setLightboxPayload] = useState<LightboxPayload | null>(null);
+  const [editing, setEditing] = useState<MomentItem | null>(null);
+  const [saving, setSaving] = useState<MomentItem | null>(null);
+  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
+  // The photos from past years load on their own, so an edit or a delete has them load again.
+  const [memoriesVersion, setMemoriesVersion] = useState(0);
 
   const loadAppData = useCallback(async () => {
     const [loadedFamily, loadedNotifs, loadedSubs] = await Promise.all([
@@ -103,6 +121,7 @@ export default function App() {
       if (me.authenticated && me.member && !me.needs_onboarding) {
         setNeedsOnboarding(false);
         setCurrentUserId(me.member.id);
+        setIsOwner(me.member.role === 'owner');
         await loadAppData();
         setAuthenticated(true);
         setScreen('timeline');
@@ -132,6 +151,7 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
+  const me = useMemo(() => ({ id: currentUserId ?? '', isOwner }), [currentUserId, isOwner]);
   const currentUser = family?.members.find((m) => m.id === currentUserId);
   const unreadCount = notifications.filter((n) => n.unread).length;
   const activeSubscriberCount = subscribers.filter((s) => s.enabled).length;
@@ -244,6 +264,81 @@ export default function App() {
     }
   };
 
+  const refreshCounts = () => {
+    void api
+      .getFamily()
+      .then((loaded) => setFamily(mapFamily(loaded)))
+      .catch(() => undefined);
+  };
+
+  const handleSaveOriginal = (moment: MomentItem) => {
+    if (needsShareSheet()) setSaving(moment);
+    else download(moment);
+  };
+
+  const handleSaveMoment = async (moment: MomentItem, change: MomentChange) => {
+    const saved = await api.updateMoment(moment.id, change);
+    for (const pager of [timelinePager, albumPager, lightboxPayload?.pager]) pager?.replace(saved);
+    setLightboxPayload((prev) => prev && { ...prev, moment: saved });
+    if (change.people || change.captured_at !== undefined) {
+      // It may belong in a list, or a part of one, that is not here.
+      timelinePager.markStale();
+      albumPager.markStale();
+    }
+    setMemoriesVersion((v) => v + 1);
+    if (change.people) {
+      refreshCounts();
+      void api.getNotifications().then(setNotifications).catch(() => undefined);
+    }
+  };
+
+  const handleMomentDeleted = (id: string) => {
+    // The full-screen view goes on with the photo next to the deleted one.
+    if (lightboxPayload?.moment.id === id) {
+      const { pager } = lightboxPayload;
+      const next = neighbour(pager.getState(), id, 1) ?? neighbour(pager.getState(), id, -1);
+      setLightboxPayload(next && { ...lightboxPayload, moment: next, showComments: false });
+      pager.remove(id);
+    }
+    timelinePager.remove(id);
+    albumPager.remove(id);
+    setNotifications((prev) => prev.filter((n) => n.momentId !== id));
+    setMemoriesVersion((v) => v + 1);
+    refreshCounts();
+  };
+
+  const handleRequestDeleteMoments = (items: MomentItem[]) => {
+    if (!family) return;
+    const mine = items.filter((m) => isOwner || m.authorId === currentUserId);
+    if (mine.length === 0) return;
+    const albumNames = family.members
+      .filter((member) => mine.some((m) => m.people.includes(member.id)))
+      .map((member) => member.shortName);
+    setDeleteRequest(
+      momentsDeletion(
+        mine,
+        items.length - mine.length,
+        albumNames,
+        family.storesInDrive,
+        handleMomentDeleted,
+      ),
+    );
+  };
+
+  /** Asks the server what would go, because the timeline here may not hold the whole album. */
+  const handleRequestDeleteAlbum = async (member: FamilyMember) => {
+    const preview = await api.getAlbumDeletion(member.id);
+    setDeleteRequest(
+      albumDeletion(member, preview, family?.storesInDrive ?? false, () => {
+        setMemoriesVersion((v) => v + 1);
+        timelinePager.markStale();
+        albumPager.reload();
+        // Deleted either way; at worst the page shows it only after a reload.
+        return loadAppData().catch(() => undefined);
+      }),
+    );
+  };
+
   const handleMarkAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
     try {
@@ -317,6 +412,7 @@ export default function App() {
     setCurrentUserId(null);
     timelinePager.reset();
     albumPager.reset();
+    setIsOwner(false);
     setNotifications([]);
     setSubscribers([]);
     setScreen('login');
@@ -369,7 +465,7 @@ export default function App() {
   );
 
   return (
-    <FamilyProvider family={family}>
+    <FamilyProvider family={family} me={me}>
       <AppShell
         activeScreen={screen === 'login' ? 'timeline' : screen}
         currentUser={currentUser}
@@ -391,6 +487,7 @@ export default function App() {
       >
         {screen === 'timeline' && !isNarrowed(timelineView) && !timelineView.jump && (
           <OnThisDaySection
+            key={memoriesVersion}
             onOpenLightbox={(items, index) =>
               setLightboxPayload({ moment: items[index], pager: MomentPager.holding(items) })
             }
@@ -411,6 +508,9 @@ export default function App() {
               setLightboxPayload({ moment, pager: timelinePager, showComments: true })
             }
             onShareMoments={(items) => void handleShareMoments(items)}
+            onSaveMoment={handleSaveOriginal}
+            onEditMoment={setEditing}
+            onDeleteMoments={handleRequestDeleteMoments}
           />
         )}
 
@@ -426,6 +526,8 @@ export default function App() {
             onOpenLightbox={(moment, titleOverride) =>
               setLightboxPayload({ moment, pager: albumPager, titleOverride })
             }
+            onDeleteMoments={handleRequestDeleteMoments}
+            onDeleteAlbum={handleRequestDeleteAlbum}
           />
         )}
 
@@ -450,6 +552,10 @@ export default function App() {
             onMarkAllRead={() => void handleMarkAllRead()}
             onOpenNotification={handleOpenNotification}
             onToggleSubscriber={(id) => void handleToggleSubscriber(id)}
+            onRequestDelete={setDeleteRequest}
+            onNotificationDeleted={(id) =>
+              setNotifications((prev) => prev.filter((n) => n.id !== id))
+            }
             onToggleMemories={(id) => void handleToggleMemories(id)}
             onLogout={() => void handleLogout()}
           />
@@ -469,7 +575,24 @@ export default function App() {
             setLightboxPayload({ ...lightboxPayload, moment, showComments: false })
           }
           onShareMoment={(moment) => void handleShareMoments([moment])}
+          onSaveMoment={handleSaveOriginal}
+          onEditMoment={setEditing}
+          onDeleteMoment={(moment) => handleRequestDeleteMoments([moment])}
         />
+      )}
+
+      {saving && <SaveOriginalModal moment={saving} onClose={() => setSaving(null)} />}
+
+      {editing && (
+        <EditMomentModal
+          moment={editing}
+          onSave={(change) => handleSaveMoment(editing, change)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+
+      {deleteRequest && (
+        <ConfirmDeleteModal request={deleteRequest} onClose={() => setDeleteRequest(null)} />
       )}
     </FamilyProvider>
   );

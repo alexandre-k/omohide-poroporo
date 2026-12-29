@@ -16,6 +16,8 @@ interface MemberAlbumsScreenProps {
   onShareAlbum: (member: FamilyMember) => void;
   onShareMoments: (items: MomentItem[]) => void;
   onOpenLightbox: (moment: MomentItem, titleOverride?: string) => void;
+  onDeleteMoments: (items: MomentItem[]) => void;
+  onDeleteAlbum: (member: FamilyMember) => Promise<void>;
 }
 
 export function MemberAlbumsScreen({
@@ -27,16 +29,22 @@ export function MemberAlbumsScreen({
   onShareAlbum,
   onShareMoments,
   onOpenLightbox,
+  onDeleteMoments,
+  onDeleteAlbum,
 }: MemberAlbumsScreenProps) {
-  const { name: familyName, members, momentCount, byId } = useFamily();
+  const { name: familyName, members, momentCount, byId, me, canChange } = useFamily();
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
   const [selectMode, setSelectMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [chosenIds, setSelectedIds] = useState<string[]>([]);
+  const [askingForAlbum, setAskingForAlbum] = useState(false);
+  const [albumError, setAlbumError] = useState(false);
 
   const activeMember = activeMemberId ? byId.get(activeMemberId) : undefined;
 
   const pages = useMomentPages(pager);
   const { moments, hasMore } = pages;
+  // What was deleted meanwhile is not selected any more.
+  const selectedIds = chosenIds.filter((id) => moments.some((m) => m.id === id));
 
   // Before the browser paints, so that another person's photos never flash up.
   useLayoutEffect(() => {
@@ -52,6 +60,7 @@ export function MemberAlbumsScreen({
     setMediaFilter('all');
     setSelectMode(false);
     setSelectedIds([]);
+    setAlbumError(false);
     onSelectMember(null);
   };
 
@@ -65,7 +74,7 @@ export function MemberAlbumsScreen({
   const togglePhotoSelection = (id: string) => {
     setSelectedIds((prev) => {
       if (prev.includes(id)) return prev.filter((item) => item !== id);
-      if (prev.length >= 5) return prev;
+      if (selectedIds.length >= 5) return prev;
       return [...prev, id];
     });
   };
@@ -73,6 +82,22 @@ export function MemberAlbumsScreen({
   const handleShareSelected = () => {
     const items = moments.filter((m) => selectedIds.includes(m.id));
     if (items.length > 0) onShareMoments(items);
+  };
+
+  const selectedItems = moments.filter((m) => selectedIds.includes(m.id));
+  const canDeleteSelected = selectedItems.some((m) => canChange(m.authorId));
+  const handleDeleteSelected = () => onDeleteMoments(selectedItems);
+
+  const handleDeleteAlbum = async (member: FamilyMember) => {
+    setAskingForAlbum(true);
+    setAlbumError(false);
+    try {
+      await onDeleteAlbum(member);
+    } catch {
+      setAlbumError(true);
+    } finally {
+      setAskingForAlbum(false);
+    }
   };
 
   if (!activeMember) {
@@ -366,20 +391,52 @@ export function MemberAlbumsScreen({
 
       <LoadMore pages={pages} onLoadMore={pager.loadMore} />
 
+      {/* At the end of the page, away from everyday taps */}
+      {me.isOwner && activeMember.photoCount + activeMember.videoCount > 0 && (
+        <div className="flex flex-col items-center gap-gutter-sm pt-gutter-lg border-t border-light-outline-variant">
+          <button
+            type="button"
+            disabled={askingForAlbum}
+            onClick={() => void handleDeleteAlbum(activeMember)}
+            className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full text-light-error border border-light-outline-variant font-label text-label-md hover:border-light-error disabled:opacity-45 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
+          >
+            <Icon name="delete" size={16} />
+            <span>このアルバムを削除</span>
+          </button>
+          {albumError && (
+            <p role="alert" className="font-body text-body-sm text-light-error">
+              アルバムの内容を確認できませんでした。もう一度お試しください。
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Floating Multi-Select Share Bar */}
       {selectMode && selectedIds.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full px-gutter-lg py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
           <span className="font-label text-label-md tabular-nums whitespace-nowrap">
-            {selectedIds.length}枚選択中（最大5枚）
+            {selectedIds.length}/5件を選択中
           </span>
-          <button
-            type="button"
-            onClick={handleShareSelected}
-            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
-          >
-            <Icon name="ios_share" size={16} />
-            <span>共有</span>
-          </button>
+          <div className="flex items-center gap-gutter-sm">
+            {canDeleteSelected && (
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 transition-colors whitespace-nowrap"
+              >
+                <Icon name="delete" size={16} />
+                <span>削除</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleShareSelected}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
+            >
+              <Icon name="ios_share" size={16} />
+              <span>共有</span>
+            </button>
+          </div>
         </div>
       )}
     </section>
