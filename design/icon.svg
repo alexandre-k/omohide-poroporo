@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+<defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#C2523F"/><stop offset="1" stop-color="#983224"/></linearGradient></defs>
+<rect width="512" height="512" rx="112" fill="url(#g)"/>
+<g transform="translate(256 256) scale(1.02) translate(-256 -280)">
+<path d="M256 170 C224 118 164 104 118 126 C92 138 80 160 80 188 L80 276 C80 304 92 319 116 330 C174 356 228 382 256 424 C284 382 338 356 396 330 C420 319 432 304 432 276 L432 188 C432 160 420 138 394 126 C348 104 288 118 256 170 Z" fill="#6F2015" transform="translate(0 28)"/>
+<path d="M256 170 C224 118 164 104 118 126 C92 138 80 160 80 188 L80 276 C80 304 92 319 116 330 C174 356 228 382 256 424 C284 382 338 356 396 330 C420 319 432 304 432 276 L432 188 C432 160 420 138 394 126 C348 104 288 118 256 170 Z" fill="#FDB5A8" transform="translate(0 17)"/>
+<path d="M256 170 C224 118 164 104 118 126 C92 138 80 160 80 188 L80 276 C80 304 92 319 116 330 C174 356 228 382 256 424 C284 382 338 356 396 330 C420 319 432 304 432 276 L432 188 C432 160 420 138 394 126 C348 104 288 118 256 170 Z" fill="#FFF8F6"/>
+<path d="M256 170 L256 424 C284 382 338 356 396 330 C420 319 432 304 432 276 L432 188 C432 160 420 138 394 126 C348 104 288 118 256 170 Z" fill="#FFE6E0"/>
+<clipPath id="a">
+<path d="M116 176 C150 158 192 164 222 190 L222 328 C190 308 154 292 116 278 Z"/></clipPath>
+<clipPath id="b">
+<path d="M396 176 C362 158 320 164 290 190 L290 328 C322 308 358 292 396 278 Z"/></clipPath>
+<g clip-path="url(#a)">
+<rect x="110" y="150" width="120" height="190" fill="#F3B65B"/>
+<circle cx="188" cy="211" r="19" fill="#FFF8F6"/>
+<path d="M100 262 C124 226 152 228 172 252 C188 270 206 268 230 256 V340 H100 Z" fill="#B84A39"/>
+</g>
+<g clip-path="url(#b)">
+<rect x="280" y="150" width="120" height="190" fill="#F2A091"/>
+<circle cx="357" cy="205" r="18" fill="#FFF8F6"/>
+<path d="M326 340 V262 a31 31 0 0 1 62 0 V340 Z" fill="#FFF8F6"/>
+<circle cx="318" cy="238" r="14" fill="#983224"/>
+<path d="M296 340 V280 a22 22 0 0 1 44 0 V340 Z" fill="#983224"/>
+</g>
+<path d="M256 172 V420" stroke="#983224" stroke-opacity=".9" stroke-width="7" stroke-linecap="round"/>
+</g>
+</svg>
