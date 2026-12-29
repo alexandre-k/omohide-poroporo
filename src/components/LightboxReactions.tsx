@@ -28,7 +28,7 @@ export function LightboxReactions({ momentId, startWithComments = false }: Light
         fullScreen
       />
       {names && (
-        <p className="font-body text-body-md text-light-inverse-on-surface/85 truncate">
+        <p className="font-body text-body-sm text-light-inverse-on-surface/85 truncate">
           {names} がハートを送りました
         </p>
       )}

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import type { LightboxPayload, MomentItem } from '../types';
 import { neighbour } from '../utils/momentPages';
 import { useMomentPages } from '../utils/useMomentPages';
@@ -20,6 +20,32 @@ interface MediaLightboxModalProps {
 
 /** How many posts before the first or the last loaded one the next part is fetched. */
 const LOAD_AHEAD = 5;
+
+const BUTTON =
+  'inline-flex items-center justify-center h-11 rounded-full text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary';
+const ROUND_BUTTON = `${BUTTON} w-11 bg-light-inverse-on-surface/15`;
+const STEP_BUTTON = `${BUTTON} gap-gutter-xs px-gutter-lg font-label text-label-lg disabled:opacity-40`;
+
+/** The small picture from the timeline fills the wait for the original, and stands in for one
+ * that this browser cannot show. */
+function Photo({ moment }: { moment: MomentItem }) {
+  const [failed, setFailed] = useState(false);
+  const layer = 'absolute inset-0 w-full h-full object-contain';
+  return (
+    <div className="relative w-full h-full lg:max-w-5xl">
+      <SafeImage src={moment.imageUrl} alt={failed ? moment.title : ''} className={layer} />
+      {!failed && (
+        <img
+          src={moment.mediaUrl}
+          alt={moment.title}
+          referrerPolicy="no-referrer"
+          onError={() => setFailed(true)}
+          className={layer}
+        />
+      )}
+    </div>
+  );
+}
 
 export function MediaLightboxModal({
   payload,
@@ -69,12 +95,12 @@ export function MediaLightboxModal({
       className="fixed inset-0 z-50 bg-light-inverse-surface text-light-inverse-on-surface flex flex-col justify-between"
     >
       {/* Top Bar */}
-      <header className="relative z-10 flex items-center justify-between gap-gutter-md px-page-margin py-gutter-md bg-light-inverse-surface/95 border-b border-light-inverse-on-surface/15">
+      <header className="relative z-10 flex items-center justify-between gap-gutter-md px-gutter-md py-gutter-sm">
         <button
           type="button"
           onClick={onClose}
           aria-label="全画面表示を閉じる"
-          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+          className={ROUND_BUTTON}
         >
           <Icon name="close" size={22} />
         </button>
@@ -82,7 +108,7 @@ export function MediaLightboxModal({
         <div className="flex flex-col items-center text-center min-w-0">
           <span
             id="lightbox-title"
-            className="font-title text-title-sm text-light-inverse-on-surface truncate max-w-[200px] sm:max-w-sm"
+            className="font-title text-title-sm text-light-inverse-on-surface truncate max-w-full"
           >
             {payload.titleOverride ?? activeItem.authorName}
           </span>
@@ -96,7 +122,7 @@ export function MediaLightboxModal({
             type="button"
             onClick={() => onShareMoment(activeItem)}
             aria-label="この思い出を共有"
-            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+            className={ROUND_BUTTON}
           >
             <Icon name="ios_share" size={20} />
           </button>
@@ -106,14 +132,14 @@ export function MediaLightboxModal({
             onSave={() => onSaveMoment(activeItem)}
             onEdit={() => onEditMoment(activeItem)}
             onDelete={() => onDeleteMoment(activeItem)}
-            buttonClassName="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+            buttonClassName={ROUND_BUTTON}
             iconSize={22}
           />
         </div>
       </header>
 
       {/* Center Media Stage */}
-      <div className="relative flex-1 min-h-0 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex items-center justify-center lg:px-gutter-xl overflow-hidden">
         {activeItem.type === 'video' ? (
           <video
             key={activeItem.id}
@@ -121,23 +147,25 @@ export function MediaLightboxModal({
             poster={activeItem.imageUrl}
             controls
             playsInline
-            className="max-h-full max-w-full lg:max-w-4xl w-full object-contain rounded-md bg-black"
+            className="w-full h-full lg:max-w-5xl object-contain"
           />
         ) : (
-          <SafeImage
-            src={activeItem.mediaUrl}
-            alt={activeItem.title}
-            className="max-h-full max-w-full lg:max-w-4xl w-full object-contain rounded-md"
-          />
+          <Photo key={activeItem.id} moment={activeItem} />
         )}
       </div>
 
       {/* Bottom Caption & Prev/Next Bar */}
-      <footer className="px-page-margin py-gutter-lg bg-light-inverse-surface/95 border-t border-light-inverse-on-surface/15">
-        <div className="max-w-3xl mx-auto flex flex-col gap-gutter-md">
-          <p className="font-body text-body-md text-light-inverse-on-surface text-pretty text-center sm:text-left">
-            {activeItem.caption}
-          </p>
+      <footer className="px-page-margin pt-gutter-md pb-gutter-sm">
+        <div className="max-w-3xl mx-auto flex flex-col gap-gutter-sm">
+          {activeItem.caption && (
+            // A long one scrolls, so that it never pushes the photo off the screen.
+            <p
+              key={activeItem.id}
+              className="max-h-18 overflow-y-auto overscroll-contain font-body text-body-md text-light-inverse-on-surface text-pretty"
+            >
+              {activeItem.caption}
+            </p>
+          )}
 
           <LightboxReactions
             key={activeItem.id}
@@ -145,14 +173,14 @@ export function MediaLightboxModal({
             startWithComments={payload.showComments}
           />
 
-          <div className="flex items-center justify-between gap-gutter-md">
+          <div className="-mx-gutter-sm flex items-center justify-between gap-gutter-md">
             <button
               type="button"
               onClick={() => previous && onMomentChange(previous)}
               disabled={!previous}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+              className={STEP_BUTTON}
             >
-              <Icon name="chevron_left" size={18} />
+              <Icon name="chevron_left" size={22} />
               <span>前へ</span>
             </button>
 
@@ -164,10 +192,10 @@ export function MediaLightboxModal({
               type="button"
               onClick={() => next && onMomentChange(next)}
               disabled={!next}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 disabled:opacity-40 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+              className={STEP_BUTTON}
             >
               <span>次へ</span>
-              <Icon name="chevron_right" size={18} />
+              <Icon name="chevron_right" size={22} />
             </button>
           </div>
         </div>
