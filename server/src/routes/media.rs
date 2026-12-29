@@ -10,6 +10,8 @@ use crate::{
 };
 use axum_extra::extract::cookie::CookieJar;
 
+use super::shared_media;
+
 #[derive(Debug, Deserialize)]
 pub struct MediaQuery {
     pub variant: Option<String>,
@@ -25,20 +27,17 @@ pub async fn get_media(
     Path(moment_id): Path<String>,
     Query(query): Query<MediaQuery>,
 ) -> Result<Response, AppError> {
-    // Allow access either via authenticated family session OR valid share token.
-    let session = load_session_from_jar(&state, &jar).await?;
-    let authed = session.and_then(|s| s.member).is_some();
-
-    // A link is for looking. Saving the originals is for the family.
-    if !authed && query.download.is_some() {
-        return Err(AppError::Unauthorized("Authentication required".into()));
+    // With a token everyone gets what a visitor gets, the family too. A link is for looking:
+    // saving the originals is for the family.
+    if let Some(token) = &query.share
+        && query.download.is_none()
+    {
+        let thumb = query.variant.as_deref() == Some("thumb");
+        return shared_media::get(&state, token, &moment_id, thumb, &headers).await;
     }
-    if !authed {
-        let token = query
-            .share
-            .as_deref()
-            .ok_or_else(|| AppError::Unauthorized("Authentication required".into()))?;
-        verify_share_allows_moment(&state, token, &moment_id).await?;
+    let session = load_session_from_jar(&state, &jar).await?;
+    if session.and_then(|s| s.member).is_none() {
+        return Err(AppError::Unauthorized("Authentication required".into()));
     }
 
     let moment = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
@@ -65,57 +64,4 @@ pub async fn get_media(
         .storage
         .read_object_response(key, mime, range_header, file_name.as_deref())
         .await
-}
-
-async fn verify_share_allows_moment(
-    state: &AppState,
-    token: &str,
-    moment_id: &str,
-) -> Result<(), AppError> {
-    let row: Option<(String, String, Option<i64>, Option<i64>)> = sqlx::query_as(
-        "SELECT scope, target_ids_json, expires_at, revoked_at FROM share_links WHERE token = ?",
-    )
-    .bind(token)
-    .fetch_optional(&state.db)
-    .await?;
-
-    let (scope, target_ids_json, expires_at, revoked_at) =
-        row.ok_or_else(|| AppError::Forbidden("Invalid share link".into()))?;
-
-    if revoked_at.is_some() {
-        return Err(AppError::Forbidden("Share link has been revoked".into()));
-    }
-    if let Some(exp) = expires_at
-        && exp < chrono::Utc::now().timestamp()
-    {
-        return Err(AppError::Forbidden("Share link has expired".into()));
-    }
-
-    let targets: Vec<String> = serde_json::from_str(&target_ids_json).unwrap_or_default();
-    let allowed = match scope.as_str() {
-        "moment" | "bundle" => targets.iter().any(|id| id == moment_id),
-        "album" => {
-            if let Some(member_id) = targets.first() {
-                let exists: Option<(i64,)> = sqlx::query_as(
-                    "SELECT 1 FROM moment_people WHERE moment_id = ? AND member_id = ?",
-                )
-                .bind(moment_id)
-                .bind(member_id)
-                .fetch_optional(&state.db)
-                .await?;
-                exists.is_some()
-            } else {
-                false
-            }
-        }
-        _ => false,
-    };
-
-    if !allowed {
-        return Err(AppError::Forbidden(
-            "Share link does not cover this media".into(),
-        ));
-    }
-
-    Ok(())
 }

@@ -1,3 +1,4 @@
+import type { SharedMoments } from '../shared/sharedLink';
 import type {
   Family,
   FamilyMember,
@@ -297,7 +298,7 @@ export interface Problem {
 export interface ShareResponse {
   token: string;
   url: string;
-  expires_at: number | null;
+  expires_at: number;
 }
 
 function formatDuration(sec?: number | null): string | undefined {
@@ -547,6 +548,8 @@ export const api = {
     people: MemberId[];
     caption: string;
     captured_at?: number;
+    /** Only the date of the file, which is good for sorting but is no memory. */
+    date_is_guess?: boolean;
     notify_subscribers: boolean;
   }) =>
     mapMomentDto(
@@ -631,6 +634,8 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify(patch),
     }),
+  getShared: (token: string) =>
+    requestJson<SharedMoments>(`/api/s/${encodeURIComponent(token)}`),
   getShares: async () => (await requestJson<ShareDto[]>('/api/shares')).map(mapShareDto),
   deleteShare: (token: string) =>
     requestJson<{ ok: boolean }>(`/api/shares/${encodeURIComponent(token)}`, {

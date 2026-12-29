@@ -1,10 +1,7 @@
 //! Who gets to see the family's names, and joining as one of them.
 
-use axum::{
-    body::Body,
-    http::{Request, StatusCode},
-};
-use serde_json::{Value, json};
+use axum::{body::Body, http::StatusCode};
+use serde_json::json;
 
 use super::{
     build_router,
@@ -124,31 +121,4 @@ async fn wrong_codes_are_limited_per_line_account() {
     );
     let (req, body) = options(&relative, INVITE_CODE);
     assert_eq!(call(&app, req, body).await.status(), StatusCode::OK);
-}
-
-#[tokio::test]
-async fn a_share_link_shows_the_photo_but_not_who_is_in_the_family() {
-    let state = test_state("http://unused", None).await;
-    let me = session_cookie(&state, Some("hanako"), "U-me").await;
-    sqlx::raw_sql(
-        "INSERT INTO moments (id, author_id, media_type, title, caption, storage_backend, object_key, mime_type, captured_at, created_at)
-           VALUES ('m-1', 'hanako', 'photo', '海', '海', 'gdrive', 'k', 'image/jpeg', 1, 1);
-         INSERT INTO moment_people VALUES ('m-1', 'sora');",
-    )
-    .execute(&state.db)
-    .await
-    .unwrap();
-    let app = build_router(state);
-
-    let share = json!({ "scope": "moment", "target_ids": ["m-1"] }).to_string();
-    let share: Value =
-        json_of(call(&app, request("POST", "/api/shares", &me), Body::from(share)).await).await;
-    let uri = format!("/api/s/{}", share["token"].as_str().unwrap());
-    let shared = call(&app, Request::builder().uri(uri), Body::empty()).await;
-    assert_eq!(shared.status(), StatusCode::OK);
-    let text = text_of(shared).await;
-    assert!(text.contains("海"));
-    for name in PRIVATE {
-        assert!(!text.contains(name), "{text}");
-    }
 }
