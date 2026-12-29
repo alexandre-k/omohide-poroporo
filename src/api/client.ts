@@ -547,6 +547,8 @@ export const api = {
     people: MemberId[];
     caption: string;
     captured_at?: number;
+    /** Only the date of the file, which is good for sorting but is no memory. */
+    date_is_guess?: boolean;
     notify_subscribers: boolean;
   }) =>
     mapMomentDto(
