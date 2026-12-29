@@ -29,6 +29,7 @@ interface MemberAlbumsScreenProps {
   onDeleteMoments: (items: MomentItem[]) => void;
   onDeleteAlbum: (member: FamilyMember) => Promise<void>;
   onOpenSlideshow: () => void;
+  onOpenFamily: () => void;
 }
 
 export function MemberAlbumsScreen({
@@ -43,6 +44,7 @@ export function MemberAlbumsScreen({
   onDeleteMoments,
   onDeleteAlbum,
   onOpenSlideshow,
+  onOpenFamily,
 }: MemberAlbumsScreenProps) {
   const { members, momentCount, byId, me, canChange } = useFamily();
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
@@ -193,13 +195,23 @@ export function MemberAlbumsScreen({
         </div>
 
         {/* Shared Account Summary Strip */}
-        <div className="bg-light-surface-container rounded-lg px-gutter-lg py-gutter-md">
+        <div className="bg-light-surface-container rounded-lg px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-sm flex-wrap">
           <div className="flex items-center gap-gutter-sm">
             <Icon name="auto_awesome" size={20} className="text-light-primary" />
             <span className="font-body text-body-md text-light-on-surface tabular-nums">
               家族{members.length}人 · {momentCount}件の思い出
             </span>
           </div>
+          {me.isOwner && (
+            <button
+              type="button"
+              onClick={onOpenFamily}
+              className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-lowest text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            >
+              <Icon name="group" size={20} />
+              <span className="font-label text-label-md">家族を編集</span>
+            </button>
+          )}
         </div>
 
         <YearBookButton />

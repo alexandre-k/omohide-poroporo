@@ -2,12 +2,13 @@ use anyhow::Result;
 use chrono::Utc;
 use serde::{Deserialize, Serialize};
 use sqlx::{
-    SqlitePool,
+    SqliteConnection, SqliteExecutor, SqlitePool,
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
 };
 use std::str::FromStr;
+use uuid::Uuid;
 
-use crate::family::FamilyMember;
+use crate::family::{FamilyMember, FamilyRole, parse_members};
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct MemberRow {
@@ -21,7 +22,10 @@ pub struct MemberRow {
     pub avatar_url: String,
     pub cover_url: String,
     pub can_login: bool,
+    /// Off the list. The row stays for the photos, comments and the LINE account that belong to it.
     pub retired: bool,
+    /// When an owner took them off the list in the album.
+    pub removed_at: Option<i64>,
     pub created_at: i64,
 }
 
@@ -31,6 +35,14 @@ impl MemberRow {
         self.id == made_by || self.role == "owner"
     }
 
+    pub fn family_role(&self) -> FamilyRole {
+        match (self.can_login, self.role.as_str()) {
+            (false, _) => FamilyRole::Album,
+            (true, "owner") => FamilyRole::Owner,
+            (true, _) => FamilyRole::Member,
+        }
+    }
+
     pub fn full_or_short_name(&self) -> &str {
         if self.full_name.is_empty() {
             &self.short_name
@@ -38,6 +50,14 @@ impl MemberRow {
             &self.full_name
         }
     }
+}
+
+/// What somebody typed as a person's names, tidied up.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Names {
+    pub short: String,
+    /// Empty when it was left out.
+    pub full: String,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -83,7 +103,8 @@ pub struct MomentRow {
     pub camera: Option<String>,
 }
 
-pub async fn init_pool(database_url: &str, family: &[FamilyMember]) -> Result<SqlitePool> {
+/// `family_setting` is what `FAMILY_MEMBERS` says, if it is still there.
+pub async fn init_pool(database_url: &str, family_setting: Option<&str>) -> Result<SqlitePool> {
     let options = SqliteConnectOptions::from_str(database_url)?
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
@@ -94,10 +115,61 @@ pub async fn init_pool(database_url: &str, family: &[FamilyMember]) -> Result<Sq
         .connect_with(options)
         .await?;
 
-    sqlx::migrate!("./migrations").run(&pool).await?;
-    sync_members(&pool, family).await?;
+    prepare_family(&pool, family_setting).await?;
 
     Ok(pool)
+}
+
+/// Migrates, and hands the family over from the setting to the album.
+///
+/// `FAMILY_MEMBERS` is applied one last time. From then on the album keeps the list and the
+/// setting is ignored, whatever it says, so that nobody whom an owner removed comes back with the
+/// next start. An album without either has no one in it: `found_album` takes its first owner.
+async fn prepare_family(pool: &SqlitePool, setting: Option<&str>) -> Result<()> {
+    // A mistake in the setting has to show before anything in the database changes.
+    let family = match (setting, keeps_family(pool).await?) {
+        (Some(_), true) => {
+            tracing::info!(
+                "FAMILY_MEMBERS is ignored: the family is managed in the album. \
+                 The setting can be removed"
+            );
+            None
+        }
+        (Some(setting), false) => Some(parse_members(setting)?),
+        (None, _) => None,
+    };
+
+    sqlx::migrate!("./migrations").run(pool).await?;
+
+    if let Some(family) = family {
+        sync_members(pool, &family).await?;
+        tracing::info!(
+            people = family.len(),
+            "the family moved from FAMILY_MEMBERS into the album"
+        );
+    }
+    // Also for a database copy from the time when the setting was in use.
+    sqlx::query(
+        "INSERT OR IGNORE INTO family_list (id, kept_here_since)
+         SELECT 1, ? WHERE EXISTS (SELECT 1 FROM members WHERE role = 'owner' AND retired = 0)",
+    )
+    .bind(Utc::now().timestamp())
+    .execute(pool)
+    .await?;
+    Ok(())
+}
+
+/// Whether the album has the list. Works before the migrations have run.
+async fn keeps_family(pool: &SqlitePool) -> Result<bool> {
+    let table: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'family_list')",
+    )
+    .fetch_one(pool)
+    .await?;
+    Ok(table
+        && sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM family_list)")
+            .fetch_one(pool)
+            .await?)
 }
 
 /// Makes the members table match `FAMILY_MEMBERS`. Nobody's photos are deleted: a person who is
@@ -132,44 +204,160 @@ pub async fn sync_members(pool: &SqlitePool, family: &[FamilyMember]) -> Result<
         .execute(&mut *tx)
         .await?;
 
-        // The person's own on/off choice survives; only the label follows the role.
-        sqlx::query(
-            "INSERT INTO subscriber_settings (member_id, enabled, role_label) VALUES (?, ?, ?)
-             ON CONFLICT(member_id) DO UPDATE SET role_label = excluded.role_label",
-        )
-        .bind(&member.id)
-        .bind(member.role.can_login())
-        .bind(member.role.label())
-        .execute(&mut *tx)
-        .await?;
+        label_role(&mut tx, &member.id, member.role).await?;
     }
 
-    sqlx::query(
-        "DELETE FROM members
-         WHERE retired = 1
-           AND line_user_id IS NULL
-           AND id NOT IN (SELECT author_id FROM moments)
-           AND id NOT IN (SELECT member_id FROM uploads)
-           AND id NOT IN (SELECT member_id FROM moment_people)
-           AND id NOT IN (SELECT member_id FROM comments)
-           AND id NOT IN (SELECT member_id FROM hearts)",
-    )
-    .execute(&mut *tx)
-    .await?;
+    forget_people_without_traces(&mut tx).await?;
 
     tx.commit().await?;
     Ok(())
 }
 
+/// For `members`: whether the row holds a login or anything in the album.
+pub const LEAVES_TRACES: &str = "line_user_id IS NOT NULL
+    OR id IN (SELECT author_id FROM moments)
+    OR id IN (SELECT member_id FROM uploads)
+    OR id IN (SELECT member_id FROM moment_people)
+    OR id IN (SELECT member_id FROM comments)
+    OR id IN (SELECT member_id FROM hearts)";
+
+/// Deleting a member cascades to everything they made, so of the people off the list only those
+/// go who have nothing in the album.
+pub async fn forget_people_without_traces(tx: &mut SqliteConnection) -> Result<(), sqlx::Error> {
+    sqlx::query(&format!(
+        "DELETE FROM members WHERE retired = 1 AND NOT ({LEAVES_TRACES})"
+    ))
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// The role as shown under 通知. The person's own on/off choice survives.
+pub async fn label_role(
+    tx: &mut SqliteConnection,
+    member_id: &str,
+    role: FamilyRole,
+) -> Result<(), sqlx::Error> {
+    sqlx::query(
+        "INSERT INTO subscriber_settings (member_id, enabled, role_label) VALUES (?, ?, ?)
+         ON CONFLICT(member_id) DO UPDATE SET role_label = excluded.role_label",
+    )
+    .bind(member_id)
+    .bind(role.can_login())
+    .bind(role.label())
+    .execute(tx)
+    .await?;
+    Ok(())
+}
+
+/// An album without an owner is one that nobody has started yet: owners cannot leave by
+/// themselves, so one always stays.
+pub async fn has_owner(db: impl SqliteExecutor<'_>) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM members WHERE role = 'owner' AND retired = 0)")
+        .fetch_one(db)
+        .await
+}
+
+/// Makes a LINE account the first owner of an album without one. Returns the new member's id, or
+/// nothing when somebody else was faster.
+pub async fn found_album(
+    pool: &SqlitePool,
+    names: &Names,
+    line_user_id: &str,
+    picture_url: &str,
+) -> Result<Option<String>, sqlx::Error> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if has_owner(&mut *tx).await? {
+        return Ok(None);
+    }
+    let id = add_member(&mut tx, names, FamilyRole::Owner).await?;
+    for sql in [
+        "UPDATE members SET line_user_id = NULL WHERE line_user_id = ?1 AND id != ?2",
+        "UPDATE members SET line_user_id = ?1 WHERE id = ?2",
+        "UPDATE sessions SET member_id = ?2 WHERE line_user_id = ?1",
+    ] {
+        sqlx::query(sql)
+            .bind(line_user_id)
+            .bind(&id)
+            .execute(&mut *tx)
+            .await?;
+    }
+    sqlx::query("UPDATE members SET avatar_url = ? WHERE id = ?")
+        .bind(picture_url)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query("INSERT OR IGNORE INTO family_list (id, kept_here_since) VALUES (1, ?)")
+        .bind(Utc::now().timestamp())
+        .execute(&mut *tx)
+        .await?;
+    tx.commit().await?;
+    Ok(Some(id))
+}
+
+/// Puts a new person at the end of the list.
+pub async fn add_member(
+    tx: &mut SqliteConnection,
+    names: &Names,
+    role: FamilyRole,
+) -> Result<String, sqlx::Error> {
+    let id = format!("p-{}", &Uuid::new_v4().simple().to_string()[..16]);
+    sqlx::query(
+        "INSERT INTO members (id, short_name, full_name, role, can_login, sort_order, created_at)
+         VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM members), ?)",
+    )
+    .bind(&id)
+    .bind(&names.short)
+    .bind(&names.full)
+    .bind(role.db_role())
+    .bind(role.can_login())
+    .bind(Utc::now().timestamp())
+    .execute(&mut *tx)
+    .await?;
+    label_role(tx, &id, role).await?;
+    Ok(id)
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Claim {
+    Done,
+    /// Another account holds the member, or they are no longer someone who logs in.
+    Unavailable,
+    /// See `may_join`.
+    ShutOut,
+}
+
+/// False for the LINE account of somebody whom an owner removed, or decided to have no login.
+/// They know the invite code, which alone would let them back in under a name that nobody has
+/// taken yet.
+pub async fn may_join(
+    db: impl SqliteExecutor<'_>,
+    line_user_id: &str,
+) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT NOT EXISTS (
+             SELECT 1 FROM members
+             WHERE line_user_id = ? AND (removed_at IS NOT NULL OR (retired = 0 AND can_login = 0))
+         )",
+    )
+    .bind(line_user_id)
+    .fetch_one(db)
+    .await
+}
+
 /// Links a LINE account to a member. Whatever that account uploaded under a retired member moves
-/// along. Returns false when another account already holds the member.
+/// along.
 pub async fn claim_member(
     pool: &SqlitePool,
     member_id: &str,
     line_user_id: &str,
     picture_url: &str,
-) -> Result<bool, sqlx::Error> {
-    let mut tx = pool.begin().await?;
+) -> Result<Claim, sqlx::Error> {
+    // The write lock from the start, so that nobody is removed between the checks and the writes.
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    if !may_join(&mut *tx, line_user_id).await? {
+        return Ok(Claim::ShutOut);
+    }
 
     let previous: Option<(String, bool)> =
         sqlx::query_as("SELECT id, retired FROM members WHERE line_user_id = ? AND id != ?")
@@ -218,7 +406,8 @@ pub async fn claim_member(
     let claimed = sqlx::query(
         "UPDATE members
          SET line_user_id = ?, avatar_url = CASE WHEN avatar_url = '' THEN ? ELSE avatar_url END
-         WHERE id = ? AND (line_user_id IS NULL OR line_user_id = ?)",
+         WHERE id = ? AND retired = 0 AND can_login = 1
+           AND (line_user_id IS NULL OR line_user_id = ?)",
     )
     .bind(line_user_id)
     .bind(picture_url)
@@ -230,7 +419,7 @@ pub async fn claim_member(
         == 1;
     if !claimed {
         tx.rollback().await?;
-        return Ok(false);
+        return Ok(Claim::Unavailable);
     }
 
     // Every device this LINE account is signed in on.
@@ -241,7 +430,7 @@ pub async fn claim_member(
         .await?;
 
     tx.commit().await?;
-    Ok(true)
+    Ok(Claim::Done)
 }
 
 pub async fn get_member_by_id(
@@ -266,7 +455,7 @@ pub async fn get_member_by_line_id(
     .await
 }
 
-/// The current family, in the order of `FAMILY_MEMBERS`.
+/// The current family, in its order.
 pub async fn list_members(pool: &SqlitePool) -> Result<Vec<MemberRow>, sqlx::Error> {
     let mut members = list_members_with_retired(pool).await?;
     members.retain(|m| !m.retired);

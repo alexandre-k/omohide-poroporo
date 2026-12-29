@@ -4,6 +4,7 @@ pub mod deletes;
 pub mod duplicates;
 pub mod edits;
 pub mod encryption;
+pub mod family;
 pub mod media;
 pub mod moments;
 pub mod notifications;
@@ -36,6 +37,8 @@ mod encryption_tests;
 mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
+#[cfg(test)]
+mod people_tests;
 #[cfg(test)]
 mod preview_tests;
 #[cfg(test)]
@@ -101,9 +104,22 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/me", get(auth::me))
         .route("/api/auth/join/options", post(auth::join_options))
         .route("/api/auth/join", post(auth::join_family))
+        .route("/api/auth/found", post(auth::found_album))
         .route("/api/auth/logout", post(auth::logout))
         // Family & albums
         .route("/api/family", get(moments::get_family))
+        .route(
+            "/api/family/people",
+            get(family::list_people).post(family::add_person),
+        )
+        .route(
+            "/api/family/people/{id}",
+            patch(family::update_person).delete(family::remove_person),
+        )
+        .route(
+            "/api/family/people/{id}/restore",
+            post(family::restore_person),
+        )
         .route(
             "/api/albums/{member_id}",
             get(moments::get_album).delete(deletes::delete_album),

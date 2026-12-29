@@ -81,7 +81,7 @@ async fn restore(base: &str, copy: Bytes) -> AppState {
     let file = std::env::temp_dir().join(format!("omohide-{}.db", uuid::Uuid::new_v4()));
     std::fs::write(&file, copy).unwrap();
     let url = format!("sqlite://{}?mode=rwc", file.display());
-    state.db = db::init_pool(&url, &state.config.family_members)
+    state.db = db::init_pool(&url, state.config.family_members.as_deref())
         .await
         .unwrap();
     let cfg = state.config.gdrive.clone().unwrap();
