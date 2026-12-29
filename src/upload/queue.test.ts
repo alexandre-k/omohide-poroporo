@@ -19,6 +19,8 @@ class World {
   mostAtOnce = 0;
   autoSend = true;
   encryption?: FileKey;
+  /** Upload and file, each time one was sent. */
+  sentUnder: Array<[string, string]> = [];
   offline = false;
   refuse: (name: string) => Error | undefined = () => undefined;
   refuseCommit: () => Error | undefined = () => undefined;
@@ -58,7 +60,8 @@ class World {
         return { ok: true, announced: true };
       },
     },
-    sendFile: (_init, file, _mime, onProgress, signal) => {
+    sendFile: (init, file, _mime, onProgress, signal) => {
+      this.sentUnder.push([init.upload_id, file.name]);
       const err = this.refuse(file.name);
       if (err) return Promise.reject(err);
       if (this.autoSend) {
@@ -433,4 +436,32 @@ test('a file that is encrypted is posted with its MD5, to be found again', async
   await settle();
   assert.equal(plain.commits[0].md5, undefined);
   assert.deepEqual(plain.hashed, []);
+});
+
+// An upload has one key. Another file under it would give away what both have in common.
+test('an upload only ever sends the file it was started for', async () => {
+  const world = new World();
+  world.encryption = { header: '', key: '' };
+  world.refuse = () => new Error('offline');
+  const queue = world.queue();
+  queue.add([photo(1)]);
+  await settle();
+  queue.retry();
+  await settle();
+  // Taken out, and another one of the same size picked in its place.
+  queue.remove(queue.getState().items[0].id);
+  world.refuse = () => undefined;
+  queue.add([photo(2)]);
+  await settle();
+  // The page was loaded again, and the first file is picked once more.
+  const reloaded = world.queue();
+  reloaded.add([photo(1)]);
+  await settle();
+  assert.deepEqual(world.sentUnder, [
+    ['u-0', '1.jpg'],
+    ['u-0', '1.jpg'],
+    ['u-1', '2.jpg'],
+    ['u-2', '1.jpg'],
+  ]);
+  assert.ok(![...world.saved.values()].some((v) => /u-\d/.test(v)));
 });
