@@ -61,16 +61,31 @@ async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
 
 async function readJson<T>(res: Response): Promise<T> {
   if (!res.ok) {
-    let message = `Request failed (${res.status})`;
-    try {
-      const data = (await res.json()) as { error?: string };
-      if (data.error) message = data.error;
-    } catch {
-      // Ignore JSON parse errors on non-JSON responses
-    }
-    throw new ApiError(res.status, message);
+    const data = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new ApiError(res.status, errorText(res.status, data?.error));
   }
   return (await res.json()) as T;
+}
+
+/** What the family reads. The server's own words are used only when they are in Japanese. */
+export function errorText(status: number, serverText?: string): string {
+  if (serverText && /[\u3040-\u30ff]/.test(serverText)) return serverText;
+  switch (status) {
+    case 401:
+      return 'ログインの有効期限が切れました。もう一度ログインしてください。';
+    case 403:
+      return 'この操作をする権限がありません。';
+    case 404:
+      return '見つかりませんでした。すでに削除された可能性があります。';
+    case 413:
+      return 'ファイルが大きすぎて送れませんでした。';
+    case 429:
+      return '回数が多すぎます。しばらく待ってからお試しください。';
+    default:
+      return status >= 500
+        ? `サーバーで問題が起きました（${status}）。しばらく待ってからお試しください。`
+        : `うまくいきませんでした（${status}）。もう一度お試しください。`;
+  }
 }
 
 export interface NotificationChannels {
@@ -150,9 +165,17 @@ interface SubscriberDto {
 }
 
 export interface UploadTarget {
-  mode: 'proxy' | 'presigned_put';
+  /** direct: straight to Google Drive; see `sendFile`. */
+  mode: 'proxy' | 'presigned_put' | 'direct';
   upload_url: string;
   content_type?: string;
+  fallback_url?: string;
+}
+
+export interface ResumeUploadResponse {
+  stored: boolean;
+  received: number;
+  upload_url: string | null;
 }
 
 export interface InitUploadResponse {
@@ -262,21 +285,21 @@ export function mapSubscriberDto(dto: SubscriberDto): SubscriberDevice {
   };
 }
 
-/** `onProgress` gets the bytes sent so far; all of them means the server is storing the file. */
+/** `onProgress` gets the bytes sent so far; all of them means the file is being stored. */
 export function uploadBlobWithProgress(
   target: UploadTarget,
   blob: Blob,
   contentType: string,
   onProgress?: (sentBytes: number) => void,
+  options: { contentRange?: string; signal?: AbortSignal } = {},
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    const url = target.mode === 'proxy' ? apiUrl(target.upload_url) : target.upload_url;
-    xhr.open('PUT', url, true);
-    if (target.mode === 'proxy') {
-      xhr.withCredentials = true;
-    }
+    const viaServer = target.mode === 'proxy';
+    xhr.open('PUT', viaServer ? apiUrl(target.upload_url) : target.upload_url, true);
+    xhr.withCredentials = viaServer;
     xhr.setRequestHeader('Content-Type', target.content_type ?? contentType);
+    if (options.contentRange) xhr.setRequestHeader('Content-Range', options.contentRange);
 
     let timer: ReturnType<typeof setTimeout> | undefined;
     const fail = (error: Error) => {
@@ -305,14 +328,16 @@ export function uploadBlobWithProgress(
       if (xhr.status >= 200 && xhr.status < 300) {
         clearTimeout(timer);
         resolve();
-      } else if (xhr.status === 413) {
-        fail(new ApiError(413, 'ファイルが大きすぎて送れませんでした。'));
       } else {
-        fail(new ApiError(xhr.status, `保存できませんでした（${xhr.status}）。もう一度お試しください。`));
+        fail(new ApiError(xhr.status, errorText(xhr.status)));
       }
     };
     xhr.onerror = () =>
       fail(new Error('送信中に接続が切れました。通信状況を確認して、もう一度お試しください。'));
+    options.signal?.addEventListener('abort', () => {
+      fail(new Error('中止しました。'));
+      xhr.abort();
+    });
     waitForBytes();
     xhr.send(blob);
   });
@@ -344,6 +369,8 @@ export const api = {
       method: 'POST',
       body: JSON.stringify(payload),
     }),
+  resumeUpload: (uploadId: string) =>
+    requestJson<ResumeUploadResponse>(`/api/uploads/${uploadId}/resume`, { method: 'POST' }),
   commitMoment: async (payload: {
     upload_id: string;
     duration_sec?: number;

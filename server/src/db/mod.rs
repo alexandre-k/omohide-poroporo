@@ -40,6 +40,7 @@ pub struct UploadRow {
     pub thumb_object_key: Option<String>,
     pub mime_type: String,
     pub thumb_mime_type: Option<String>,
+    pub size_bytes: i64,
     pub media_type: String,
     pub status: String,
 }

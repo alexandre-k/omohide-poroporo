@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
-import { ApiError, api, uploadBlobWithProgress, type InitUploadResponse } from '../api/client';
+import { api, uploadBlobWithProgress, type InitUploadResponse } from '../api/client';
 import { useFamily } from '../family';
 import type { MediaType, MemberId, MomentItem } from '../types';
+import { isFinal, sendFile } from '../upload/sendFile';
 import { createMediaThumbnail, thumbnailMimeType } from '../utils/media';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
@@ -127,6 +128,7 @@ export function UploadMediaScreen({
       // Made while the file is on its way, so that it never holds the upload up.
       const thumbnail = createMediaThumbnail(file);
       let upload = unfinishedRef.current;
+      const again = upload?.mediaId === selectedMedia.id;
       if (upload?.mediaId !== selectedMedia.id) {
         const init = await api.initUpload({
           mime_type: mimeType,
@@ -138,17 +140,17 @@ export function UploadMediaScreen({
       }
       const { init } = upload;
       // A presigned URL expires, and sending to it again only overwrites the same object.
-      if (init.media.mode === 'proxy') unfinishedRef.current = upload;
+      if (init.media.mode !== 'presigned_put') unfinishedRef.current = upload;
 
       if (!upload.fileStored) {
         setStep({ name: 'sending', sentBytes: 0, totalBytes: file.size });
-        await uploadBlobWithProgress(init.media, file, mimeType, (sentBytes) =>
+        const showProgress = (sentBytes: number) =>
           setStep(
             sentBytes < file.size
               ? { name: 'sending', sentBytes, totalBytes: file.size }
               : { name: 'storing' },
-          ),
-        );
+          );
+        await sendFile(init, file, mimeType, showProgress, undefined, again);
         upload.fileStored = true;
       }
 
@@ -175,7 +177,7 @@ export function UploadMediaScreen({
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
       // The server will not take this upload any more, so the next try starts over.
-      if (err instanceof ApiError && err.status < 500) unfinishedRef.current = null;
+      if (isFinal(err)) unfinishedRef.current = null;
       setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
     } finally {
       setStep(null);
