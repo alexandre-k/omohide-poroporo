@@ -3,6 +3,8 @@ import type { SlideshowItem } from './items';
 /** Everything one item needs on the screen. Two of these take turns. */
 export interface Deck {
   backdrop: HTMLCanvasElement;
+  /** Holds the three below. The picture's shape is set on it, for the frame around it. */
+  mount: HTMLElement;
   still: HTMLImageElement;
   photo: HTMLImageElement;
   video: HTMLVideoElement;
@@ -15,9 +17,11 @@ export interface PlayerView {
   deck: 0 | 1;
   /** still: the preview picture, while the rest loads or instead of it. */
   shows: 'still' | 'photo' | 'video';
-  paused: boolean;
-  /** The browser refused to play with sound. */
-  muted: boolean;
+  /** Stays on this one until somebody lets it go. A video starts over at its end. */
+  kept: boolean;
+  sound: boolean;
+  /** The browser plays no sound before somebody has touched the screen. */
+  soundRefused: boolean;
   /** This device cannot play the video, so its picture stands in for it. */
   unplayable: boolean;
   /** Nothing has loaded yet, not even the preview. */
@@ -33,6 +37,9 @@ export interface PlayerOptions {
   onChange: (view: PlayerView) => void;
 }
 
+/** 1: the next one, -1: the one before. */
+export type Step = 1 | -1;
+
 export const PHOTO_SECONDS = 8;
 export const STILL_SECONDS = 5;
 export const CLIP_SECONDS = 60;
@@ -46,13 +53,13 @@ type Loading = 'loading' | 'ready' | 'failed';
 
 /** What has happened to the item in a deck so far. */
 interface DeckState {
-  index: number | null;
+  item: SlideshowItem | null;
   still: Loading;
   photo: Loading;
   video: Loading;
 }
 
-const EMPTY: DeckState = { index: null, still: 'failed', photo: 'failed', video: 'failed' };
+const EMPTY: DeckState = { item: null, still: 'failed', photo: 'failed', video: 'failed' };
 
 /**
  * Plays the items one after another, round and round. It works on the elements directly and gets
@@ -63,8 +70,9 @@ export class Player {
   private active: 0 | 1 = 0;
   private index = 0;
   private shows: PlayerView['shows'] = 'still';
-  private paused = false;
-  private muted = false;
+  private kept = false;
+  private sound = true;
+  private soundRefused = false;
   private failed = false;
   private unplayable = false;
   private misses = 0;
@@ -72,6 +80,10 @@ export class Player {
   private held = 0;
   private stuck = 0;
   private lastTime = 0;
+  /** A kept video that froze gets one more try before its picture stands in. */
+  private nudged = false;
+  /** A finger is moving the picture. */
+  private pulled = false;
   private listeners: Array<[EventTarget, string, () => void]> = [];
 
   constructor(
@@ -84,18 +96,21 @@ export class Player {
       this.listen(deck.still, 'load', () => {
         this.states[d].still = 'ready';
         paintBackdrop(deck.backdrop, deck.still);
+        setShape(deck.mount, deck.still.naturalWidth, deck.still.naturalHeight);
         if (d === this.active) this.changed();
       });
       this.listen(deck.still, 'error', () => (this.states[d].still = 'failed'));
       this.listen(deck.photo, 'load', () => {
         this.states[d].photo = 'ready';
         if (this.states[d].still !== 'ready') paintBackdrop(deck.backdrop, deck.photo);
+        setShape(deck.mount, deck.photo.naturalWidth, deck.photo.naturalHeight);
         if (d === this.active) this.showLoaded();
       });
       this.listen(deck.photo, 'error', () => (this.states[d].photo = 'failed'));
       this.listen(deck.video, 'playing', () => {
         // With a picture format it does not know, a browser may play the sound alone.
         this.states[d].video = deck.video.videoWidth > 0 ? 'ready' : 'failed';
+        setShape(deck.mount, deck.video.videoWidth, deck.video.videoHeight);
         if (d === this.active) this.showLoaded();
       });
       this.listen(deck.video, 'error', () => {
@@ -103,7 +118,7 @@ export class Player {
         if (d === this.active) this.showLoaded();
       });
       this.listen(deck.video, 'ended', () => {
-        if (d === this.active) this.next();
+        if (d === this.active && !this.pulled) this.ended();
       });
     });
   }
@@ -113,37 +128,73 @@ export class Player {
    * play with sound from then on, whatever they are given to play; new elements would need a tap
    * each.
    */
-  start(): void {
+  start({ id, kept = false }: { id?: string; kept?: boolean } = {}): void {
     for (const { video } of this.decks) {
       video.muted = false;
       video.load();
     }
-    this.show(0);
+    this.kept = kept;
+    this.show(Math.max(0, this.items.findIndex((item) => item.id === id)));
   }
 
-  next(): void {
-    this.show((this.index + 1) % this.items.length);
+  go(step: Step): void {
+    this.show(this.beside(step));
   }
 
-  previous(): void {
-    this.show((this.index - 1 + this.items.length) % this.items.length);
+  /**
+   * Has the one a finger is pulling in ready in the other deck, null when there is no other. The
+   * show waits until `go` or `letGo`.
+   */
+  bringUp(step: Step): 0 | 1 | null {
+    this.pulled = true;
+    return this.prepareBeside(step);
   }
 
-  togglePause(): void {
-    this.paused = !this.paused;
-    if (this.paused) this.video.pause();
-    else if (this.isVideoOn()) this.play();
+  /** The finger brought the picture back. */
+  letGo(): void {
+    this.pulled = false;
+    if (this.isVideoOn() && this.video.ended) this.ended();
+  }
+
+  toggleKept(): void {
+    this.kept = !this.kept;
+    this.held = 0;
     this.changed();
   }
 
   /** Call this straight from a tap or a key. */
-  unmute(): void {
-    this.setMuted(false);
-    if (this.isVideoOn() && !this.paused) this.play();
+  setSound(on: boolean): void {
+    this.sound = on;
+    this.soundRefused = false;
+    this.mute(!on);
+    // The other one needs the touch too, when the show began without one: see `start`.
+    this.decks[this.active === 0 ? 1 : 0].video.load();
+    if (this.isVideoOn()) this.play();
     this.changed();
   }
 
-  retry(): void {
+  /** The album has changed. There is always at least one item. */
+  update(items: SlideshowItem[]): void {
+    const current = this.item;
+    const at = items.findIndex((item) => item.id === current.id);
+    this.items = items;
+    // The decks go by the objects, and an edited item is a new one.
+    for (const state of this.states) {
+      const same = items.find((item) => item.id === state.item?.id);
+      if (same) state.item = same;
+    }
+    if (at >= 0) {
+      this.index = at;
+      this.changed();
+    } else {
+      this.show(Math.min(this.index, items.length - 1));
+    }
+  }
+
+  /** Tries what is on the screen again, after the network or the server was away. */
+  recover(): void {
+    const blurred = this.item.type === 'photo' && this.shows === 'still';
+    if (!this.failed && !this.unplayable && !blurred && this.stuck === 0) return;
     this.failed = false;
     this.misses = 0;
     this.states = [{ ...EMPTY }, { ...EMPTY }];
@@ -159,7 +210,7 @@ export class Player {
   }
 
   tick(seconds: number): void {
-    if (this.paused || this.failed) return;
+    if (this.failed || this.pulled) return;
     if (this.isVideoOn()) this.tickVideo(seconds);
     else this.tickPicture(seconds);
   }
@@ -169,12 +220,17 @@ export class Player {
     if (video.currentTime !== this.lastTime) {
       this.lastTime = video.currentTime;
       this.stuck = 0;
+      this.nudged = false;
     } else {
       this.stuck += seconds;
     }
     if (this.stuck >= STUCK_SECONDS) {
-      if (this.shows === 'video') {
-        this.next();
+      if (this.shows === 'video' && !this.kept) {
+        this.go(1);
+      } else if (this.shows === 'video' && !this.nudged) {
+        this.nudged = true;
+        this.stuck = 0;
+        this.startOver();
       } else {
         this.states[this.active].video = 'failed';
         this.showLoaded();
@@ -186,10 +242,10 @@ export class Player {
 
     const length = Number.isFinite(video.duration) ? video.duration : Infinity;
     const clipped =
-      this.options.clipLongVideos && length > CLIP_SECONDS + CLIP_SLACK_SECONDS;
+      this.options.clipLongVideos && !this.kept && length > CLIP_SECONDS + CLIP_SLACK_SECONDS;
     const end = clipped ? CLIP_SECONDS : length;
-    if (video.currentTime >= end) this.next();
-    else if (end - video.currentTime <= LOAD_AHEAD_SECONDS) this.prepareNext();
+    if (!this.kept && video.currentTime >= end) this.go(1);
+    else if (end - video.currentTime <= LOAD_AHEAD_SECONDS) this.prepareBeside(1);
   }
 
   private tickPicture(seconds: number): void {
@@ -212,40 +268,43 @@ export class Player {
       return;
     }
     this.misses = 0;
+    this.stuck = 0;
     this.held += seconds;
-    if (this.held >= (isPhoto ? PHOTO_SECONDS : STILL_SECONDS)) this.next();
-    else if (this.held >= 1) this.prepareNext();
+    if (!this.kept && this.held >= (isPhoto ? PHOTO_SECONDS : STILL_SECONDS)) this.go(1);
+    else if (this.held >= 1) this.prepareBeside(1);
   }
 
   private miss(): void {
     this.misses += 1;
-    if (this.misses >= Math.min(MAX_MISSES, this.items.length)) {
+    if (this.kept || this.misses >= Math.min(MAX_MISSES, this.items.length)) {
       this.failed = true;
       this.changed();
     } else {
-      this.next();
+      this.go(1);
     }
   }
 
   private show(index: number): void {
-    const again = index === this.index && this.states[this.active].index === index;
+    const item = this.items[index];
+    const again = this.states[this.active].item === item;
     this.video.pause();
     if (!again) {
       const other = this.active === 0 ? 1 : 0;
-      if (this.states[this.active].index !== null) {
+      if (this.states[this.active].item !== null) {
         if (!this.options.loadVideosAhead) this.unloadVideo(this.active);
         this.active = other;
       }
-      if (this.states[this.active].index !== index) this.prepare(this.active, index);
+      if (this.states[this.active].item !== item) this.prepare(this.active, index);
     }
     this.index = index;
+    this.pulled = false;
     this.shows = 'still';
-    this.paused = false;
+    this.failed = false;
     this.unplayable = false;
     this.held = 0;
     this.stuck = 0;
     this.lastTime = 0;
-    if (this.item.type === 'video') {
+    if (item.type === 'video') {
       if (again) {
         this.video.currentTime = 0;
       } else if (this.states[this.active].video === 'loading') {
@@ -254,6 +313,17 @@ export class Player {
       if (this.isVideoOn()) this.play();
     }
     this.showLoaded();
+  }
+
+  private ended(): void {
+    if (this.kept) this.startOver();
+    else this.go(1);
+  }
+
+  private startOver(): void {
+    this.video.currentTime = 0;
+    this.lastTime = 0;
+    this.play();
   }
 
   /** Puts the best that has loaded on the screen. */
@@ -273,10 +343,16 @@ export class Player {
     this.changed();
   }
 
-  private prepareNext(): void {
-    const next = (this.index + 1) % this.items.length;
+  private beside(step: Step): number {
+    return (this.index + step + this.items.length) % this.items.length;
+  }
+
+  private prepareBeside(step: Step): 0 | 1 | null {
+    if (this.items.length < 2) return null;
     const other = this.active === 0 ? 1 : 0;
-    if (next !== this.index && this.states[other].index !== next) this.prepare(other, next);
+    const index = this.beside(step);
+    if (this.states[other].item !== this.items[index]) this.prepare(other, index);
+    return other;
   }
 
   private prepare(d: 0 | 1, index: number): void {
@@ -284,7 +360,7 @@ export class Player {
     const item = this.items[index];
     const deck = this.decks[d];
     this.states[d] = {
-      index,
+      item,
       still: item.stillUrl ? 'loading' : 'failed',
       photo: item.type === 'photo' ? 'loading' : 'failed',
       video: item.type === 'video' ? 'loading' : 'failed',
@@ -296,20 +372,21 @@ export class Player {
 
   private loadVideo(d: 0 | 1): void {
     const { video } = this.decks[d];
-    const { index } = this.states[d];
-    if (index === null || video.hasAttribute('src')) return;
+    const { item } = this.states[d];
+    if (item === null || video.hasAttribute('src')) return;
     video.preload = 'auto';
-    video.muted = this.muted;
-    video.setAttribute('src', this.items[index].mediaUrl);
+    video.muted = !this.sound || this.soundRefused;
+    video.setAttribute('src', item.mediaUrl);
     video.load();
   }
 
   /** Gives the memory back: a TV or an old tablet has little. */
   private unload(d: 0 | 1): void {
-    const { still, photo, backdrop } = this.decks[d];
+    const { still, photo, backdrop, mount } = this.decks[d];
     this.states[d] = { ...EMPTY };
     still.removeAttribute('src');
     photo.removeAttribute('src');
+    mount.style.removeProperty(SHAPE);
     backdrop.width = backdrop.height = 1;
     this.unloadVideo(d);
   }
@@ -323,12 +400,13 @@ export class Player {
   }
 
   private play(): void {
-    const { video, index } = this;
+    const { video, item } = this;
     video.play()?.catch((err: unknown) => {
-      if (index !== this.index || this.paused) return;
+      if (item !== this.item) return;
       const name = err instanceof Error ? err.name : '';
-      if (name === 'NotAllowedError' && !this.muted) {
-        this.setMuted(true);
+      if (name === 'NotAllowedError' && !video.muted) {
+        this.soundRefused = true;
+        this.mute(true);
         this.play();
         this.changed();
       } else if (name === 'NotSupportedError' && this.states[this.active].video !== 'failed') {
@@ -338,8 +416,7 @@ export class Player {
     });
   }
 
-  private setMuted(muted: boolean): void {
-    this.muted = muted;
+  private mute(muted: boolean): void {
     for (const { video } of this.decks) video.muted = muted;
   }
 
@@ -367,13 +444,21 @@ export class Player {
       total: this.items.length,
       deck: this.active,
       shows: this.shows,
-      paused: this.paused,
-      muted: this.muted,
+      kept: this.kept,
+      sound: this.sound && !this.soundRefused,
+      soundRefused: this.soundRefused,
       unplayable: this.unplayable,
       waiting: this.shows === 'still' && !this.unplayable && this.states[this.active].still !== 'ready',
       failed: this.failed,
     });
   }
+}
+
+/** Width over height, for the stylesheet. */
+const SHAPE = '--ss-shape';
+
+function setShape(mount: HTMLElement, width: number, height: number): void {
+  if (width > 0 && height > 0) mount.style.setProperty(SHAPE, String(width / height));
 }
 
 /**

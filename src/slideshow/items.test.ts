@@ -4,6 +4,7 @@ import {
   countLabel,
   dayLabel,
   mapSlideshowItem,
+  refreshed,
   select,
   shuffled,
   yearsIn,
@@ -18,6 +19,7 @@ const dto = (id: string, over: Partial<SlideshowItemDto> = {}) =>
       duration_sec: 10,
       caption: '',
       day: '2026-05-05',
+      day_known: true,
       people: ['sora'],
       has_thumb: true,
       ...over,
@@ -50,6 +52,27 @@ describe('choosing what to play', () => {
     assert.notEqual(ids(mixed), 'abc');
     assert.deepEqual([...mixed].sort((a, b) => a.id.localeCompare(b.id)), items);
     assert.equal(ids(items), 'abc');
+  });
+});
+
+describe('a running show gets the latest album', () => {
+  const [a, b, c] = items;
+  const added = dto('n', { day: '2020-01-01' });
+
+  test('a new photo comes right after the current one, wherever its date belongs', () => {
+    assert.equal(ids(refreshed([a, b, c], [added, a, b, c], 'b')), 'abnc');
+    assert.equal(ids(refreshed([c, a, b], [added, a, b, c], 'b')), 'cabn');
+  });
+
+  test('deleted ones go and edited ones change, in the order of the show', () => {
+    const edited = { ...a, caption: '直した' };
+    const result = refreshed([c, b, a], [edited, c], 'c');
+    assert.equal(ids(result), 'ca');
+    assert.equal(result[1].caption, '直した');
+  });
+
+  test('new ones still come when the current one was deleted', () => {
+    assert.equal(ids(refreshed([a, b, c], [added, a, c], 'b')), 'anc');
   });
 });
 

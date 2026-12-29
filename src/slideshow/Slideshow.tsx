@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from '../api/client';
+import { ApiError, api } from '../api/client';
 import { Icon } from '../components/Icon';
 import { SafeImage } from '../components/SafeImage';
 import { useFamily } from '../family';
+import { AlbumWatch, type Link } from './albumWatch';
 import {
   countLabel,
   dayLabel,
+  refreshed,
   select,
   shuffled,
   yearsIn,
@@ -14,6 +16,7 @@ import {
 } from './items';
 import { Player, type Deck, type PlayerView } from './player';
 import {
+  canBeFullscreen,
   enterFullscreen,
   isFullscreen,
   isTv,
@@ -23,37 +26,63 @@ import {
   remoteKey,
 } from './screen';
 import './slideshow.css';
+import { Swipe } from './swipe';
 
 const TICK_MS = 250;
-/** How long the words stay over a video, and the buttons after the last touch. */
+/** How long the words stay over a video, the buttons after the last touch, and a short note. */
 const WORDS_MS = 8000;
 const CONTROLS_MS = 4000;
+const NOTE_MS = 5000;
+
+const EVERYTHING: Selection = { person: null, year: null };
+
+/** Asking who is signed in also makes the login last longer, for a frame that runs for weeks. */
+async function loadItems(): Promise<SlideshowItem[]> {
+  await api.getMe();
+  return api.getSlideshow();
+}
 
 interface SlideshowProps {
+  /** Begins with this photo or video, and stays on it. */
+  startWith?: string;
   onClose: () => void;
 }
 
-/** The family's videos and photos, one after another, for a TV or a tablet across the room. */
-export function Slideshow({ onClose }: SlideshowProps) {
+/**
+ * The family's videos and photos on a tablet or a TV, as in a digital frame: one after another,
+ * moved by a finger, or one that stays.
+ */
+export function Slideshow({ startWith, onClose }: SlideshowProps) {
   const [items, setItems] = useState<SlideshowItem[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [selection, setSelection] = useState<Selection>({ person: null, year: null });
+  const [selection, setSelection] = useState(EVERYTHING);
   const [shuffle, setShuffle] = useState(false);
   const [clip, setClip] = useState(true);
+  const [framed, setFramed] = useState(true);
   const [view, setView] = useState<PlayerView | null>(null);
+  const [link, setLink] = useState<Link>('ok');
   const [wordsUp, setWordsUp] = useState(true);
   const [controlsUp, setControlsUp] = useState(false);
+  const [note, setNote] = useState<string | null>(null);
+  const [fullscreen, setFullscreen] = useState(isFullscreen);
 
   const root = useRef<HTMLDivElement>(null);
+  const stage = useRef<HTMLDivElement>(null);
   const startButton = useRef<HTMLButtonElement>(null);
+  const slides = useRef<[HTMLDivElement | null, HTMLDivElement | null]>([null, null]);
   const decks = useRef<[Partial<Deck>, Partial<Deck>]>([{}, {}]);
   const player = useRef<Player | null>(null);
+  const order = useRef<SlideshowItem[]>([]);
+  const latestView = useRef<PlayerView | null>(null);
+  latestView.current = view;
+  const latestDeck = useRef<0 | 1>(0);
+  if (view) latestDeck.current = view.deck;
   const controlsTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const noteTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const load = useCallback(() => {
     setLoadError(null);
-    api
-      .getSlideshow()
+    loadItems()
       .then(setItems)
       .catch((err: Error) => setLoadError(err.message));
   }, []);
@@ -76,52 +105,127 @@ export function Slideshow({ onClose }: SlideshowProps) {
     player.current?.destroy();
     player.current = null;
     setView(null);
+    setNote(null);
+    setLink('ok');
     leaveFullscreen();
-  }, []);
+    // It was opened from one photo, so that is where it goes back to.
+    if (startWith) close();
+  }, [startWith, close]);
   useEffect(
     () => () => {
       player.current?.destroy();
+      player.current = null;
       clearTimeout(controlsTimer.current);
+      clearTimeout(noteTimer.current);
       leaveFullscreen();
     },
     [],
   );
 
+  const showControls = useCallback((ms = CONTROLS_MS) => {
+    setControlsUp(true);
+    clearTimeout(controlsTimer.current);
+    controlsTimer.current = setTimeout(() => setControlsUp(false), ms);
+  }, []);
+
+  const say = useCallback((text: string) => {
+    setNote(text);
+    clearTimeout(noteTimer.current);
+    noteTimer.current = setTimeout(() => setNote(null), NOTE_MS);
+  }, []);
+
+  const begin = (list: SlideshowItem[], from?: { id: string; kept: boolean }) => {
+    order.current = list;
+    player.current = new Player(decks.current as [Deck, Deck], list, {
+      clipLongVideos: clip,
+      loadVideosAhead: !isTv(navigator.userAgent),
+      onChange: setView,
+    });
+    player.current.start(from);
+    root.current?.focus();
+    const [move, touch] = isTv(navigator.userAgent)
+      ? ['左右のボタン', '決定ボタン']
+      : ['スワイプ', 'タップ'];
+    say(
+      from?.kept
+        ? `${move}で前後へ。${touch}で自動の切り替えになります。`
+        : `${move}で前後へ。${touch}でその1枚を飾ったままにできます。`,
+    );
+  };
+
   const start = () => {
     if (chosen.length === 0 || player.current) return;
     // All of this has to happen inside the tap: see Player.start.
-    player.current = new Player(
-      decks.current as [Deck, Deck],
-      shuffle ? shuffled(chosen) : chosen,
-      { clipLongVideos: clip, loadVideosAhead: !isTv(navigator.userAgent), onChange: setView },
-    );
-    player.current.start();
+    begin(shuffle ? shuffled(chosen) : chosen);
     if (root.current) enterFullscreen(root.current);
-    root.current?.focus();
   };
 
+  const beginLatest = useRef(begin);
+  beginLatest.current = begin;
+  useEffect(() => {
+    if (!startWith || !items || player.current) return;
+    if (items.some((item) => item.id === startWith)) {
+      beginLatest.current(items, { id: startWith, kept: true });
+    }
+  }, [startWith, items]);
+
   const playing = view !== null;
+  const selected = useRef(selection);
+  selected.current = selection;
+  const watch = useRef<AlbumWatch | null>(null);
   useEffect(() => {
     if (!playing) {
       startButton.current?.focus();
       return;
     }
+    const album = new AlbumWatch({
+      load: loadItems,
+      isLoggedOut: (err) => err instanceof ApiError && (err.status === 401 || err.status === 403),
+      onLink: setLink,
+      onItems: (latest, back) => {
+        setItems(latest);
+        const now = latestView.current;
+        const next = select(latest, selected.current);
+        if (!now || !player.current) return;
+        if (next.length === 0) {
+          stop();
+          return;
+        }
+        order.current = refreshed(order.current, next, now.item.id);
+        player.current.update(order.current);
+        if (back || now.failed || now.kept) player.current.recover();
+      },
+    });
+    watch.current = album;
     const timer = setInterval(() => {
-      if (document.visibilityState === 'visible') player.current?.tick(TICK_MS / 1000);
+      if (document.visibilityState !== 'visible') return;
+      player.current?.tick(TICK_MS / 1000);
+      album.tick(TICK_MS / 1000, latestView.current?.failed);
     }, TICK_MS);
+    const lookNow = () => {
+      if (document.visibilityState === 'visible') void album.look();
+    };
     const letScreenSleep = keepScreenOn();
     const handleFullscreen = () => {
-      if (!isFullscreen()) stop();
+      setFullscreen(isFullscreen());
+      showControls();
     };
+    handleFullscreen();
+    window.addEventListener('online', lookNow);
+    document.addEventListener('visibilitychange', lookNow);
     document.addEventListener('fullscreenchange', handleFullscreen);
     document.addEventListener('webkitfullscreenchange', handleFullscreen);
     return () => {
+      album.stop();
+      watch.current = null;
       clearInterval(timer);
       letScreenSleep();
+      window.removeEventListener('online', lookNow);
+      document.removeEventListener('visibilitychange', lookNow);
       document.removeEventListener('fullscreenchange', handleFullscreen);
       document.removeEventListener('webkitfullscreenchange', handleFullscreen);
     };
-  }, [playing, stop]);
+  }, [playing, stop, showControls]);
 
   // The start button appears once the list has come.
   const ready = items !== null;
@@ -129,21 +233,43 @@ export function Slideshow({ onClose }: SlideshowProps) {
     if (ready) startButton.current?.focus();
   }, [ready]);
 
-  const position = view?.position;
+  const shownId = view?.item.id;
   useEffect(() => {
     setWordsUp(true);
     const timer = setTimeout(() => setWordsUp(false), WORDS_MS);
     return () => clearTimeout(timer);
-  }, [position]);
+  }, [shownId]);
 
-  const showControls = () => {
-    setControlsUp(true);
-    clearTimeout(controlsTimer.current);
-    controlsTimer.current = setTimeout(() => setControlsUp(false), CONTROLS_MS);
-  };
-
-  const muted = view?.muted ?? false;
   const failed = view?.failed ?? false;
+  const trouble = failed || (view?.unplayable ?? false);
+  useEffect(() => {
+    if (trouble) watch.current?.suspect();
+  }, [trouble, shownId]);
+
+  // Whoever is there has to know that a touch brings the sound.
+  const soundRefused = view?.soundRefused ?? false;
+  useEffect(() => {
+    if (soundRefused) showControls(WORDS_MS);
+  }, [soundRefused, showControls]);
+
+  const toggleKept = useCallback(() => {
+    const now = latestView.current;
+    if (!now) return;
+    player.current?.toggleKept();
+    if (now.kept) say('また自動で切り替わります');
+    else if (now.item.type === 'video') say('この動画をくり返し流します');
+    else say('この1枚を飾ったままにします');
+  }, [say]);
+
+  /** A tap, or OK on a remote. */
+  const press = useCallback(() => {
+    const now = latestView.current;
+    if (!now) return;
+    if (now.failed) player.current?.recover();
+    else if (now.soundRefused) player.current?.setSound(true);
+    else toggleKept();
+    showControls();
+  }, [toggleKept, showControls]);
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
@@ -162,130 +288,190 @@ export function Slideshow({ onClose }: SlideshowProps) {
         event.preventDefault();
         return;
       }
-      if (key === 'ok' && onButton) return;
+      if (key === 'ok' && (onButton || document.activeElement?.matches('a'))) return;
       event.preventDefault();
       if (key === 'back') stop();
-      else if (key === 'left') player.current?.previous();
-      else if (key === 'right') player.current?.next();
-      else if (key === 'ok') {
-        if (failed) player.current?.retry();
-        else if (muted) player.current?.unmute();
-        else player.current?.togglePause();
-      }
-      showControls();
+      else if (key === 'left') player.current?.go(-1);
+      else if (key === 'right') player.current?.go(1);
+      else if (key === 'ok') press();
+      else showControls();
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [playing, muted, failed, close, stop]);
+  }, [playing, close, stop, press, showControls]);
 
-  /** Gives the focus back, so that OK on the remote means pause again. */
+  const swipe = useRef<Swipe | null>(null);
+  useEffect(() => {
+    if (!playing || !stage.current) return;
+    const slide = (d: 0 | 1) => slides.current[d] as HTMLDivElement;
+    swipe.current = new Swipe(stage.current, {
+      current: () => slide(latestDeck.current),
+      bringUp: (step) => {
+        const d = player.current?.bringUp(step) ?? null;
+        return d === null ? null : slide(d);
+      },
+      go: (step) => player.current?.go(step),
+      letGo: () => player.current?.letGo(),
+    });
+    return () => {
+      swipe.current?.cancel();
+      swipe.current?.settle();
+      swipe.current = null;
+    };
+  }, [playing]);
+  /** Gives the focus back, so that OK on the remote means the picture again. */
   const control = (action: () => void) => () => {
     action();
     showControls();
     root.current?.focus();
   };
 
-  const buttonsUp = controlsUp || (view?.paused ?? false);
-  const wordsShown = view !== null && (view.shows !== 'video' || wordsUp || buttonsUp);
+  const opensOne =
+    startWith !== undefined &&
+    loadError === null &&
+    (items === null || items.some((item) => item.id === startWith));
+  const running = view !== null && !view.failed && link !== 'loggedOut';
+  const wordsShown =
+    view !== null && (framed || view.shows !== 'video' || wordsUp || controlsUp);
 
   return (
     <div
       ref={root}
       role="dialog"
       aria-modal="true"
-      aria-label="スライドショー"
+      aria-label="フォトフレーム"
       tabIndex={-1}
-      className={`ss ${playing && !buttonsUp ? 'ss-still-hands' : ''}`}
+      className={`ss ${framed ? 'ss-framed' : ''} ${playing && !controlsUp ? 'ss-still-hands' : ''}`}
     >
       {/* Always here, so that the tap on the start button finds the video elements. */}
       <div
+        ref={stage}
         className="ss-stage"
-        onClick={playing ? showControls : undefined}
-        onPointerMove={playing ? showControls : undefined}
+        onClick={() => {
+          if (playing && !swipe.current?.tookClick()) press();
+        }}
+        onPointerDown={(e) => swipe.current?.down(e.nativeEvent)}
+        onPointerMove={(e) => {
+          swipe.current?.move(e.nativeEvent);
+          if (playing && e.pointerType === 'mouse' && e.buttons === 0) showControls();
+        }}
+        onPointerUp={(e) => swipe.current?.up(e.nativeEvent)}
+        onPointerCancel={() => swipe.current?.cancel()}
       >
         {([0, 1] as const).map((d) => {
           const shows = view?.deck === d ? view.shows : null;
           return (
-            <div key={d} className={`ss-deck ${shows ? 'ss-on' : ''}`} data-shows={shows}>
+            <div
+              key={d}
+              className={`ss-deck ${shows ? 'ss-on' : ''}`}
+              data-shows={shows}
+              ref={(el) => void (slides.current[d] = el)}
+            >
               <canvas
                 className="ss-backdrop"
                 ref={(el) => void (decks.current[d].backdrop = el ?? undefined)}
               />
-              <img
-                className="ss-still"
-                alt=""
-                ref={(el) => void (decks.current[d].still = el ?? undefined)}
-              />
-              <img
-                className="ss-photo"
-                alt=""
-                ref={(el) => void (decks.current[d].photo = el ?? undefined)}
-              />
-              {/* Sent to a TV with AirPlay, the video stays in the page with its words. */}
-              <video
-                className="ss-video"
-                playsInline
-                disableRemotePlayback
-                ref={(el) => void (decks.current[d].video = el ?? undefined)}
-              />
+              <div
+                className="ss-mount"
+                ref={(el) => void (decks.current[d].mount = el ?? undefined)}
+              >
+                <img
+                  className="ss-still"
+                  alt=""
+                  draggable={false}
+                  ref={(el) => void (decks.current[d].still = el ?? undefined)}
+                />
+                <img
+                  className="ss-photo"
+                  alt=""
+                  draggable={false}
+                  ref={(el) => void (decks.current[d].photo = el ?? undefined)}
+                />
+                {/* Sent to a TV with AirPlay, the video stays in the page with its words. */}
+                <video
+                  className="ss-video"
+                  playsInline
+                  disableRemotePlayback
+                  ref={(el) => void (decks.current[d].video = el ?? undefined)}
+                />
+              </div>
             </div>
           );
         })}
       </div>
 
-      {view?.waiting && !view.failed && (
-        <p key={view.position} className="ss-waiting" role="status">
+      {running && view.waiting && (
+        <p key={view.item.id} className="ss-waiting" role="status">
           {view.item.type === 'video' ? '動画' : '写真'}を読み込み中です
         </p>
       )}
 
-      {view && !view.failed && (
+      {running && (
         <div className={`ss-words ${wordsShown ? '' : 'ss-away'}`} aria-live="off">
-          <p className="ss-day">{dayLabel(view.item.day)}</p>
+          {view.item.dayKnown && <p className="ss-day">{dayLabel(view.item.day)}</p>}
           {view.item.caption && <p className="ss-caption">{view.item.caption}</p>}
-          {view.unplayable && (
-            <p className="ss-hint">この動画は、この画面では再生できません</p>
+          {link === 'offline' ? (
+            <p className="ss-hint">通信が切れています。つながると自動で戻ります。</p>
+          ) : (
+            view.unplayable && (
+              <p className="ss-hint">この動画は、この画面では再生できません</p>
+            )
           )}
         </div>
       )}
 
-      {view?.muted && !view.failed && (
-        <button
-          type="button"
-          className="ss-button ss-sound"
-          onClick={control(() => player.current?.unmute())}
-        >
-          <Icon name="volume_off" />
-          <span>音を出す</span>
-        </button>
+      {running && note && (
+        <p key={note} className="ss-note" role="status">
+          {note}
+        </p>
       )}
 
-      {view && !view.failed && (
-        <div className={`ss-controls ${buttonsUp ? '' : 'ss-away'}`}>
+      {running && (
+        <div className={`ss-controls ${controlsUp ? '' : 'ss-away'}`}>
           <button
             type="button"
             className="ss-button"
-            onClick={control(() => player.current?.previous())}
+            onClick={control(() => player.current?.go(-1))}
           >
             <Icon name="skip_previous" filled />
             <span>前へ</span>
           </button>
-          <button
-            type="button"
-            className="ss-button"
-            onClick={control(() => player.current?.togglePause())}
-          >
-            <Icon name={view.paused ? 'play_arrow' : 'pause'} filled />
-            <span>{view.paused ? '再生' : '一時停止'}</span>
+          <button type="button" className="ss-button" onClick={control(toggleKept)}>
+            <Icon name={view.kept ? 'slideshow' : 'filter_frames'} />
+            <span>
+              {view.kept
+                ? '自動で切り替える'
+                : view.item.type === 'video'
+                  ? 'この動画をくり返す'
+                  : 'この1枚を飾る'}
+            </span>
           </button>
           <button
             type="button"
             className="ss-button"
-            onClick={control(() => player.current?.next())}
+            onClick={control(() => player.current?.go(1))}
           >
             <Icon name="skip_next" filled />
             <span>次へ</span>
           </button>
+          <button
+            type="button"
+            className="ss-button"
+            onClick={control(() => player.current?.setSound(!view.sound))}
+          >
+            <Icon name={view.sound ? 'volume_up' : 'volume_off'} />
+            <span>{view.sound ? '音を消す' : '音を出す'}</span>
+          </button>
+          {!fullscreen && root.current && canBeFullscreen(root.current) && (
+            <button
+              type="button"
+              className="ss-button"
+              onClick={control(() => root.current && enterFullscreen(root.current))}
+            >
+              <Icon name="fullscreen" />
+              <span>全画面</span>
+            </button>
+          )}
           <button type="button" className="ss-button" onClick={stop}>
             <Icon name="close" />
             <span>終わる</span>
@@ -296,14 +482,32 @@ export function Slideshow({ onClose }: SlideshowProps) {
         </div>
       )}
 
-      {view?.failed && (
+      {view && link === 'loggedOut' && (
         <div className="ss-message" role="alert">
-          <p>写真や動画を読み込めませんでした。通信状況を確認してください。</p>
+          <p>ログインの有効期限が切れました。もう一度ログインしてから、開き直してください。</p>
+          <div className="ss-row">
+            <a className="ss-button" href={api.lineLoginUrl()}>
+              LINEでログイン
+            </a>
+            <button type="button" className="ss-button" onClick={stop}>
+              終わる
+            </button>
+          </div>
+        </div>
+      )}
+
+      {failed && link !== 'loggedOut' && (
+        <div className="ss-message" role="alert">
+          <p>
+            {link === 'offline'
+              ? '通信が切れています。つながると自動で戻ります。'
+              : '写真や動画を読み込めませんでした。しばらくすると、もう一度試します。'}
+          </p>
           <div className="ss-row">
             <button
               type="button"
               className="ss-button"
-              onClick={control(() => player.current?.retry())}
+              onClick={control(() => player.current?.recover())}
             >
               もう一度
             </button>
@@ -314,7 +518,9 @@ export function Slideshow({ onClose }: SlideshowProps) {
         </div>
       )}
 
-      {!playing && (
+      {!playing && opensOne && <p className="ss-message">読み込み中...</p>}
+
+      {!playing && !opensOne && (
         <Chooser
           items={items}
           chosen={chosen}
@@ -325,6 +531,8 @@ export function Slideshow({ onClose }: SlideshowProps) {
           onShuffle={setShuffle}
           clip={clip}
           onClip={setClip}
+          framed={framed}
+          onFramed={setFramed}
           startButton={startButton}
           onStart={start}
           onRetry={load}
@@ -345,6 +553,8 @@ interface ChooserProps {
   onShuffle: (on: boolean) => void;
   clip: boolean;
   onClip: (on: boolean) => void;
+  framed: boolean;
+  onFramed: (on: boolean) => void;
   startButton: React.RefObject<HTMLButtonElement | null>;
   onStart: () => void;
   onRetry: () => void;
@@ -361,6 +571,8 @@ function Chooser({
   onShuffle,
   clip,
   onClip,
+  framed,
+  onFramed,
   startButton,
   onStart,
   onRetry,
@@ -378,7 +590,7 @@ function Chooser({
   return (
     <div className="ss-chooser">
       <header className="ss-top" data-row>
-        <h2>スライドショー</h2>
+        <h2>フォトフレーム</h2>
         <button type="button" className="ss-button" onClick={onClose}>
           <Icon name="close" />
           <span>閉じる</span>
@@ -444,8 +656,11 @@ function Chooser({
           </section>
 
           <section>
-            <h3 id="ss-how">流し方</h3>
+            <h3 id="ss-how">飾り方</h3>
             <div className="ss-row" role="group" aria-labelledby="ss-how" data-row>
+              <Choice on={framed} onClick={() => onFramed(!framed)}>
+                額縁に入れる
+              </Choice>
               <Choice on={shuffle} onClick={() => onShuffle(!shuffle)}>
                 順番を混ぜる
               </Choice>

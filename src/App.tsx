@@ -28,6 +28,7 @@ import { NotifyInvitation, NotifySetting } from './notify/NotifyCards';
 import { NotifyGuide } from './notify/NotifyGuide';
 import { useFreshAlbum } from './notify/useFreshAlbum';
 import { useNotify } from './notify/useNotify';
+import { enterFullscreen } from './slideshow/screen';
 import { Slideshow } from './slideshow/Slideshow';
 import { countLabel, notificationLabel } from './upload/labels';
 import type { BatchResult } from './upload/queue';
@@ -84,16 +85,20 @@ export default function App() {
   // The photos from past years load on their own, so an edit or a delete has them load again.
   const [memoriesVersion, setMemoriesVersion] = useState(0);
 
-  // A tablet's home screen can open the slideshow directly, at /?slideshow
-  const [slideshowOpen, setSlideshowOpen] = useState(() =>
-    new URLSearchParams(window.location.search).has('slideshow'),
+  // A tablet's home screen can open the frame directly, at /?slideshow
+  const [slideshow, setSlideshow] = useState<{ startWith?: string } | null>(() =>
+    new URLSearchParams(window.location.search).has('slideshow') ? {} : null,
   );
   // Lives here and not in the upload screen, so that it goes on while other screens are open.
   const uploadQueue = useUploadQueue();
 
   const notify = useNotify(authenticated ? currentUserId : null);
   useFreshAlbum(
-    useCallback(() => uploadQueue.getState().items.length > 0, [uploadQueue]),
+    // The frame keeps itself up to date.
+    useCallback(
+      () => slideshow !== null || uploadQueue.getState().items.length > 0,
+      [uploadQueue, slideshow],
+    ),
   );
 
   const loadAppData = useCallback(async () => {
@@ -539,7 +544,7 @@ export default function App() {
             }
             onDeleteMoments={handleRequestDeleteMoments}
             onDeleteAlbum={handleRequestDeleteAlbum}
-            onOpenSlideshow={() => setSlideshowOpen(true)}
+            onOpenSlideshow={() => setSlideshow({})}
             onOpenFamily={() => handleNavigate('family')}
           />
         )}
@@ -592,7 +597,8 @@ export default function App() {
         onClose={() => setSharePayload(null)}
       />
 
-      {lightboxPayload && (
+      {/* Under the frame its video would go on playing. It is back when the frame closes. */}
+      {lightboxPayload && !slideshow && (
         <MediaLightboxModal
           payload={lightboxPayload}
           onClose={() => setLightboxPayload(null)}
@@ -605,6 +611,11 @@ export default function App() {
           onEditMoment={setEditing}
           onShowDetails={setDetailsOf}
           onDeleteMoment={(moment) => handleRequestDeleteMoments([moment])}
+          onFrameMoment={(moment) => {
+            // Browsers only allow it in answer to a tap, and this is the tap.
+            enterFullscreen(document.documentElement);
+            setSlideshow({ startWith: moment.id });
+          }}
         />
       )}
 
@@ -626,7 +637,7 @@ export default function App() {
         <ConfirmDeleteModal request={deleteRequest} onClose={() => setDeleteRequest(null)} />
       )}
 
-      {slideshowOpen && <Slideshow onClose={() => setSlideshowOpen(false)} />}
+      {slideshow && <Slideshow {...slideshow} onClose={() => setSlideshow(null)} />}
     </FamilyProvider>
   );
 }

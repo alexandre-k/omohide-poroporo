@@ -65,16 +65,46 @@ async fn lists_everything_oldest_first_with_the_day_in_japan() {
         json!([
             {
                 "id": "new-years-eve", "type": "photo", "duration_sec": null,
-                "caption": "caption new-years-eve", "day": "2025-12-31",
+                "caption": "caption new-years-eve", "day": "2025-12-31", "day_known": true,
                 "people": ["sora"], "has_thumb": false,
             },
             {
                 "id": "new-year", "type": "video", "duration_sec": 12,
-                "caption": "caption new-year", "day": "2026-01-01",
+                "caption": "caption new-year", "day": "2026-01-01", "day_known": true,
                 "people": ["sora"], "has_thumb": true,
             },
         ])
     );
+}
+
+#[tokio::test]
+async fn says_when_the_day_is_only_a_guess() {
+    let state = test_state("http://unused", None).await;
+    add(&state, "taken", "photo", 1_700_000_000, &[]).await;
+    add(&state, "from-the-file", "photo", 1_700_000_001, &[]).await;
+    sqlx::query("UPDATE moments SET date_is_guess = 1 WHERE id = 'from-the-file'")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    // The time it was posted, for want of anything better.
+    add(&state, "posted", "photo", 1_800_000_000, &[]).await;
+    let cookie = session_cookie(&state, Some("hanako"), "U-hanako").await;
+    let app = build_router(state);
+
+    let res = call(
+        &app,
+        request("GET", "/api/slideshow", &cookie),
+        Body::empty(),
+    )
+    .await;
+    let items = json_of(res).await;
+    let known: Vec<_> = items
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|i| &i["day_known"])
+        .collect();
+    assert_eq!(known, [true, false, false]);
 }
 
 #[tokio::test]
