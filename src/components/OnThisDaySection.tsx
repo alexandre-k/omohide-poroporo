@@ -34,9 +34,9 @@ export function OnThisDaySection({ onOpenLightbox }: OnThisDaySectionProps) {
   return (
     <section
       aria-labelledby="on-this-day-heading"
-      className="mb-gutter-xl p-gutter-lg flex flex-col gap-gutter-md bg-light-surface-container-low border border-light-outline-variant rounded-md animate-surface-enter"
+      className="mb-gutter-xl py-gutter-lg flex flex-col gap-gutter-md bg-light-surface-container rounded-lg animate-surface-enter"
     >
-      <div className="flex items-center gap-gutter-sm">
+      <div className="px-gutter-lg flex items-center gap-gutter-sm">
         <Icon name="history" size={20} className="text-light-primary" />
         <h2
           id="on-this-day-heading"
@@ -46,7 +46,7 @@ export function OnThisDaySection({ onOpenLightbox }: OnThisDaySectionProps) {
         </h2>
       </div>
 
-      <ul className="flex gap-gutter-md overflow-x-auto no-scrollbar">
+      <ul className="flex gap-gutter-md px-gutter-lg overflow-x-auto no-scrollbar">
         {memories.items.map(({ moment, yearsAgoLabel }, index) => (
           <li key={moment.id} className="shrink-0">
             <button
@@ -67,7 +67,7 @@ export function OnThisDaySection({ onOpenLightbox }: OnThisDaySectionProps) {
                   </span>
                 )}
               </span>
-              <span className="font-label text-label-md text-light-on-surface-variant whitespace-nowrap">
+              <span className="font-label text-label-md text-light-on-surface whitespace-nowrap">
                 {yearsAgoLabel}
               </span>
             </button>

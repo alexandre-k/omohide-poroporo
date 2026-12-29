@@ -64,7 +64,7 @@ export function LoginScreen({
 
   return (
     <div className="min-h-screen w-full bg-light-surface text-light-on-surface flex flex-col">
-      <div className="flex-1 w-full max-w-md lg:max-w-6xl mx-auto flex flex-col justify-between px-page-margin lg:px-gutter-xl py-gutter-xl relative">
+      <div className="flex-1 w-full max-w-md lg:max-w-6xl mx-auto flex flex-col px-page-margin lg:px-gutter-xl py-gutter-xl relative">
         {/* Top Brand Header */}
         <header className="flex items-center justify-between gap-gutter-sm pt-gutter-sm">
           <div className="flex items-center gap-gutter-sm">
@@ -76,14 +76,14 @@ export function LoginScreen({
             </span>
           </div>
 
-          <span className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant whitespace-nowrap">
+          <span className="max-[359px]:hidden inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low border border-light-outline-variant text-light-on-surface-variant whitespace-nowrap">
             <Icon name="lock" size={15} className="text-light-primary" />
             <span className="font-label text-label-sm">家族専用</span>
           </span>
         </header>
 
         {/* Main Auth Content */}
-        <main className="my-gutter-lg lg:my-auto grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl lg:gap-section items-stretch">
+        <main className="my-auto py-gutter-lg grid grid-cols-1 lg:grid-cols-12 gap-gutter-xl lg:gap-section items-stretch">
           {/* Drawn photo prints. On a phone their height is capped, so the button below stays in view. */}
           <section
             aria-label="アルバムの紹介"
@@ -103,7 +103,7 @@ export function LoginScreen({
                 <span className="inline-block">ひとつのアルバムに。</span>
               </h1>
               <p className="font-body text-body-md lg:text-body-lg text-light-on-surface-variant text-pretty max-w-xl mx-auto lg:mx-0">
-                LINEアカウントでログインして、写真や動画を家族と安全に共有できます。
+                写真や動画を、家族だけで楽しめます。
               </p>
             </div>
           </section>
@@ -117,15 +117,6 @@ export function LoginScreen({
               <SavedAlbumLogin onSignedIn={onJoinSuccess} />
             ) : !needsOnboarding ? (
               <>
-                <div className="flex flex-col gap-gutter-xs">
-                  <h2 className="font-title text-title-md text-light-on-surface">
-                    LINEでログイン
-                  </h2>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">
-                    招待された家族のみがアクセスできます。パスワードは不要です。
-                  </p>
-                </div>
-
                 {errorMsg && (
                   <p
                     role="alert"
@@ -138,28 +129,29 @@ export function LoginScreen({
                 <button
                   type="button"
                   onClick={handleLineLogin}
-                  className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-lg py-gutter-md rounded-full bg-[#06C755] text-white font-label text-label-lg shadow-sm hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+                  className="w-full inline-flex items-center justify-center gap-gutter-sm h-14 px-gutter-lg rounded-full bg-[#06C755] text-white font-label text-[17px] font-bold shadow-sm hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
                 >
-                  <Icon name="chat_bubble" size={20} filled />
+                  <Icon name="chat_bubble" size={22} filled />
                   <span>LINEでログイン</span>
                 </button>
 
                 <p className="font-body text-body-sm text-light-on-surface-variant text-center">
-                  初回ログイン時に家族の招待コードで本人確認を行います。
+                  <span className="block">パスワードはいりません。</span>
+                  <span className="block">はじめての方は、家族の招待コードを使います。</span>
                 </p>
               </>
             ) : (
               <>
                 <div className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-sm text-light-primary">
-                    初回セットアップ
+                  <span className="font-label text-label-md text-light-primary">
+                    はじめての方
                   </span>
-                  <h2 className="font-title text-title-md text-light-on-surface">
+                  <h2 className="font-headline text-headline-md text-light-on-surface">
                     {lineDisplayName ? `${lineDisplayName}さん、` : ''}ようこそ
                   </h2>
-                  <p className="font-body text-body-sm text-light-on-surface-variant">
+                  <p className="font-body text-body-md text-light-on-surface-variant">
                     {joinOptions
-                      ? 'あなたはどなたですか？ ご自身を選択してください。'
+                      ? 'お名前を選んでください。'
                       : '家族の招待コードを入力してください。'}
                   </p>
                 </div>
@@ -168,7 +160,7 @@ export function LoginScreen({
                   <div className="flex flex-col gap-gutter-xs">
                     <label
                       htmlFor="family-code-input"
-                      className="font-label text-label-sm text-light-on-surface"
+                      className="font-label text-label-md text-light-on-surface"
                     >
                       家族の招待コード
                     </label>
@@ -182,14 +174,11 @@ export function LoginScreen({
                         if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleJoin();
                       }}
                       placeholder="招待コードを入力"
-                      className="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                      className="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest h-12 px-gutter-md font-body text-body-lg text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
                     />
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-gutter-xs">
-                    <span className="font-label text-label-sm text-light-on-surface">
-                      あなたのメンバー
-                    </span>
+                  <div role="group" aria-label="あなたのお名前" className="flex flex-col gap-gutter-sm">
                     {joinOptions.map((option) => {
                       const active = selectedAccountId === option.id;
                       return (
@@ -199,7 +188,7 @@ export function LoginScreen({
                           aria-pressed={active}
                           disabled={option.taken}
                           onClick={() => setSelectedAccountId(option.id)}
-                          className={`flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md border text-left transition-colors disabled:opacity-50 ${
+                          className={`flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md border text-left transition-colors disabled:opacity-50 ${
                             active
                               ? 'border-light-primary bg-light-surface-container-low'
                               : 'border-light-outline-variant bg-light-surface-container-lowest enabled:hover:bg-light-surface-container-low'
@@ -210,9 +199,9 @@ export function LoginScreen({
                               src=""
                               alt=""
                               fallbackLabel={option.short_name.slice(0, 1)}
-                              className="w-9 h-9 rounded-full object-cover shrink-0"
+                              className="w-10 h-10 rounded-full object-cover shrink-0"
                             />
-                            <p className="font-title text-title-sm text-light-on-surface truncate">
+                            <p className="font-title text-title-md text-light-on-surface truncate">
                               {option.full_name}
                             </p>
                           </div>
@@ -223,9 +212,9 @@ export function LoginScreen({
                           ) : (
                             <Icon
                               name={active ? 'check_circle' : 'radio_button_unchecked'}
-                              size={20}
+                              size={26}
                               filled={active}
-                              className={active ? 'text-light-primary' : 'text-light-outline-variant'}
+                              className={active ? 'text-light-primary' : 'text-light-outline'}
                             />
                           )}
                         </button>
@@ -253,7 +242,7 @@ export function LoginScreen({
                 <button
                   type="button"
                   onClick={onLogout}
-                  className="w-full text-center font-label text-label-md text-light-on-surface-variant hover:underline"
+                  className="w-full h-11 text-center font-label text-label-md text-light-on-surface-variant hover:underline"
                 >
                   別のLINEアカウントでやり直す
                 </button>
@@ -261,13 +250,6 @@ export function LoginScreen({
             )}
           </section>
         </main>
-
-        {/* Footer Privacy Note */}
-        <footer className="text-center pb-gutter-sm">
-          <p className="font-body text-body-sm text-light-on-surface-variant">
-            招待された家族のみが写真・動画を閲覧できます
-          </p>
-        </footer>
       </div>
     </div>
   );

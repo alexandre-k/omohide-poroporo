@@ -133,7 +133,7 @@ export function AppShell({
         {mobileHeaderOverride ? (
           <div className="lg:hidden sticky top-0 z-30">{mobileHeaderOverride}</div>
         ) : (
-          <header className="lg:hidden sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-page-margin pt-gutter-lg pb-gutter-md flex flex-col gap-gutter-md">
+          <header className="lg:hidden sticky top-0 z-30 bg-light-surface border-b border-light-outline-variant px-page-margin pt-gutter-md pb-gutter-sm flex flex-col gap-gutter-sm">
             <div className="flex items-center justify-between gap-gutter-sm">
               <div className="flex items-center gap-gutter-sm min-w-0">
                 <h1 className="font-headline text-[19px] sm:text-headline-lg-mobile leading-tight font-semibold text-light-on-surface whitespace-nowrap">
@@ -143,10 +143,10 @@ export function AppShell({
                   type="button"
                   onClick={() => onNavigate('notifications')}
                   aria-label={`共有ファミリーアカウント：${familyName}（${activeSubscriberCount}人が通知オン）`}
-                  className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors whitespace-nowrap shrink-0"
+                  className="tap inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container transition-colors whitespace-nowrap min-w-0"
                 >
                   <Icon name="family_restroom" size={16} className="text-light-primary" />
-                  <span className="font-label text-label-md">{familyName}</span>
+                  <span className="font-label text-label-md truncate">{familyName}</span>
                 </button>
               </div>
 
@@ -158,11 +158,11 @@ export function AppShell({
                     ? `通知：新しい投稿が${unreadCount}件あります`
                     : '通知'
                 }
-                className="relative inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                className="relative inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-lowest text-light-on-surface border border-light-outline-variant hover:bg-light-surface-container-low transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
               >
-                <Icon name="notifications" size={20} />
+                <Icon name="notifications" size={22} />
                 {unreadCount > 0 && (
-                  <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-light-primary" />
+                  <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-light-primary border-2 border-light-surface-container-lowest box-content" />
                 )}
               </button>
             </div>

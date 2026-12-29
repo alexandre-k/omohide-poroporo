@@ -36,7 +36,8 @@ export function TimelineFilterStrip({
   return (
     <nav
       aria-label="家族ごとにタイムラインを絞り込む"
-      className="flex items-center gap-gutter-md overflow-x-auto no-scrollbar py-gutter-xs"
+      // To the edges of the phone, where the row goes on. The room keeps the ring of the first one whole.
+      className="flex items-center gap-gutter-md overflow-x-auto no-scrollbar py-gutter-xs -mx-page-margin px-page-margin lg:-mx-gutter-xs lg:px-gutter-xs"
     >
       <button
         type="button"
@@ -98,11 +99,17 @@ export function TimelineFilterStrip({
   );
 }
 
-const PILL =
-  'px-gutter-md py-gutter-xs rounded-full border font-label text-label-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+const FOCUS =
+  'focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+const PILL = `inline-flex items-center justify-center gap-gutter-xs h-11 px-gutter-lg rounded-full border font-label text-label-md transition-colors whitespace-nowrap ${FOCUS}`;
 const PILL_ON = 'bg-light-primary text-light-on-primary border-light-primary';
 const PILL_OFF =
-  'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary';
+  'bg-light-surface-container-lowest text-light-primary border-light-outline-variant hover:border-light-primary';
+/** The buttons at the top right of a card: only the icon, so that the photo comes first. */
+const CARD_BUTTON = `shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full text-light-on-surface-variant hover:bg-light-surface-container-low hover:text-light-primary transition-colors ${FOCUS}`;
+const NOTE =
+  'flex items-center justify-between gap-gutter-md px-gutter-lg py-gutter-md rounded-md bg-light-surface-container font-body text-body-sm text-light-on-surface';
+const NOTE_BUTTON = `tap font-label text-label-md font-semibold text-light-primary hover:underline whitespace-nowrap rounded-full ${FOCUS}`;
 
 const ORDERS: Array<{ id: MomentOrder; label: string }> = [
   { id: 'captured', label: '撮影日順' },
@@ -230,10 +237,10 @@ export function TimelineScreen({
               className="text-light-inverse-primary"
             />
             <div className="flex flex-col min-w-0">
-              <span className="font-label text-label-md text-light-inverse-on-surface truncate">
+              <span className="font-label text-label-md text-light-inverse-on-surface">
                 {toastBanner.title}
               </span>
-              <span className="font-body text-body-sm text-light-inverse-on-surface/80 truncate">
+              <span className="font-body text-body-sm text-light-inverse-on-surface/80">
                 {toastBanner.subtitle}
               </span>
             </div>
@@ -243,7 +250,7 @@ export function TimelineScreen({
               <button
                 type="button"
                 onClick={toastBanner.onAction}
-                className="font-label text-label-md text-light-inverse-primary hover:underline px-gutter-xs"
+                className="tap font-label text-label-md text-light-inverse-primary hover:underline px-gutter-xs"
               >
                 {toastBanner.actionLabel}
               </button>
@@ -252,7 +259,7 @@ export function TimelineScreen({
               type="button"
               onClick={onDismissToast}
               aria-label="通知を閉じる"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-full hover:bg-light-inverse-on-surface/15 text-light-inverse-on-surface shrink-0 transition-colors"
+              className="tap inline-flex items-center justify-center w-8 h-8 rounded-full hover:bg-light-inverse-on-surface/15 text-light-inverse-on-surface shrink-0 transition-colors"
             >
               <Icon name="close" size={18} />
             </button>
@@ -262,8 +269,8 @@ export function TimelineScreen({
 
       {/* Active Filter Status Bar */}
       {!everything && (
-        <div className="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant">
-          <span className="font-body text-body-sm text-light-on-surface-variant">
+        <div className={NOTE}>
+          <span>
             {filterNames && `${filterNames} の`}
             {text ? `「${text}」の検索結果` : '思い出を表示中'}
             {(moments.length > 0 || empty) && `（${total}件）`}
@@ -271,7 +278,7 @@ export function TimelineScreen({
           <button
             type="button"
             onClick={() => onViewChange(inOrder(WHOLE_TIMELINE, order))}
-            className="font-label text-label-md text-light-primary hover:underline whitespace-nowrap"
+            className={NOTE_BUTTON}
           >
             すべて表示
           </button>
@@ -279,15 +286,23 @@ export function TimelineScreen({
       )}
 
       {!(empty && everything) && (
-        <div className="flex flex-wrap items-center justify-between gap-gutter-sm">
-          <div role="group" aria-label="並び順" className="flex items-center gap-gutter-sm">
+        <div className="-mb-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
+          <div
+            role="group"
+            aria-label="並び順"
+            className="inline-flex items-center h-11 p-gutter-xs rounded-full bg-light-surface-container"
+          >
             {ORDERS.map((option) => (
               <button
                 key={option.id}
                 type="button"
                 aria-pressed={order === option.id}
                 onClick={() => onViewChange(inOrder(view, option.id))}
-                className={`${PILL} ${order === option.id ? PILL_ON : PILL_OFF}`}
+                className={`tap h-full px-gutter-md rounded-full font-label text-label-md transition-colors whitespace-nowrap ${FOCUS} ${
+                  order === option.id
+                    ? 'bg-light-surface-container-lowest text-light-primary shadow-sm'
+                    : 'text-light-on-surface-variant hover:text-light-primary'
+                }`}
               >
                 {option.label}
               </button>
@@ -297,11 +312,9 @@ export function TimelineScreen({
             type="button"
             aria-expanded={searching}
             onClick={() => setSearching((prev) => !prev)}
-            className={`${PILL} inline-flex items-center gap-gutter-xs ${
-              searching ? PILL_ON : PILL_OFF
-            }`}
+            className={`${PILL} ${searching ? PILL_ON : PILL_OFF}`}
           >
-            <Icon name="search" size={16} />
+            <Icon name="search" size={20} />
             <span>さがす</span>
           </button>
         </div>
@@ -321,9 +334,9 @@ export function TimelineScreen({
       {jump && (
         <div
           role="status"
-          className="flex items-center justify-between gap-gutter-sm px-gutter-md py-gutter-sm rounded-md bg-light-surface-container-low border border-light-outline-variant"
+          className={NOTE}
         >
-          <span className="font-body text-body-sm text-light-on-surface-variant">
+          <span>
             {jump.missed
               ? `${dayLabel(jump.missed)}の思い出はありません。いちばん近い日（${dayLabel(jump.shown)}）から表示しています。`
               : `${dayLabel(jump.shown)}以前の思い出を表示しています。`}
@@ -331,7 +344,7 @@ export function TimelineScreen({
           <button
             type="button"
             onClick={() => onViewChange({ ...view, jump: null })}
-            className="font-label text-label-md text-light-primary hover:underline whitespace-nowrap"
+            className={NOTE_BUTTON}
           >
             最新に戻る
           </button>
@@ -355,7 +368,7 @@ export function TimelineScreen({
 
       {/* Empty State */}
       {empty ? (
-        <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
+        <section className="bg-light-surface-container-lowest rounded-lg px-gutter-xl py-section text-center flex flex-col items-center gap-gutter-lg shadow-sm">
           {everything ? (
             <FamilyPrints arrangement="trio" className="w-60" />
           ) : (
@@ -369,12 +382,12 @@ export function TimelineScreen({
                 ? 'まだ思い出がありません'
                 : '該当する思い出が見つかりませんでした'}
             </h2>
-            <p className="font-body text-body-sm text-light-on-surface-variant">
+            <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
               {everything
                 ? '最初の写真や動画を追加しましょう。'
                 : text
                   ? '別の言葉でさがすか、すべての思い出を表示してください。'
-                  : 'フィルターを解除して、家族全員のタイムラインを表示してください。'}
+                  : '「すべて表示」を押すと、家族全員の思い出に戻ります。'}
             </p>
           </div>
           <button
@@ -382,7 +395,7 @@ export function TimelineScreen({
             onClick={
               everything ? onAddMoment : () => onViewChange(inOrder(WHOLE_TIMELINE, order))
             }
-            className="px-gutter-lg py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors"
+            className={`h-12 px-gutter-xl rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors ${FOCUS} focus-visible:ring-offset-2`}
           >
             {everything ? '思い出を追加' : 'すべて表示'}
           </button>
@@ -391,10 +404,10 @@ export function TimelineScreen({
         groupedDays.map((group, groupIdx) => (
           <section
             key={group.key}
-            className="flex flex-col gap-gutter-lg"
+            className="flex flex-col gap-gutter-xs"
             aria-labelledby={`day-heading-${group.key}`}
           >
-            <div className="flex items-center justify-between gap-gutter-sm">
+            <div className="min-h-11 flex items-center justify-between gap-gutter-sm">
               <div className="flex items-baseline gap-gutter-sm">
                 <h2
                   id={`day-heading-${group.key}`}
@@ -421,14 +434,14 @@ export function TimelineScreen({
                   type="button"
                   aria-pressed={selectMode}
                   onClick={toggleSelectMode}
-                  className={`inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full border font-label text-label-md transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+                  className={
                     selectMode
-                      ? 'bg-light-primary text-light-on-primary border-light-primary'
-                      : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary hover:text-light-primary'
-                  }`}
+                      ? `${PILL} ${PILL_ON}`
+                      : `inline-flex items-center gap-gutter-xs h-11 px-gutter-md -mr-gutter-md rounded-full font-label text-label-md text-light-primary hover:bg-light-surface-container-low transition-colors whitespace-nowrap ${FOCUS}`
+                  }
                 >
-                  <Icon name="check_circle" size={16} filled={selectMode} />
-                  <span>{selectMode ? '完了' : '選択 (1–5)'}</span>
+                  <Icon name="check_circle" size={20} filled={selectMode} />
+                  <span>{selectMode ? '完了' : '選択'}</span>
                 </button>
               )}
             </div>
@@ -440,17 +453,17 @@ export function TimelineScreen({
                 return (
                   <article
                     key={moment.id}
-                    className={`w-full bg-light-surface-container-lowest border rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-md transition-colors ${
+                    className={`w-full bg-light-surface-container-lowest border rounded-lg shadow-sm flex flex-col transition-colors ${
                       isSelected ? 'border-light-primary' : 'border-light-outline-variant'
                     }`}
                   >
-                    <header className="flex items-center justify-between gap-gutter-sm">
-                      <div className="flex items-center gap-gutter-sm min-w-0">
+                    <header className="flex items-center justify-between gap-gutter-sm pl-gutter-md pr-gutter-xs py-gutter-sm">
+                      <div className="flex items-center gap-gutter-sm shrink-0 max-w-[55%]">
                         <SafeImage
                           src={moment.authorAvatar}
                           alt={moment.authorName}
                           fallbackLabel={moment.authorName.slice(0, 1)}
-                          className="w-8 h-8 rounded-full object-cover border border-light-outline-variant shrink-0"
+                          className="w-9 h-9 rounded-full object-cover shrink-0"
                         />
                         <div className="min-w-0">
                           <h3 className="font-title text-title-sm text-light-on-surface truncate">
@@ -464,17 +477,22 @@ export function TimelineScreen({
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-gutter-xs shrink-0">
-                        {moment.people.slice(0, 2).map((personId) => (
-                          <button
-                            key={personId}
-                            type="button"
-                            onClick={() => onOpenMemberAlbum(personId)}
-                            className="font-label text-label-md px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors whitespace-nowrap"
-                          >
-                            {byId.get(personId)?.shortName}
-                          </button>
-                        ))}
+                      <div className="flex-1 min-w-0 flex items-center justify-end">
+                        {/* A name that has no room beside the others is left out whole. */}
+                        <div className="flex-1 min-w-0 h-11 flex flex-wrap justify-end overflow-hidden">
+                          {moment.people.slice(0, 2).map((personId) => (
+                            <button
+                              key={personId}
+                              type="button"
+                              onClick={() => onOpenMemberAlbum(personId)}
+                              className={`h-11 pl-gutter-xs inline-flex items-center max-w-full font-label text-label-md text-light-on-surface-variant hover:text-light-primary transition-colors ${FOCUS} focus-visible:ring-inset rounded-full`}
+                            >
+                              <span className="px-gutter-sm py-gutter-xs rounded-full bg-light-surface-container truncate">
+                                {byId.get(personId)?.shortName}
+                              </span>
+                            </button>
+                          ))}
+                        </div>
 
                         {!selectMode ? (
                           <>
@@ -482,17 +500,17 @@ export function TimelineScreen({
                               type="button"
                               onClick={() => onShareMoments([moment])}
                               aria-label="この思い出を共有"
-                              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                              className={CARD_BUTTON}
                             >
-                              <Icon name="ios_share" size={16} />
+                              <Icon name="ios_share" size={20} />
                             </button>
                             <MomentMenu
                               moment={moment}
                               onSave={() => onSaveMoment(moment)}
                               onEdit={() => onEditMoment(moment)}
                               onDelete={() => onDeleteMoments([moment])}
-                              buttonClassName="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-                              iconSize={18}
+                              buttonClassName={`${CARD_BUTTON} -ml-gutter-sm`}
+                              iconSize={22}
                             />
                           </>
                         ) : (
@@ -501,15 +519,13 @@ export function TimelineScreen({
                             aria-pressed={isSelected}
                             aria-label="共有する思い出を選択"
                             onClick={() => toggleMomentSelection(moment.id)}
-                            className={`inline-flex items-center justify-center w-8 h-8 rounded-full border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-                              isSelected
-                                ? 'bg-light-primary text-light-on-primary border-light-primary'
-                                : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant'
+                            className={`shrink-0 inline-flex items-center justify-center w-11 h-11 rounded-full transition-colors ${FOCUS} ${
+                              isSelected ? 'text-light-primary' : 'text-light-outline'
                             }`}
                           >
                             <Icon
                               name={isSelected ? 'check_circle' : 'radio_button_unchecked'}
-                              size={18}
+                              size={28}
                               filled={isSelected}
                             />
                           </button>
@@ -529,7 +545,7 @@ export function TimelineScreen({
                       aria-label={
                         moment.type === 'video' ? '動画を全画面で開く' : '写真を全画面で開く'
                       }
-                      className="relative w-full aspect-[4/3] rounded bg-light-surface-container overflow-hidden block text-left group focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                      className={`relative w-full aspect-[4/3] bg-light-surface-container overflow-hidden block text-left group ${FOCUS}`}
                     >
                       <SafeImage
                         src={moment.imageUrl}
@@ -548,14 +564,18 @@ export function TimelineScreen({
                       )}
                     </button>
 
-                    <p className="font-body text-body-md text-light-on-surface text-pretty">
-                      {moment.caption}
-                    </p>
+                    {moment.caption && (
+                      <p className="px-gutter-lg pt-gutter-md font-body text-body-md text-light-on-surface text-pretty">
+                        {moment.caption}
+                      </p>
+                    )}
 
-                    <ReactionButtons
-                      momentId={moment.id}
-                      onOpenComments={() => onOpenComments(moment)}
-                    />
+                    <div className="px-gutter-lg py-gutter-xs">
+                      <ReactionButtons
+                        momentId={moment.id}
+                        onOpenComments={() => onOpenComments(moment)}
+                      />
+                    </div>
                   </article>
                 );
               })}
@@ -568,7 +588,7 @@ export function TimelineScreen({
 
       {/* Floating Multi-Select Share Bar */}
       {selectMode && selectedIds.length > 0 && (
-        <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full px-gutter-lg py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
+        <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full pl-gutter-xl pr-gutter-sm py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
           <span className="font-label text-label-md tabular-nums whitespace-nowrap">
             {selectedIds.length}/5件を選択中
           </span>
@@ -577,18 +597,18 @@ export function TimelineScreen({
               <button
                 type="button"
                 onClick={handleDeleteSelected}
-                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 transition-colors whitespace-nowrap"
+                className="inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 transition-colors whitespace-nowrap"
               >
-                <Icon name="delete" size={16} />
+                <Icon name="delete" size={18} />
                 <span>削除</span>
               </button>
             )}
             <button
               type="button"
               onClick={handleShareSelected}
-              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
+              className="inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
             >
-              <Icon name="ios_share" size={16} />
+              <Icon name="ios_share" size={18} />
               <span>共有</span>
             </button>
           </div>
