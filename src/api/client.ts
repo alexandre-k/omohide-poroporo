@@ -312,12 +312,13 @@ export type Encryption =
   | { available: false }
   | {
       available: true;
-      /** For new files. */
       enabled: boolean;
       /** Older files are being brought in line with `enabled`. */
       converting: boolean;
       /** Tells which key it is, and opens nothing. */
       key: string;
+      /** The owner put a new key in front of the old one. `done`: the old one can go. */
+      key_change: 'running' | 'done' | null;
       total: number;
       encrypted: number;
       /** Photos and videos that are not in line with `enabled`. */

@@ -38,18 +38,26 @@ struct Album {
     cookie: String,
 }
 
-/// The server as it is after a start with this key and database.
-fn server(base: &str, state: &AppState, db: &SqlitePool, key: Option<&str>) -> GDriveStorage {
+/// Starts the server with this key and database.
+async fn start(
+    base: &str,
+    state: &AppState,
+    db: &SqlitePool,
+    key: Option<&str>,
+) -> anyhow::Result<GDriveStorage> {
     let mut cfg = state.config.gdrive.clone().unwrap();
     cfg.encryption_keys = key.map(|k| Arc::new(Keyring::parse(k).unwrap()));
-    GDriveStorage::new(cfg, state.http.clone(), db.clone()).with_base_url(base)
+    let server = GDriveStorage::new(cfg, state.http.clone(), db.clone()).with_base_url(base);
+    server.check_keys().await?;
+    Ok(server)
 }
 
 impl Album {
     async fn new() -> Self {
         let (base, drive) = start_fake_drive().await;
         let mut state = test_state(&base, None).await;
-        state.storage = Arc::new(server(&base, &state, &state.db, Some(TEST_KEY)));
+        let server = start(&base, &state, &state.db, Some(TEST_KEY)).await;
+        state.storage = Arc::new(server.unwrap());
         let cookie = session_cookie(&state, Some("hanako"), "U1").await;
         Album {
             app: build_router(state.clone()),
@@ -64,6 +72,22 @@ impl Album {
         let album = Album::new().await;
         album.change(json!({ "enabled": true })).await;
         album
+    }
+
+    /// The same album after a restart with this key.
+    async fn restarted(self, key: Option<&str>) -> anyhow::Result<Self> {
+        let mut state = self.state.clone();
+        state.storage = Arc::new(start(&self.base, &state, &state.db, key).await?);
+        Ok(Album {
+            app: build_router(state.clone()),
+            state,
+            ..self
+        })
+    }
+
+    async fn starts_with(&self, key: Option<&str>) -> Result<(), String> {
+        let started = start(&self.base, &self.state, &self.state.db, key).await;
+        started.map(|_| ()).map_err(|e| e.to_string())
     }
 
     fn encryption(&self) -> &dyn FileEncryption {
@@ -153,13 +177,15 @@ impl Album {
         assert_eq!(body, preview);
     }
 
-    /// Paths and content of all files that are not in the trash, shortcuts left out.
+    /// Paths and content of all files that are not in the trash, without shortcuts and the
+    /// album's keys.
     fn files(&self) -> Vec<(String, Bytes)> {
         let drive = self.drive.lock();
         let mut files: Vec<_> = drive
             .nodes
             .iter()
             .filter(|(id, n)| !n.mime.contains("google-apps") && !drive.is_trashed(id))
+            .filter(|(_, n)| n.name != "album-keys.age")
             .map(|(id, n)| (drive.path(id), n.content.clone()))
             .collect();
         files.sort();
@@ -173,24 +199,47 @@ impl Album {
         }
     }
 
-    async fn convert(&self) {
-        self.change(json!({ "converting": true })).await;
+    /// What runs in the background.
+    async fn settle(&self) {
         self.encryption().convert().await.unwrap();
+    }
+
+    /// The files with the album's keys, also those in the trash.
+    fn key_files(&self) -> Vec<Bytes> {
+        let drive = self.drive.lock();
+        let files = drive.nodes.values().filter(|n| n.name == "album-keys.age");
+        files.map(|n| n.content.clone()).collect()
+    }
+
+    /// What someone gets who has nothing but Drive, the owner's key and the `age` tool.
+    fn age_opens(&self, owner_key: &str, file: &[u8]) -> Option<Vec<u8>> {
+        let mut keys = owner_key.to_string();
+        for file in self.key_files() {
+            if let Some(more) = age(owner_key, &file) {
+                keys.push('\n');
+                keys.push_str(&String::from_utf8(more).unwrap());
+            }
+        }
+        age(&keys, file)
     }
 }
 
-/// What the `age` tool does with the file and the key, without anything of the album.
+/// `age -d -i keys file`
 #[allow(deprecated)]
-fn age_opens(file: &[u8]) -> Vec<u8> {
-    let key: age::x25519::Identity = TEST_KEY.parse().unwrap();
+fn age(keys: &str, file: &[u8]) -> Option<Vec<u8>> {
+    let keys: Vec<age::x25519::Identity> = keys
+        .lines()
+        .filter(|line| !line.starts_with('#'))
+        .map(|line| line.parse().unwrap())
+        .collect();
     let mut plain = Vec::new();
     age::Decryptor::new(file)
         .unwrap()
-        .decrypt(std::iter::once(&key as _))
-        .unwrap()
+        .decrypt(keys.iter().map(|k| k as &dyn age::Identity))
+        .ok()?
         .read_to_end(&mut plain)
         .unwrap();
-    plain
+    Some(plain)
 }
 
 /// What the page does with the key it gets (src/upload/encrypt.ts).
@@ -226,6 +275,9 @@ async fn a_key_alone_changes_nothing() {
     assert_eq!(files.len(), 2);
     assert!(files.iter().all(|(path, _)| !path.ends_with(".age")));
     assert!(files.iter().any(|(_, content)| content == "the video"));
+    album.settle().await;
+    assert_eq!(album.files(), files);
+    assert!(album.key_files().is_empty());
 }
 
 #[tokio::test]
@@ -239,7 +291,7 @@ async fn files_through_the_server_are_encrypted_and_play_from_anywhere() {
     let stored = files
         .iter()
         .find(|(path, _)| path.starts_with("おもひでぽろぽろ/そら/") && path.ends_with(".mp4.age"));
-    assert!(age_opens(&stored.unwrap().1) == video);
+    assert!(album.age_opens(TEST_KEY, &stored.unwrap().1).unwrap() == video);
 
     let uri = format!("/api/media/{moment}");
     let size = video.len();
@@ -394,17 +446,13 @@ async fn files_from_before_are_converted_and_back() {
     let tree = album.drive.lock().tree();
     assert_eq!(before.len(), 5);
 
-    album.change(json!({ "enabled": true })).await;
-    // Turning it on touches nothing by itself.
-    album.encryption().convert().await.unwrap();
-    assert_eq!(album.files(), before);
-    let status = album.status().await;
+    // Turning it on is all an owner does.
+    let status = album.change(json!({ "enabled": true })).await;
     assert_eq!(
-        (&status["left"], &status["encrypted"]),
-        (&json!(2), &json!(0))
+        (&status["left"], &status["encrypted"], &status["converting"]),
+        (&json!(2), &json!(0), &json!(true))
     );
-
-    album.convert().await;
+    album.settle().await;
     album.assert_all_encrypted();
     let status = album.status().await;
     assert_eq!(
@@ -418,10 +466,15 @@ async fn files_from_before_are_converted_and_back() {
     let named = |tree: Vec<String>| -> Vec<String> {
         tree.iter().map(|path| path.replace(".age", "")).collect()
     };
-    assert_eq!(named(album.drive.lock().tree()), tree);
+    let mut now = named(album.drive.lock().tree());
+    now.retain(|path| !path.ends_with("album-keys"));
+    assert_eq!(now, tree);
     // The key alone opens everything, and it is what it was.
     for ((path, plain), (_, file)) in before.iter().zip(album.files()) {
-        assert!(age_opens(&file) == *plain, "{path}");
+        assert!(
+            album.age_opens(TEST_KEY, &file).unwrap() == *plain,
+            "{path}"
+        );
     }
     // The originals can be got back from the trash.
     let trashed = |album: &Album| {
@@ -433,8 +486,13 @@ async fn files_from_before_are_converted_and_back() {
     let again = backup::run(&album.state.db, store, day).await.unwrap();
     assert!(matches!(again, backup::Outcome::AlreadyStored { .. }));
 
+    // Turning it off leaves everything as it is until an owner asks for more.
+    let encrypted = album.files();
     album.change(json!({ "enabled": false })).await;
-    album.convert().await;
+    album.settle().await;
+    assert_eq!(album.files(), encrypted);
+    album.change(json!({ "converting": true })).await;
+    album.settle().await;
     let status = album.status().await;
     assert_eq!(
         (&status["left"], &status["encrypted"]),
@@ -462,7 +520,6 @@ async fn converting_loses_nothing_when_something_goes_wrong() {
 
     // Copies arrive damaged.
     album.drive.lock().spoil_uploads = true;
-    album.change(json!({ "converting": true })).await;
     assert!(album.encryption().convert().await.is_err());
     assert_eq!(album.files(), before);
     assert_eq!(album.status().await["trouble"], "drive");
@@ -511,19 +568,57 @@ async fn converting_loses_nothing_when_something_goes_wrong() {
 }
 
 #[tokio::test]
-async fn an_owner_can_stop_converting() {
+async fn turning_it_off_stops_converting() {
     let album = Album::new().await;
     album.add(b"video", "preview", json!([])).await;
     let before = album.files();
+    album.change(json!({ "enabled": true })).await;
+    album.change(json!({ "enabled": false })).await;
+    album.settle().await;
+    assert_eq!(album.files(), before);
+    assert_eq!(album.status().await["converting"], false);
+    // Getting the files back as they were can be stopped too.
+    album.change(json!({ "enabled": true })).await;
+    album.settle().await;
+    let encrypted = album.files();
     album
-        .change(json!({ "enabled": true, "converting": true }))
+        .change(json!({ "enabled": false, "converting": true }))
         .await;
     album.change(json!({ "converting": false })).await;
-    album.encryption().convert().await.unwrap();
-    assert_eq!(album.files(), before);
-    // Changing the setting stops it too, so that it never runs the other way by surprise.
-    album.change(json!({ "converting": true })).await;
-    album.change(json!({ "enabled": false })).await;
+    album.settle().await;
+    assert_eq!(album.files(), encrypted);
+}
+
+#[tokio::test]
+async fn what_was_left_as_it_is_gets_encrypted_without_being_asked() {
+    let album = Album::new().await;
+    // The page was opened before encryption was turned on, and sends when everything is done.
+    let init = album.init(9, true).await;
+    album.change(json!({ "enabled": true })).await;
+    album.settle().await;
+    assert_eq!(album.status().await["converting"], false);
+    let url = &init["media"]["upload_url"];
+    assert_eq!(album.send(url, b"the video", 0, 9).await, 200);
+    album
+        .put(&init["thumb"]["upload_url"], b"preview".into())
+        .await;
+    let moment = json_of(album.commit(&init, json!([])).await).await;
+    assert!(
+        album
+            .files()
+            .iter()
+            .any(|(_, content)| content == "the video")
+    );
+    let status = album.status().await;
+    assert_eq!(
+        (&status["left"], &status["converting"]),
+        (&json!(1), &json!(true))
+    );
+    album.settle().await;
+    album.assert_all_encrypted();
+    album
+        .assert_shows(moment["id"].as_str().unwrap(), b"the video", "preview")
+        .await;
     assert_eq!(album.status().await["converting"], false);
 }
 
@@ -545,67 +640,244 @@ async fn a_deleted_photo_takes_its_key_along() {
 #[tokio::test]
 async fn the_server_does_not_start_without_the_right_key() {
     let album = Album::encrypted().await;
-    let start = async |key: Option<&str>| {
-        let server = server(&album.base, &album.state, &album.state.db, key);
-        server.check_keys().await.map(|()| server)
-    };
-    let recipient = async || -> String {
-        sqlx::query_scalar("SELECT recipient FROM drive_encryption")
-            .fetch_one(&album.state.db)
-            .await
-            .unwrap()
-    };
-    let first = recipient().await;
+    let owner = Keyring::parse(TEST_KEY).unwrap().current().to_string();
     let other = new_key();
     // Also before the first file: the key may be in use for backups already.
-    assert!(start(None).await.is_err());
-    let moment = album.add(b"video", "preview", json!([])).await;
+    assert!(album.starts_with(None).await.is_err());
+    album.add(b"video", "preview", json!([])).await;
 
-    let missing = start(None).await.err().unwrap().to_string();
+    let missing = album.starts_with(None).await.unwrap_err();
     assert!(
-        missing.contains("is not set") && missing.contains(&first),
+        missing.contains("is not set") && missing.contains(&owner),
         "{missing}"
     );
-    let wrong = start(Some(&other)).await.err().unwrap().to_string();
+    let wrong = album.starts_with(Some(&other)).await.unwrap_err();
     assert!(
-        wrong.contains("another key") && wrong.contains("2 files"),
+        wrong.contains("another key") && wrong.contains("2 files") && wrong.contains(&owner),
         "{wrong}"
     );
     assert!(!wrong.contains(&other));
-    assert_eq!(recipient().await, first);
-    assert!(start(Some(TEST_KEY)).await.is_ok());
+    // Drive is asked too, and the server says so when it could not be.
+    album.drive.lock().token_revoked = true;
+    let unsure = album.starts_with(Some(&other)).await.unwrap_err();
+    assert!(unsure.contains("could not be asked"), "{unsure}");
+    // With the right key it needs nothing from Drive to start.
+    assert_eq!(album.starts_with(Some(TEST_KEY)).await, Ok(()));
+}
 
-    // A new key on top, the old one below: new files get the new one, old files still open.
-    let both = format!("{other}\n{TEST_KEY}");
-    let mut state = album.state.clone();
-    state.storage = Arc::new(start(Some(&both)).await.unwrap());
-    let album = Album {
-        app: build_router(state.clone()),
-        state,
-        ..album
-    };
-    assert_ne!(recipient().await, first);
-    album.assert_shows(&moment, b"video", "preview").await;
-    let later = album.add(b"later", "preview", json!([])).await;
+#[tokio::test]
+async fn a_new_key_touches_no_photo_and_the_old_one_opens_nothing_any_more() {
+    let album = Album::encrypted().await;
+    let video = content(PIECE + 5);
+    let moment = album.add(&video, "preview", json!(["sora"])).await;
+    let store = album.state.storage.backup_store().unwrap();
+    let day = "2026-12-29".parse().unwrap();
+    backup::run(&album.state.db, store, day).await.unwrap();
+    album.settle().await;
+    let before = album.files();
+    let old_keys = album.key_files();
+    assert_eq!(old_keys.len(), 1);
+    assert!(
+        before
+            .iter()
+            .all(|(_, f)| album.age_opens(TEST_KEY, f).is_some())
+    );
+    assert_eq!(album.status().await["key_change"], Value::Null);
+
+    // The new one in front of the old one, in the same line.
+    let new = new_key();
+    let album = album
+        .restarted(Some(&format!("{new} {TEST_KEY}")))
+        .await
+        .unwrap();
+    // It is not done yet, and nobody notices.
+    assert_eq!(album.status().await["key_change"], "running");
+    album.assert_shows(&moment, &video, "preview").await;
+    album.drive.lock().calls.clear();
+    album.drive.lock().downloaded = 0;
+    album.settle().await;
+    let status = album.status().await;
+    assert_eq!(status["key_change"], "done");
+    assert_eq!(status["key"], Keyring::parse(&new).unwrap().current());
+    assert_eq!(status["left"], 0);
+
+    // One small file changed, however large the album is.
+    assert_eq!(album.files(), before);
+    assert!(album.drive.lock().downloaded < 5_000);
+    let new_keys = album.key_files();
+    assert_eq!(new_keys.len(), 1);
+    for (path, file) in &before {
+        assert!(album.age_opens(TEST_KEY, file).is_none(), "{path}");
+        assert!(album.age_opens(&new, file).is_some(), "{path}");
+    }
+
+    // The old one can go. New files get a key that the old one never opened.
+    let album = album.restarted(Some(&new)).await.unwrap();
+    assert!(album.starts_with(Some(TEST_KEY)).await.is_err());
+    album.settle().await;
+    assert_eq!(album.key_files(), new_keys);
+    assert_eq!(album.status().await["key_change"], Value::Null);
+    album.assert_shows(&moment, &video, "preview").await;
+    let later = album.add(b"later", "preview", json!(["taro"])).await;
     album.assert_shows(&later, b"later", "preview").await;
-    // The old key is needed until the old files are converted, too.
-    let only_new = server(&album.base, &album.state, &album.state.db, Some(&other));
-    assert!(only_new.check_keys().await.is_err());
-    assert_eq!(album.status().await["left"], 1);
-    album.convert().await;
-    assert!(only_new.check_keys().await.is_ok());
+    let stolen = String::from_utf8(age(TEST_KEY, &old_keys[0]).unwrap()).unwrap();
+    for (path, file) in album.files() {
+        let known = before.iter().any(|(p, _)| *p == path);
+        assert_eq!(age(&stolen, &file).is_some(), known, "{path}");
+    }
+}
+
+#[tokio::test]
+async fn a_change_of_the_key_survives_trouble_with_drive() {
+    let album = Album::encrypted().await;
+    let moment = album.add(b"video", "preview", json!([])).await;
+    let new = new_key();
+    let both = format!("{new}\n{TEST_KEY}");
+    let album = album.restarted(Some(&both)).await.unwrap();
+
+    // The file with the keys arrives damaged: the old one stays, and stays in use.
+    album.drive.lock().spoil_uploads = true;
+    assert!(album.encryption().convert().await.is_err());
+    album.drive.lock().spoil_uploads = false;
+    assert_eq!(album.status().await["key_change"], "running");
+    assert_eq!(album.key_files().len(), 1);
+    assert!(age(TEST_KEY, &album.key_files()[0]).is_some());
     album.assert_shows(&moment, b"video", "preview").await;
+    let meanwhile = album.add(b"meanwhile", "preview", json!([])).await;
+
+    // It arrives, but the old one could not be deleted. A restart puts that right.
+    let old = {
+        let mut drive = album.drive.lock();
+        let ids = drive
+            .nodes
+            .iter()
+            .filter(|(_, n)| n.name == "album-keys.age")
+            .map(|(id, _)| id.clone());
+        let ids: Vec<_> = ids.collect();
+        drive.broken = ids.clone();
+        ids
+    };
+    assert_eq!(old.len(), 1);
+    assert!(album.encryption().convert().await.is_err());
+    assert_eq!(album.key_files().len(), 2);
+    // Not "done": the old key still opens something.
+    assert_eq!(album.status().await["key_change"], Value::Null);
+    album.drive.lock().broken.clear();
+    let album = album.restarted(Some(&both)).await.unwrap();
+    album.settle().await;
+    assert_eq!(album.key_files().len(), 1);
+    assert!(age(TEST_KEY, &album.key_files()[0]).is_none());
+
+    let album = album.restarted(Some(&new)).await.unwrap();
+    album.assert_shows(&moment, b"video", "preview").await;
+    album
+        .assert_shows(&meanwhile, b"meanwhile", "preview")
+        .await;
+}
+
+#[tokio::test]
+async fn keys_that_disappear_from_drive_are_put_back_every_night() {
+    let album = Album::encrypted().await;
+    album.add(b"video", "preview", json!([])).await;
+    album.settle().await;
+    let keys = album.key_files();
+    {
+        let mut drive = album.drive.lock();
+        let mut all = drive.nodes.values_mut();
+        all.find(|n| n.name == "album-keys.age").unwrap().trashed = true;
+    }
+    let store = album.state.storage.backup_store().unwrap();
+    let day = "2026-12-29".parse().unwrap();
+    backup::run(&album.state.db, store, day).await.unwrap();
+    let opened = |files: &[Bytes]| -> Vec<_> { files.iter().map(|f| age(TEST_KEY, f)).collect() };
+    let now = album.key_files();
+    assert_eq!(now.len(), 2);
+    assert_eq!(opened(&now)[1], opened(&keys)[0]);
+}
+
+/// As it was before the album had keys of its own.
+#[tokio::test]
+async fn files_that_the_owners_key_opens_directly_survive_its_change() {
+    let album = Album::encrypted().await;
+    let moment = album.add(b"video", "preview", json!([])).await;
+    let owner = Keyring::parse(TEST_KEY).unwrap();
+    let video = stream::iter([Ok::<_, std::io::Error>(Bytes::from_static(b"video"))]);
+    let seal = owner.seal().unwrap();
+    let file: Vec<Bytes> = pieces::seal(&seal, video).try_collect().await.unwrap();
+    let id: String = sqlx::query_scalar("SELECT object_key FROM moments")
+        .fetch_one(&album.state.db)
+        .await
+        .unwrap();
+    album
+        .drive
+        .lock()
+        .nodes
+        .retain(|_, n| n.name != "album-keys.age");
+    album.drive.lock().nodes.get_mut(&id).unwrap().content = file.concat().into();
+    let thumb: String = sqlx::query_scalar("SELECT thumb_object_key FROM moments")
+        .fetch_one(&album.state.db)
+        .await
+        .unwrap();
+    for (sql, value) in [
+        (
+            "DELETE FROM drive_album_keys WHERE ?1 = ?1",
+            owner.current(),
+        ),
+        (
+            "UPDATE drive_encryption SET recipient = ?1",
+            owner.current(),
+        ),
+        (
+            "DELETE FROM drive_encrypted_files WHERE drive_id = ?1",
+            &thumb,
+        ),
+        (
+            "UPDATE drive_encrypted_files SET recipient = ?1",
+            owner.current(),
+        ),
+        (
+            "UPDATE moments SET thumb_object_key = NULL WHERE ?1 = ?1",
+            "",
+        ),
+    ] {
+        let query = sqlx::query(sql).bind(value);
+        query.execute(&album.state.db).await.unwrap();
+    }
+    sqlx::query("UPDATE drive_encrypted_files SET header = ?")
+        .bind(&seal.header)
+        .execute(&album.state.db)
+        .await
+        .unwrap();
+
+    let shows = async |album: &Album| {
+        let (status, _, body) = album.read(&format!("/api/media/{moment}"), None).await;
+        assert_eq!((status, &body[..]), (StatusCode::OK, &b"video"[..]));
+    };
+    let album = album.restarted(Some(TEST_KEY)).await.unwrap();
+    shows(&album).await;
+    let new = new_key();
+    let album = album
+        .restarted(Some(&format!("{new} {TEST_KEY}")))
+        .await
+        .unwrap();
+    album.settle().await;
+    let album = album.restarted(Some(&new)).await.unwrap();
+    shows(&album).await;
+    assert_eq!(album.status().await["left"], 0);
+    let stored = album.drive.lock().nodes[&id].content.clone();
+    assert_eq!(stored, file.concat());
+    assert_eq!(album.age_opens(&new, &stored).unwrap(), b"video");
 }
 
 #[tokio::test]
 async fn with_everything_plain_again_the_key_can_go() {
     let album = Album::encrypted().await;
     album.add(b"video", "preview", json!([])).await;
-    let no_key = server(&album.base, &album.state, &album.state.db, None);
     album.change(json!({ "enabled": false })).await;
-    assert!(no_key.check_keys().await.is_err());
-    album.convert().await;
-    assert!(no_key.check_keys().await.is_ok());
+    assert!(album.starts_with(None).await.is_err());
+    album.change(json!({ "converting": true })).await;
+    album.settle().await;
+    assert_eq!(album.starts_with(None).await, Ok(()));
 }
 
 #[tokio::test]
@@ -622,9 +894,15 @@ async fn the_nightly_copy_is_encrypted_and_restores_with_the_key() {
         drive.nodes[&id].content.clone()
     };
     // Nothing in the copy opens the files.
-    let copy = age_opens(&copy);
+    let copy = album.age_opens(TEST_KEY, &copy).unwrap();
     assert!(copy.starts_with(b"SQLite format 3"));
     assert!(!copy.windows(14).any(|w| w == b"AGE-SECRET-KEY"));
+
+    // The owner's key was changed after that night, and the old one is gone.
+    let new = new_key();
+    let both = format!("{new} {TEST_KEY}");
+    let album = album.restarted(Some(&both)).await.unwrap();
+    album.settle().await;
 
     let file = std::env::temp_dir().join(format!("omohide-{}.db", uuid::Uuid::new_v4()));
     std::fs::write(&file, copy).unwrap();
@@ -635,8 +913,7 @@ async fn the_nightly_copy_is_encrypted_and_restores_with_the_key() {
     .await
     .unwrap();
     let mut state = album.state.clone();
-    let storage = server(&album.base, &state, &db, Some(TEST_KEY));
-    storage.check_keys().await.unwrap();
+    let storage = start(&album.base, &state, &db, Some(&new)).await.unwrap();
     (state.storage, state.db) = (Arc::new(storage), db);
     let cookie = session_cookie(&state, Some("hanako"), "U1").await;
     let restored = Album {
@@ -646,6 +923,10 @@ async fn the_nightly_copy_is_encrypted_and_restores_with_the_key() {
         ..album
     };
     restored.assert_shows(&moment, b"video", "preview").await;
+    restored.settle().await;
+    let restored = restored.restarted(Some(&new)).await.unwrap();
+    restored.assert_shows(&moment, b"video", "preview").await;
+    assert_eq!(restored.key_files().len(), 1);
 }
 
 #[tokio::test]
