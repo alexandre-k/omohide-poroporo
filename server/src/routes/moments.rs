@@ -16,7 +16,7 @@ use crate::{
     error::AppError,
     notify::{MomentCreatedEvent, NotifyTargets},
     state::AppState,
-    storage::{UploadHint, UploadTarget, ext_from_mime},
+    storage::{DirectState, DirectUpload, UploadHint, UploadTarget, ext_from_mime},
 };
 
 #[derive(Debug, Serialize)]
@@ -81,6 +81,13 @@ pub struct InitUploadResponse {
     pub backend: String,
     pub media: UploadTarget,
     pub thumb: Option<UploadTarget>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ResumeUploadResponse {
+    pub stored: bool,
+    pub received: i64,
+    pub upload_url: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -291,10 +298,27 @@ pub async fn init_upload(
     };
 
     let backend = state.storage.backend_kind();
-    let media_target = state
+    let size_bytes = req.size_bytes.unwrap_or(0);
+    let via_server = state
         .storage
         .prepare_upload(&upload_id, &object_key, &req.mime_type, false)
         .await?;
+    let media_target = match (state.storage.direct_uploads(), via_server) {
+        (Some(direct), UploadTarget::Proxy { upload_url }) if size_bytes > 0 => {
+            let upload = direct_upload(&state, &object_key, &req.mime_type, size_bytes);
+            match direct.open(&upload).await? {
+                DirectState::Open {
+                    upload_url: direct_url,
+                    ..
+                } => UploadTarget::Direct {
+                    upload_url: direct_url,
+                    fallback_url: upload_url,
+                },
+                DirectState::Stored => UploadTarget::Proxy { upload_url },
+            }
+        }
+        (_, target) => target,
+    };
     let thumb_target = match (&thumb_key, &thumb_mime) {
         (Some(k), Some(m)) => Some(state.storage.prepare_upload(&upload_id, k, m, true).await?),
         _ => None,
@@ -311,7 +335,7 @@ pub async fn init_upload(
     .bind(&thumb_key)
     .bind(&req.mime_type)
     .bind(&thumb_mime)
-    .bind(req.size_bytes.unwrap_or(0))
+    .bind(size_bytes)
     .bind(&req.media_type)
     .bind(now.timestamp())
     .execute(&state.db)
@@ -325,6 +349,60 @@ pub async fn init_upload(
     }))
 }
 
+/// How far a file got that the browser sends straight to the storage service, and where the rest
+/// goes. The address may be a new one.
+pub async fn resume_upload(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Path(upload_id): Path<String>,
+) -> Result<Json<ResumeUploadResponse>, AppError> {
+    let upload = load_owned_upload(&state, &upload_id, &auth.member.id).await?;
+    let stored = ResumeUploadResponse {
+        stored: true,
+        received: upload.size_bytes,
+        upload_url: None,
+    };
+    if upload.status != "pending" {
+        return Ok(Json(stored));
+    }
+    let direct = state
+        .storage
+        .direct_uploads()
+        .filter(|_| upload.size_bytes > 0)
+        .ok_or_else(|| AppError::BadRequest("This upload cannot be resumed".into()))?;
+    let upload = direct_upload(
+        &state,
+        &upload.object_key,
+        &upload.mime_type,
+        upload.size_bytes,
+    );
+    Ok(Json(match direct.open(&upload).await? {
+        DirectState::Stored => stored,
+        DirectState::Open {
+            upload_url,
+            received,
+        } => ResumeUploadResponse {
+            stored: false,
+            received: received as i64,
+            upload_url: Some(upload_url),
+        },
+    }))
+}
+
+fn direct_upload<'a>(
+    state: &'a AppState,
+    object_key: &'a str,
+    mime_type: &'a str,
+    size_bytes: i64,
+) -> DirectUpload<'a> {
+    DirectUpload {
+        object_key,
+        mime_type,
+        size: size_bytes as u64,
+        browser_origin: &state.config.frontend_origin,
+    }
+}
+
 pub async fn upload_proxy_content(
     State(state): State<AppState>,
     auth: AuthMember,
@@ -333,6 +411,12 @@ pub async fn upload_proxy_content(
     body: Body,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let upload = load_owned_upload(&state, &upload_id, &auth.member.id).await?;
+    if state.storage.direct_uploads().is_some() && upload.size_bytes > 0 {
+        tracing::warn!(
+            size = upload.size_bytes,
+            "a file comes through the server because the browser could not send it to Drive"
+        );
+    }
     let stored_key = state
         .storage
         .put_object(
@@ -401,7 +485,7 @@ pub async fn commit_moment(
     auth: AuthMember,
     Json(req): Json<CommitMomentRequest>,
 ) -> Result<Json<MomentDto>, AppError> {
-    let upload = load_owned_upload(&state, &req.upload_id, &auth.member.id).await?;
+    let mut upload = load_owned_upload(&state, &req.upload_id, &auth.member.id).await?;
     if upload.status == "committed" {
         // Sent again because the first answer got lost.
         let row = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE object_key = ?")
@@ -411,6 +495,23 @@ pub async fn commit_moment(
             .ok_or_else(|| AppError::BadRequest("Upload already committed".into()))?;
         let mut hydrated = hydrate_moments(&state, vec![row]).await?;
         return Ok(Json(hydrated.pop().unwrap()));
+    }
+
+    // Only the browser says that it sent the file, so ask the storage service.
+    if upload.status == "pending"
+        && let Some(direct) = state.storage.direct_uploads()
+    {
+        let expected = direct_upload(
+            &state,
+            &upload.object_key,
+            &upload.mime_type,
+            upload.size_bytes,
+        );
+        upload.object_key = direct.confirm(&expected).await?.ok_or_else(|| {
+            AppError::BadRequest(
+                "ファイルが最後まで届いていませんでした。もう一度お試しください。".into(),
+            )
+        })?;
     }
 
     let now = Utc::now().timestamp();
@@ -459,7 +560,8 @@ pub async fn commit_moment(
             .await?;
     }
 
-    sqlx::query("UPDATE uploads SET status = 'committed' WHERE id = ?")
+    sqlx::query("UPDATE uploads SET status = 'committed', object_key = ? WHERE id = ?")
+        .bind(&upload.object_key)
         .bind(&upload.id)
         .execute(&mut *tx)
         .await?;

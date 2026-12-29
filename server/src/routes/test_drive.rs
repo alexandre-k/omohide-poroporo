@@ -61,7 +61,15 @@ pub struct FakeDrive {
     pub spoil_uploads: bool,
     /// Does not know about folders with limited access.
     pub cannot_limit: bool,
-    sessions: HashMap<String, Value>,
+    sessions: HashMap<String, Session>,
+}
+
+#[derive(Clone)]
+struct Session {
+    meta: Value,
+    size: Option<usize>,
+    origin: Option<String>,
+    received: Vec<u8>,
 }
 
 impl FakeDrive {
@@ -116,6 +124,60 @@ impl FakeDrive {
             })
             .map(|(id, n)| json!({ "id": id, "name": n.name }))
             .collect()
+    }
+
+    /// Drive drops unfinished uploads after a week.
+    pub fn forget_sessions(&mut self) {
+        self.sessions.clear();
+    }
+
+    /// Takes the bytes of a resumable upload, or says how many it has.
+    fn send(&mut self, session: &str, headers: &HeaderMap, body: &Bytes) -> Response {
+        let Some(s) = self.sessions.get_mut(session) else {
+            return StatusCode::NOT_FOUND.into_response();
+        };
+        let text = |name| headers.get(name).and_then(|v| v.to_str().ok());
+        if text(header::ORIGIN).is_some() && text(header::ORIGIN) != s.origin.as_deref() {
+            return StatusCode::FORBIDDEN.into_response();
+        }
+        let range = text(header::CONTENT_RANGE).map(|r| {
+            let (range, total) = r.strip_prefix("bytes ").unwrap().split_once('/').unwrap();
+            assert_eq!(Some(total.parse().unwrap()), s.size);
+            range
+                .split_once('-')
+                .map(|(from, _)| from.parse::<usize>().unwrap())
+        });
+        match range {
+            // Only asks.
+            Some(None) => {}
+            Some(Some(from)) if from != s.received.len() => {
+                return StatusCode::BAD_REQUEST.into_response();
+            }
+            _ => s.received.extend_from_slice(body),
+        }
+        let id = s.meta["id"].as_str().unwrap_or_default().to_string();
+        if range.is_some() && s.received.len() < s.size.unwrap() {
+            return match s.received.len() {
+                0 => StatusCode::PERMANENT_REDIRECT.into_response(),
+                n => {
+                    let got = [(header::RANGE, format!("bytes=0-{}", n - 1))];
+                    (StatusCode::PERMANENT_REDIRECT, got).into_response()
+                }
+            };
+        }
+        if self.nodes.contains_key(&id) && range.is_some() {
+            return created(Ok(id));
+        }
+        let Session { meta, received, .. } = s.clone();
+        let result = self.create(&meta);
+        if let Ok(id) = &result {
+            let kept = received.len() - usize::from(self.spoil_uploads);
+            self.nodes.get_mut(id).unwrap().content = Bytes::from(received).slice(..kept);
+        }
+        if self.lose_upload_answer {
+            return StatusCode::GATEWAY_TIMEOUT.into_response();
+        }
+        created(result)
     }
 
     pub fn path(&self, id: &str) -> String {
@@ -195,6 +257,9 @@ impl FakeDrive {
         }
         if let Some(name) = meta["name"].as_str() {
             node.name = name.to_string();
+        }
+        if let Some(trashed) = meta["trashed"].as_bool() {
+            node.trashed = trashed;
         }
         if let Some(limited) = meta["inheritedPermissionsDisabled"].as_bool() {
             node.limited = limited && !self.cannot_limit;
@@ -279,29 +344,29 @@ pub async fn start_fake_drive() -> (String, Drive) {
             post(
                 |State(s): State<Drive>, headers: HeaderMap, Json(mut meta): Json<Value>| async move {
                     let mut drive = s.lock();
-                    meta["mimeType"] = headers["X-Upload-Content-Type"].to_str().unwrap().into();
-                    let session = format!("s{}", drive.sessions.len());
-                    let url = format!("{}/session/{session}", drive.base);
-                    drive.sessions.insert(session, meta);
-                    [(header::LOCATION, url)]
+                    if drive.fault == Some(Fault::Refuse) {
+                        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+                    }
+                    let text = |name: &str| headers.get(name).map(|v| v.to_str().unwrap());
+                    meta["mimeType"] = text("X-Upload-Content-Type").unwrap().into();
+                    let name = format!("s{}", drive.sessions.len());
+                    let url = format!("{}/session/{name}", drive.base);
+                    let session = Session {
+                        meta,
+                        size: text("X-Upload-Content-Length").map(|n| n.parse().unwrap()),
+                        origin: text("Origin").map(str::to_string),
+                        received: Vec::new(),
+                    };
+                    drive.sessions.insert(name, session);
+                    [(header::LOCATION, url)].into_response()
                 },
             ),
         )
         .route(
             "/session/{id}",
             put(
-                |State(s): State<Drive>, Path(session): Path<String>, body: Bytes| async move {
-                    let mut drive = s.lock();
-                    let meta = drive.sessions[&session].clone();
-                    let result = drive.create(&meta);
-                    if let Ok(id) = &result {
-                        let spoiled = drive.spoil_uploads.then(|| body.slice(..body.len() - 1));
-                        drive.nodes.get_mut(id).unwrap().content = spoiled.unwrap_or(body);
-                    }
-                    if drive.lose_upload_answer {
-                        return StatusCode::GATEWAY_TIMEOUT.into_response();
-                    }
-                    created(result)
+                |State(s): State<Drive>, Path(session): Path<String>, headers: HeaderMap, body: Bytes| async move {
+                    s.lock().send(&session, &headers, &body)
                 },
             ),
         )
@@ -352,6 +417,7 @@ async fn read(
         let trashed = drive.is_trashed(&id);
         return Json(json!({
             "name": node.name, "parents": [node.parent], "trashed": trashed,
+            "size": node.content.len().to_string(), "mimeType": node.mime,
             "shared": drive.is_open_to_others(&id), "inheritedPermissionsDisabled": node.limited,
         }))
         .into_response();
