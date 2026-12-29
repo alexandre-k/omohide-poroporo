@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MomentItem } from '../types';
-import { formatMomentDates, groupByDay } from './dates';
+import { dayFromInput, formatMomentDates, groupByDay, nextDay, startOfDay } from './dates';
 
 const NOW = new Date(2026, 11, 29, 20, 0);
 const seconds = (...at: [number, number, number, number, number]) =>
@@ -55,4 +55,11 @@ test('old photos added today are together when sorted by when they were added', 
       ['昨日の追加分', 'c'],
     ],
   );
+});
+
+test('a day begins and ends at midnight where the phone is', () => {
+  assert.deepEqual(dayFromInput('2015-08-03'), new Date(2015, 7, 3));
+  assert.equal(dayFromInput(''), null);
+  assert.deepEqual(startOfDay(new Date(2015, 7, 3, 23, 59).getTime()), new Date(2015, 7, 3));
+  assert.deepEqual(nextDay(new Date(2015, 11, 31)), new Date(2016, 0, 1));
 });

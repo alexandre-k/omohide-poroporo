@@ -13,21 +13,21 @@ use super::{
 };
 use crate::state::AppState;
 
-struct Album {
-    state: AppState,
+pub struct Album {
+    pub state: AppState,
     app: Router,
     cookie: String,
 }
 
 impl Album {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         let state = test_state("http://unused", None).await;
         let cookie = session_cookie(&state, Some("hanako"), "U1").await;
         let app = build_router(state.clone());
         Album { state, app, cookie }
     }
 
-    async fn add(&self, id: &str, media_type: &str, person: &str, captured: i64, posted: i64) {
+    pub async fn add(&self, id: &str, media_type: &str, person: &str, captured: i64, posted: i64) {
         sqlx::query(
             "INSERT INTO moments (id, author_id, media_type, title, caption, storage_backend, object_key, mime_type, captured_at, created_at)
              VALUES (?, 'hanako', ?, 't', 'c', 'gdrive', ?, 'image/jpeg', ?, ?)",
@@ -48,12 +48,12 @@ impl Album {
             .unwrap();
     }
 
-    async fn get(&self, uri: &str) -> Value {
+    pub async fn get(&self, uri: &str) -> Value {
         json_of(call(&self.app, request("GET", uri, &self.cookie), Body::empty()).await).await
     }
 
     /// Follows the cursors to the end: the ids of every page.
-    async fn pages(&self, uri: &str) -> Vec<Vec<String>> {
+    pub async fn pages(&self, uri: &str) -> Vec<Vec<String>> {
         let mut pages = vec![];
         let mut cursor = String::new();
         loop {
@@ -67,7 +67,7 @@ impl Album {
     }
 }
 
-fn ids(page: &Value) -> Vec<String> {
+pub fn ids(page: &Value) -> Vec<String> {
     let moments = page["moments"].as_array().unwrap();
     moments
         .iter()
@@ -257,4 +257,54 @@ async fn an_album_cover_is_the_latest_photo_of_the_person_however_old() {
             "https://album.test/api/media/sora-2?variant=thumb",
         ]
     );
+}
+
+#[tokio::test]
+async fn from_a_day_in_the_middle_the_album_goes_on_in_both_directions() {
+    let album = Album::new().await;
+    for i in 0..10 {
+        album
+            .add(&format!("m-{i}"), "photo", "sora", 100 + i / 2, 1)
+            .await;
+    }
+    // Everything before second 103: m-5 and older.
+    let page = album.get("/api/moments?limit=2&before=103").await;
+    assert_eq!(ids(&page), ["m-5", "m-4"]);
+    assert_eq!((&page["total"], &page["newer"]), (&json!(10), &json!(4)));
+    let older = page["next_cursor"].as_str().unwrap();
+    let older = album
+        .get(&format!("/api/moments?limit=9&cursor={older}"))
+        .await;
+    assert_eq!(ids(&older), ["m-3", "m-2", "m-1", "m-0"]);
+
+    // Upwards the pages are newest first too, and the nearest ones come first.
+    let up = |cursor: &Value| {
+        let cursor = cursor.as_str().unwrap();
+        format!("/api/moments?limit=3&direction=newer&cursor={cursor}")
+    };
+    let newer = album.get(&up(&page["newer_cursor"])).await;
+    assert_eq!(ids(&newer), ["m-8", "m-7", "m-6"]);
+    let newest = album.get(&up(&newer["newer_cursor"])).await;
+    assert_eq!(ids(&newest), ["m-9"]);
+    assert_eq!(newest["newer_cursor"], Value::Null);
+
+    // From the top there is nothing newer.
+    let top = album.get("/api/moments?limit=2").await;
+    assert_eq!(
+        (&top["newer"], &top["newer_cursor"]),
+        (&json!(0), &Value::Null)
+    );
+}
+
+#[tokio::test]
+async fn a_day_before_the_first_photo_still_leads_to_the_ones_after_it() {
+    let album = Album::new().await;
+    album.add("m-1", "photo", "sora", 100, 1).await;
+    album.add("m-2", "photo", "sora", 200, 1).await;
+    let page = album.get("/api/moments?before=50").await;
+    assert_eq!(ids(&page).len(), 0);
+    assert_eq!(page["newer"], 2);
+    let cursor = page["newer_cursor"].as_str().unwrap();
+    let uri = format!("/api/moments?limit=1&direction=newer&cursor={cursor}");
+    assert_eq!(ids(&album.get(&uri).await), ["m-1"]);
 }

@@ -35,6 +35,8 @@ mod problem_tests;
 #[cfg(test)]
 mod reaction_tests;
 #[cfg(test)]
+mod search_tests;
+#[cfg(test)]
 mod slideshow_tests;
 #[cfg(test)]
 mod test_app;

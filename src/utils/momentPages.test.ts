@@ -1,7 +1,14 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MomentItem } from '../types';
-import { MomentPager, neighbour, type MomentPage, type MomentQuery } from './momentPages';
+import {
+  MomentPager,
+  nearestDay,
+  neighbour,
+  type Direction,
+  type MomentPage,
+  type MomentQuery,
+} from './momentPages';
 
 const EVERYONE: MomentQuery = { people: [], order: 'captured' };
 const SORA: MomentQuery = { people: ['sora'], order: 'captured' };
@@ -15,10 +22,10 @@ const page = (ids: string, nextCursor: string | null, total?: number): MomentPag
 
 /** A server that answers when the test says so. */
 function fakeServer() {
-  const asked: Array<{ person?: string; cursor: string | null }> = [];
+  const asked: Array<{ person?: string; cursor: string | null; direction: Direction }> = [];
   const answers: Array<{ ok: (page: MomentPage) => void; fail: () => void }> = [];
-  const pager = new MomentPager((query, cursor) => {
-    asked.push({ person: query.people[0], cursor });
+  const pager = new MomentPager((query, cursor, direction) => {
+    asked.push({ person: query.people[0], cursor, direction });
     return new Promise((resolve, reject) => {
       answers.push({ ok: resolve, fail: () => reject(new Error('offline')) });
     });
@@ -141,7 +148,14 @@ test('a list that is already complete asks the server for nothing', () => {
 test('the full-screen view goes round only once every photo is loaded', () => {
   const moments = [...'abc'].map(post);
   const id = (m: MomentItem | null) => m?.id;
-  const partly = { moments, total: 9, hasMore: true, status: 'ready' } as const;
+  const partly = {
+    moments,
+    total: 9,
+    hasMore: true,
+    status: 'ready',
+    newer: 0,
+    newerStatus: 'ready',
+  } as const;
   assert.equal(id(neighbour(partly, 'a', 1)), 'b');
   assert.equal(neighbour(partly, 'c', 1), null);
   assert.equal(neighbour(partly, 'a', -1), null);
@@ -149,8 +163,72 @@ test('the full-screen view goes round only once every photo is loaded', () => {
   const complete = { ...partly, total: 3, hasMore: false };
   assert.equal(id(neighbour(complete, 'c', 1)), 'a');
   assert.equal(id(neighbour(complete, 'a', -1)), 'c');
+  assert.equal(neighbour({ ...complete, newer: 2 }, 'c', 1), null);
   assert.equal(neighbour(complete, 'not loaded', 1), null);
   assert.equal(neighbour({ ...complete, moments: [post('a')] }, 'a', 1), null);
+});
+
+test('from a day in the middle, newer posts are put on top and older ones below', async () => {
+  const { pager, asked, ids, answer } = fakeServer();
+  pager.show({ ...EVERYONE, before: 100 });
+  await answer(0, { ...page('ef', 'down', 9), newer: 4, newerCursor: 'up' });
+  assert.deepEqual([ids(), pager.getState().newer], ['ef', 4]);
+
+  pager.loadNewer();
+  pager.loadNewer();
+  pager.loadMore();
+  await answer(2, page('g', null));
+  await answer(1, { ...page('cd', null), newerCursor: 'up2' });
+  assert.deepEqual([ids(), pager.getState().newer], ['cdefg', 2]);
+  assert.deepEqual(
+    asked.map((a) => [a.cursor, a.direction]),
+    [
+      [null, 'older'],
+      ['up', 'newer'],
+      ['down', 'older'],
+    ],
+  );
+
+  pager.loadNewer();
+  await answer(3, 'fail');
+  assert.deepEqual([pager.getState().newerStatus, pager.getState().status], ['failed', 'ready']);
+  pager.loadNewer();
+  // Someone deleted one of the two meanwhile: the end is where the server says it is.
+  await answer(4, { ...page('b', null), newerCursor: null });
+  assert.deepEqual([ids(), pager.getState().newer], ['bcdefg', 0]);
+  pager.loadNewer();
+  assert.equal(asked.length, 5);
+});
+
+/** An album with one post at each of these times. */
+function albumOf(...times: Date[]) {
+  const sorted = times.map((t) => t.getTime()).sort((a, b) => b - a);
+  const item = (capturedAt: number) => ({ id: String(capturedAt), capturedAt }) as MomentItem;
+  return async (query: MomentQuery, cursor: string | null, direction: Direction) => {
+    const from = cursor === null ? query.before! * 1000 : Number(cursor);
+    if (direction === 'newer') {
+      return { moments: sorted.filter((t) => t > from).map(item), nextCursor: null };
+    }
+    const older = sorted.filter((t) => t < from);
+    const newer = sorted.length - older.length;
+    const newerCursor = newer > 0 ? String(older[0] ?? from - 1) : null;
+    return { moments: older.map(item), nextCursor: null, newer, newerCursor };
+  };
+}
+
+test('a day with photos is gone to as asked, one without leads to the nearest day', async () => {
+  const album = albumOf(new Date(2015, 7, 3, 23, 59), new Date(2015, 7, 9, 0, 0));
+  const goTo = async (...day: [number, number, number]) => {
+    const found = await nearestDay(album, EVERYONE, new Date(...day));
+    return found && `${found.getMonth() + 1}/${found.getDate()} ${found.getHours()}`;
+  };
+  assert.equal(await goTo(2015, 7, 3), '8/3 0');
+  assert.equal(await goTo(2015, 7, 9), '8/9 0');
+  assert.equal(await goTo(2015, 7, 5), '8/3 0');
+  assert.equal(await goTo(2015, 7, 7), '8/9 0');
+  assert.equal(await goTo(1999, 0, 1), '8/3 0');
+  assert.equal(await goTo(2026, 0, 1), '8/9 0');
+  assert.equal(await nearestDay(albumOf(), EVERYONE, new Date(2015, 0, 1)), null);
 });
 
 test('an edited post is replaced where it is, and a deleted one is gone from the count too', async () => {
@@ -181,6 +259,13 @@ test('an edited date moves a post to its place, and out of sight when that part 
   // It will come with a later part.
   pager.replace(at('a', 5));
   assert.deepEqual([ids(), pager.getState().total], ['bc', 9]);
+  // Newer than a list that starts at some day: it is among those still to load on top.
+  pager.show({ ...SORA, before: 95 });
+  await answer(1, { moments: [at('b', 80), at('c', 70)], nextCursor: null, total: 9, newer: 3 });
+  pager.replace(at('b', 99));
+  assert.deepEqual([ids(), pager.getState().newer], ['c', 4]);
+  pager.show(SORA);
+  await answer(2, { moments: [at('b', 80), at('c', 70)], nextCursor: null, total: 9 });
   // Not a photo of this person any more.
   pager.replace(at('b', 80, ['taro']));
   assert.deepEqual([ids(), pager.getState().total], ['c', 8]);
