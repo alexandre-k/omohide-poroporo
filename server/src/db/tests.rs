@@ -228,17 +228,16 @@ async fn a_member_held_by_another_account_cannot_be_claimed() {
     assert!(claim_member(&pool, "taro", "U-real", "").await.unwrap());
 }
 
-/// Two changes with a migration each may be merged in either order.
+/// Features are merged in any order, so a later number can reach the live database first.
 #[tokio::test]
-async fn a_migration_with_a_lower_number_may_arrive_later() {
-    let url = temp_db_url();
-    let options = SqliteConnectOptions::from_str(&url)
+async fn a_migration_that_arrives_after_a_later_one_is_still_applied() {
+    let options = SqliteConnectOptions::from_str(&temp_db_url())
         .unwrap()
-        .create_if_missing(true)
-        .foreign_keys(true);
+        .create_if_missing(true);
     let pool = SqlitePool::connect_with(options).await.unwrap();
+    let all = sqlx::migrate!("./migrations");
     let mut without_third = sqlx::migrate!("./migrations");
-    without_third.migrations = without_third
+    without_third.migrations = all
         .migrations
         .iter()
         .filter(|m| m.version != 3)
@@ -246,15 +245,10 @@ async fn a_migration_with_a_lower_number_may_arrive_later() {
         .collect::<Vec<_>>()
         .into();
     without_third.run(&pool).await.unwrap();
-    pool.close().await;
-
-    let pool = init_pool(&url, &parse_members(FAMILY).unwrap())
-        .await
-        .unwrap();
-    assert!(
-        strings(&pool, "SELECT key FROM drive_folders")
-            .await
-            .is_empty()
+    all.run(&pool).await.unwrap();
+    assert_eq!(
+        strings(&pool, "SELECT name FROM sqlite_master WHERE name IN ('drive_folders', 'on_this_day_messages') ORDER BY 1").await,
+        ["drive_folders", "on_this_day_messages"]
     );
 }
 

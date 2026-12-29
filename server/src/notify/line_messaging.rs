@@ -1,13 +1,33 @@
+use anyhow::Context;
 use async_trait::async_trait;
+use reqwest::StatusCode;
+use serde::Deserialize;
 use serde_json::json;
 
 use super::{MomentCreatedEvent, Notifier, NotifyTargets};
 
-const LINE_MULTICAST_URL: &str = "https://api.line.me/v2/bot/message/multicast";
+const LINE_API: &str = "https://api.line.me";
+
+/// How many messages the account may send this month, and has sent. One per person reached.
+#[derive(Debug, Clone, Copy)]
+pub struct MonthlyMessages {
+    /// None: the plan has no limit.
+    pub limit: Option<i64>,
+    pub used: i64,
+}
+
+/// What LINE said about a message. No answer at all is an error instead.
+#[derive(Debug)]
+pub enum Delivery {
+    Accepted,
+    /// Nobody got it.
+    Refused(String),
+}
 
 pub struct LineMessagingNotifier {
     channel_access_token: String,
     http: reqwest::Client,
+    base_url: String,
 }
 
 impl LineMessagingNotifier {
@@ -15,7 +35,82 @@ impl LineMessagingNotifier {
         Self {
             channel_access_token,
             http,
+            base_url: LINE_API.to_string(),
         }
+    }
+
+    #[cfg(test)]
+    pub fn with_base_url(mut self, base_url: &str) -> Self {
+        self.base_url = base_url.to_string();
+        self
+    }
+
+    pub async fn monthly_messages(&self) -> anyhow::Result<MonthlyMessages> {
+        #[derive(Deserialize)]
+        #[serde(tag = "type", rename_all = "lowercase")]
+        enum Quota {
+            None,
+            Limited { value: i64 },
+        }
+        #[derive(Deserialize)]
+        #[serde(rename_all = "camelCase")]
+        struct Consumption {
+            total_usage: i64,
+        }
+        let quota: Quota = self.get_json("/v2/bot/message/quota").await?;
+        let consumption: Consumption = self.get_json("/v2/bot/message/quota/consumption").await?;
+        Ok(MonthlyMessages {
+            limit: match quota {
+                Quota::None => None,
+                Quota::Limited { value } => Some(value),
+            },
+            used: consumption.total_usage,
+        })
+    }
+
+    async fn get_json<T: serde::de::DeserializeOwned>(&self, path: &str) -> anyhow::Result<T> {
+        let resp = self
+            .http
+            .get(format!("{}{path}", self.base_url))
+            .bearer_auth(&self.channel_access_token)
+            .send()
+            .await?;
+        let status = resp.status();
+        let body = resp.text().await?;
+        anyhow::ensure!(
+            status.is_success(),
+            "LINE Messaging API HTTP {status}: {body}"
+        );
+        serde_json::from_str(&body).with_context(|| format!("unexpected answer from {path}"))
+    }
+
+    /// Sends one text to up to 500 people. For 24 hours LINE accepts a `retry_key` only once, so
+    /// after an error the same call can be made again without anybody getting it twice.
+    pub async fn multicast_text(
+        &self,
+        to: &[String],
+        text: &str,
+        retry_key: &str,
+    ) -> anyhow::Result<Delivery> {
+        let resp = self
+            .http
+            .post(format!("{}/v2/bot/message/multicast", self.base_url))
+            .bearer_auth(&self.channel_access_token)
+            .header("X-Line-Retry-Key", retry_key)
+            .json(&json!({ "to": to, "messages": [{ "type": "text", "text": text }] }))
+            .send()
+            .await?;
+        let status = resp.status();
+        // 409: an earlier call with this key went through.
+        if status.is_success() || status == StatusCode::CONFLICT {
+            return Ok(Delivery::Accepted);
+        }
+        let body = resp.text().await.unwrap_or_default();
+        let reason = format!("LINE Messaging API HTTP {status}: {body}");
+        if status.is_client_error() {
+            return Ok(Delivery::Refused(reason));
+        }
+        anyhow::bail!(reason)
     }
 
     pub fn build_payload(event: &MomentCreatedEvent, to: &[String]) -> serde_json::Value {
@@ -59,7 +154,7 @@ impl Notifier for LineMessagingNotifier {
             let payload = Self::build_payload(event, chunk);
             let resp = self
                 .http
-                .post(LINE_MULTICAST_URL)
+                .post(format!("{}/v2/bot/message/multicast", self.base_url))
                 .bearer_auth(&self.channel_access_token)
                 .json(&payload)
                 .send()

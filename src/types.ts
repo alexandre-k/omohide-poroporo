@@ -92,6 +92,8 @@ export interface SubscriberDevice {
   enabled: boolean;
   notifyLine?: boolean;
   notifyNtfy?: boolean;
+  /** LINE messages with photos from the same date in past years. */
+  notifyMemories: boolean;
 }
 
 export interface ShareSheetPayload {
