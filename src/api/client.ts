@@ -159,7 +159,12 @@ interface MomentDto {
   has_preview: boolean;
   media_url: string;
   captured_at: number;
+  date_known: boolean;
   created_at: number;
+  place: string | null;
+  latitude: number | null;
+  longitude: number | null;
+  camera: string | null;
 }
 
 interface MomentPageDto {
@@ -353,6 +358,12 @@ export function mapMomentDto(dto: MomentDto): MomentItem {
     shareLink: `${window.location.origin}/?moment=${dto.id}`,
     capturedAt: capturedAt * 1000,
     createdAt: dto.created_at * 1000,
+    dateKnown: dto.date_known,
+    place:
+      dto.place && dto.latitude != null && dto.longitude != null
+        ? { name: dto.place, latitude: dto.latitude, longitude: dto.longitude }
+        : undefined,
+    camera: dto.camera ?? undefined,
   };
 }
 

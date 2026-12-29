@@ -63,7 +63,15 @@ pub struct MomentDto {
     pub has_preview: bool,
     pub media_url: String,
     pub captured_at: i64,
+    /// False: nobody knows when it was taken, and `captured_at` is only good to sort by.
+    pub date_known: bool,
     pub created_at: i64,
+    /// Where it was taken, like 京都府 京都市左京区, and that position to about a kilometre.
+    pub place: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    /// The phone or camera.
+    pub camera: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -791,6 +799,7 @@ pub async fn commit_moment(
         .await?;
     tx.commit().await?;
     state.album_sync.notify_one();
+    state.new_files.notify_one();
 
     if req.notify_subscribers {
         announce(&state, &auth, std::slice::from_ref(&moment_id)).await?;
@@ -977,7 +986,13 @@ pub async fn hydrate_moments(
             media_type: row.media_type,
             media_url: format!("{api}/api/media/{}", row.id),
             captured_at: row.captured_at,
+            // A post from before the album read dates has the time it was posted in both.
+            date_known: !row.date_is_guess && row.captured_at != row.created_at,
             created_at: row.created_at,
+            place: row.place,
+            latitude: row.latitude,
+            longitude: row.longitude,
+            camera: row.camera,
         });
     }
     Ok(result)

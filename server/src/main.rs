@@ -2,6 +2,7 @@ mod auth;
 mod backup;
 mod config;
 mod db;
+mod details;
 mod encryption;
 mod error;
 mod family;
@@ -13,6 +14,7 @@ mod routes;
 mod search;
 mod state;
 mod storage;
+mod stored_file;
 mod without_metadata;
 
 use std::sync::Arc;
@@ -72,6 +74,7 @@ async fn main() -> Result<()> {
         join_limiter: Arc::default(),
         pairing: Arc::default(),
         album_sync: Arc::default(),
+        new_files: Arc::default(),
         cleaned_videos: Arc::default(),
     };
     spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());
@@ -79,6 +82,7 @@ async fn main() -> Result<()> {
     backup::spawn(app_state.clone());
     on_this_day::spawn(app_state.clone());
     problems::spawn(app_state.clone());
+    details::spawn(app_state.clone());
 
     let router = routes::build_router(app_state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;

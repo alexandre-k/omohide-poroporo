@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { api } from '../api/client';
 import { useFamily } from '../family';
 import type { MemberId, MomentItem, ToastBanner } from '../types';
-import { formatMomentDates, groupByDay } from '../utils/dates';
+import { formatMomentDates, groupByDay, takenLabel } from '../utils/dates';
 import { nearestDay, type MomentOrder, type MomentPager } from '../utils/momentPages';
 import {
   inOrder,
@@ -17,6 +17,7 @@ import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
 import { LoadMore } from './LoadMore';
 import { MomentMenu } from './MomentMenu';
+import { PlaceButton } from './PlaceButton';
 import { ReactionButtons } from './ReactionButtons';
 import { NO_PREVIEW } from './PreviewNote';
 import { SafeImage } from './SafeImage';
@@ -147,6 +148,7 @@ interface TimelineScreenProps {
   onShareMoments: (items: MomentItem[]) => void;
   onSaveMoment: (moment: MomentItem) => void;
   onEditMoment: (moment: MomentItem) => void;
+  onShowDetails: (moment: MomentItem) => void;
   onDeleteMoments: (items: MomentItem[]) => void;
 }
 
@@ -163,6 +165,7 @@ export function TimelineScreen({
   onShareMoments,
   onSaveMoment,
   onEditMoment,
+  onShowDetails,
   onDeleteMoments,
 }: TimelineScreenProps) {
   const { byId, canChange } = useFamily();
@@ -446,9 +449,7 @@ export function TimelineScreen({
                             {moment.authorName}
                           </h3>
                           <p className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                            {order === 'posted' && moment.capturedAt !== moment.createdAt
-                              ? `${moment.shortDate} ${moment.time} 撮影`
-                              : moment.time}
+                            {takenLabel(moment, order)}
                           </p>
                         </div>
                       </div>
@@ -483,6 +484,7 @@ export function TimelineScreen({
                             <MomentMenu
                               moment={moment}
                               onSave={() => onSaveMoment(moment)}
+                              onShowDetails={() => onShowDetails(moment)}
                               onEdit={() => onEditMoment(moment)}
                               onDelete={() => onDeleteMoments([moment])}
                               buttonClassName={`${CARD_BUTTON} -ml-gutter-sm`}
@@ -542,8 +544,16 @@ export function TimelineScreen({
                       )}
                     </button>
 
+                    {moment.place && (
+                      <PlaceButton
+                        place={moment.place}
+                        onClick={() => onShowDetails(moment)}
+                        className="self-start max-w-full px-gutter-lg text-light-on-surface-variant hover:text-light-primary focus-visible:ring-light-primary"
+                      />
+                    )}
+
                     {moment.caption && (
-                      <p className="px-gutter-lg pt-gutter-md font-body text-body-md text-light-on-surface text-pretty">
+                      <p className={`px-gutter-lg ${moment.place ? '' : 'pt-gutter-md'} font-body text-body-md text-light-on-surface text-pretty`}>
                         {moment.caption}
                       </p>
                     )}
