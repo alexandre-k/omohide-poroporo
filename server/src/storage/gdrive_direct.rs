@@ -21,6 +21,8 @@ use super::{
     DirectState, DirectUpload, DirectUploads,
     gdrive::{GDriveStorage, METADATA_TIMEOUT, NewFile},
     gdrive_album::Folder,
+    gdrive_convert::converted_name,
+    gdrive_encryption::SEALED_MIME,
 };
 
 /// Drive forgets an unfinished upload after a week. What arrived but was never posted goes to
@@ -112,6 +114,13 @@ impl GDriveStorage {
         )
     }
 
+    async fn arrived(&self, upload: &DirectUpload<'_>, id: String) -> Result<String, AppError> {
+        self.remember_filed(&id, &Folder::Unposted.key(), None)
+            .await?;
+        self.sessions.lock().await.remove(upload.object_key);
+        Ok(id)
+    }
+
     async fn trash_unless_posted(&self, id: &str) -> Result<(), AppError> {
         let posted: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM moments WHERE object_key = ?1 OR thumb_object_key = ?1)",
@@ -126,6 +135,7 @@ impl GDriveStorage {
         for sql in [
             "DELETE FROM drive_files WHERE drive_id = ?",
             "DELETE FROM drive_uploads WHERE drive_id = ?",
+            "DELETE FROM drive_encrypted_files WHERE drive_id = ?",
         ] {
             sqlx::query(sql).bind(id).execute(&self.db).await?;
         }
@@ -137,15 +147,31 @@ impl GDriveStorage {
 impl DirectUploads for GDriveStorage {
     async fn open(&self, upload: &DirectUpload<'_>) -> Result<DirectState, AppError> {
         let (id, given_before) = self.id_for_upload(upload.object_key).await?;
+        // Decided once, so that the rest of a half-sent file fits what is there.
+        let seal = if given_before {
+            self.encrypted_file(&id).await?.map(|file| file.seal)
+        } else if self.encrypts_new_files().await? {
+            Some(
+                self.new_encrypted_file(&id, upload.mime_type, Some(upload.size))
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let size = match &seal {
+            Some(seal) => seal.stored_size(upload.size),
+            None => upload.size,
+        };
         if given_before {
             let session = self.sessions.lock().await.get(upload.object_key).cloned();
             if let Some(session) = session {
-                match self.progress(&session, upload.size).await? {
+                match self.progress(&session, size).await? {
                     Progress::Complete => return Ok(DirectState::Stored),
                     Progress::Received(received) => {
                         return Ok(DirectState::Open {
                             upload_url: session.url,
                             received,
+                            seal,
                         });
                     }
                     Progress::Gone => {}
@@ -158,11 +184,16 @@ impl DirectUploads for GDriveStorage {
 
         let folder = self.folder(&Folder::Unposted, &mut HashMap::new()).await?;
         let name = upload.object_key.rsplit('/').next().unwrap_or_default();
+        let name = converted_name(name, seal.is_some());
         let url = self
             .open_session(&NewFile {
                 metadata: json!({ "id": id, "name": name, "parents": [folder] }),
-                mime_type: upload.mime_type,
-                size: Some(upload.size),
+                mime_type: if seal.is_some() {
+                    SEALED_MIME
+                } else {
+                    upload.mime_type
+                },
+                size: Some(size),
                 browser_origin: Some(upload.browser_origin),
             })
             .await?;
@@ -176,6 +207,7 @@ impl DirectUploads for GDriveStorage {
         Ok(DirectState::Open {
             upload_url: url,
             received: 0,
+            seal,
         })
     }
 
@@ -186,6 +218,20 @@ impl DirectUploads for GDriveStorage {
         let Some(file) = self.metadata(&id).await?.filter(|m| !m.trashed) else {
             return Ok(None);
         };
+        if let Some(encrypted) = self.encrypted_file(&id).await? {
+            if !self
+                .arrived_encrypted(&id, &encrypted, file.size.as_deref())
+                .await?
+            {
+                tracing::warn!(
+                    expected_size = upload.size,
+                    stored_size = file.size,
+                    "an encrypted file in Drive is not the one that was announced"
+                );
+                return Ok(None);
+            }
+            return self.arrived(upload, id).await.map(Some);
+        }
         // "image/", "video/": Drive may name the exact type differently than the phone did.
         let kind = upload.mime_type.split_inclusive('/').next().unwrap_or("");
         let right_kind = file.mime_type.starts_with(kind) || kind == "application/";
@@ -199,9 +245,6 @@ impl DirectUploads for GDriveStorage {
             );
             return Ok(None);
         }
-        self.remember_filed(&id, &Folder::Unposted.key(), None)
-            .await?;
-        self.sessions.lock().await.remove(upload.object_key);
-        Ok(Some(id))
+        self.arrived(upload, id).await.map(Some)
     }
 }

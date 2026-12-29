@@ -118,6 +118,9 @@ pub struct InitUploadRequest {
     pub thumb_mime_type: Option<String>,
     pub media_type: String,
     pub size_bytes: Option<i64>,
+    /// Pages from before encryption do not know how. Their files come through this server.
+    #[serde(default)]
+    pub can_encrypt: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -146,6 +149,8 @@ pub struct CommitMomentRequest {
     pub caption: String,
     pub notify_subscribers: bool,
     pub captured_at: Option<i64>,
+    /// Of a file that the page encrypted, to find it when it is picked again.
+    pub md5: Option<String>,
     /// The camera wrote no date, so this is only that of the file.
     #[serde(default)]
     pub date_is_guess: bool,
@@ -502,16 +507,23 @@ pub async fn init_upload(
         .storage
         .prepare_upload(&upload_id, &object_key, &req.mime_type, false)
         .await?;
-    let media_target = match (state.storage.direct_uploads(), via_server) {
+    let needs_server = match state.storage.encryption() {
+        Some(encryption) => !req.can_encrypt && encryption.encrypts_new_files().await?,
+        None => false,
+    };
+    let direct_uploads = state.storage.direct_uploads().filter(|_| !needs_server);
+    let media_target = match (direct_uploads, via_server) {
         (Some(direct), UploadTarget::Proxy { upload_url }) if size_bytes > 0 => {
             let upload = direct_upload(&state, &object_key, &req.mime_type, size_bytes);
             match direct.open(&upload).await? {
                 DirectState::Open {
                     upload_url: direct_url,
+                    seal,
                     ..
                 } => UploadTarget::Direct {
                     upload_url: direct_url,
                     fallback_url: upload_url,
+                    encryption: seal.map(Into::into),
                 },
                 DirectState::Stored => UploadTarget::Proxy { upload_url },
             }
@@ -580,6 +592,7 @@ pub async fn resume_upload(
         DirectState::Open {
             upload_url,
             received,
+            ..
         } => ResumeUploadResponse {
             stored: false,
             received: received as i64,
@@ -711,6 +724,10 @@ pub async fn commit_moment(
                 "ファイルが最後まで届いていませんでした。もう一度お試しください。".into(),
             )
         })?;
+    }
+
+    if let (Some(md5), Some(encryption)) = (&req.md5, state.storage.encryption()) {
+        encryption.remember_md5(&upload.object_key, md5).await?;
     }
 
     let now = Utc::now().timestamp();

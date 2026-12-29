@@ -34,7 +34,7 @@ impl GDriveStorage {
         }
     }
 
-    async fn free_space(&self) -> Result<Option<u64>, AppError> {
+    pub(super) async fn free_space(&self) -> Result<Option<u64>, AppError> {
         let req = self
             .http
             .get(self.about_url())

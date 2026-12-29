@@ -1,7 +1,9 @@
 pub mod gdrive;
 mod gdrive_album;
 mod gdrive_backup;
+mod gdrive_convert;
 mod gdrive_direct;
+mod gdrive_encryption;
 mod gdrive_health;
 pub mod s3;
 
@@ -10,6 +12,7 @@ use std::{sync::Arc, time::Duration};
 use anyhow::Result;
 use async_trait::async_trait;
 use axum::{body::Body, response::Response};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde::Serialize;
 use sqlx::{SqliteConnection, SqlitePool};
 use tokio::sync::Notify;
@@ -18,6 +21,7 @@ use crate::{
     backup::BackupStore,
     config::{Config, StorageBackendKind},
     db::MomentRow,
+    encryption::Seal,
     error::AppError,
 };
 
@@ -38,7 +42,28 @@ pub enum UploadTarget {
         /// Takes the same file through this server, for a browser that cannot reach the other
         /// address.
         fallback_url: String,
+        /// The browser encrypts the file for that address. The fallback takes it as it is.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        encryption: Option<FileKey>,
     },
+}
+
+/// What a browser needs to encrypt one file (src/upload/encrypt.ts), in Base64.
+#[derive(Debug, Clone, Serialize)]
+pub struct FileKey {
+    /// The first bytes of the encrypted file.
+    header: String,
+    /// Opens this one file, which the browser has anyway.
+    key: String,
+}
+
+impl From<Seal> for FileKey {
+    fn from(seal: Seal) -> Self {
+        Self {
+            header: STANDARD.encode(seal.header),
+            key: STANDARD.encode(seal.key.0),
+        }
+    }
 }
 
 /// A file the browser sends straight to the storage service.
@@ -51,13 +76,58 @@ pub struct DirectUpload<'a> {
     pub browser_origin: &'a str,
 }
 
-#[derive(Debug, PartialEq, Eq)]
 pub enum DirectState {
     /// The service has the whole file.
     Stored,
     /// The bytes from `received` on are still to be sent. The address is a secret of whoever
     /// uploads the file: with it, anyone could send it.
-    Open { upload_url: String, received: u64 },
+    Open {
+        upload_url: String,
+        /// Of the encrypted file, when there is a seal.
+        received: u64,
+        seal: Option<Seal>,
+    },
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct EncryptionStatus {
+    /// New files are encrypted.
+    pub enabled: bool,
+    /// Files from before are being brought in line with that.
+    pub converting: bool,
+    /// The public part of the key, to compare with a copy of it.
+    pub key: String,
+    /// Photos and videos in the album, and how many of them are encrypted.
+    pub total: i64,
+    pub encrypted: i64,
+    /// Photos and videos that are not as the setting wants them.
+    pub left: i64,
+    /// Why converting does not go on.
+    pub trouble: Option<ConversionTrouble>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConversionTrouble {
+    /// Too little is left for the copies.
+    Space,
+    /// Drive refused something. It is tried again.
+    Drive,
+}
+
+/// Files that the storage service cannot look into.
+#[async_trait]
+pub trait FileEncryption: Send + Sync {
+    async fn encrypts_new_files(&self) -> Result<bool, AppError>;
+    async fn status(&self) -> Result<EncryptionStatus, AppError>;
+    async fn set_enabled(&self, enabled: bool) -> Result<(), AppError>;
+    async fn set_converting(&self, converting: bool) -> Result<(), AppError>;
+    /// The MD5 of what is in an encrypted file. The service only knows that of the outside.
+    async fn remember_md5(&self, object_key: &str, md5: &str) -> Result<(), AppError>;
+    /// Goes through the files from before, if an owner asked for it.
+    async fn convert(&self) -> Result<(), AppError>;
+    /// Returns when it is worth calling `convert`.
+    async fn work_to_do(&self);
 }
 
 /// What a look at the storage service found.
@@ -149,6 +219,11 @@ pub trait StorageProvider: Send + Sync {
         None
     }
 
+    /// None: there is no key, or this backend cannot do it.
+    fn encryption(&self) -> Option<&dyn FileEncryption> {
+        None
+    }
+
     /// Asks the service whether it works. None: this backend is not checked.
     async fn check(&self) -> Option<StorageCheck> {
         None
@@ -168,6 +243,24 @@ pub fn spawn_album_sync(storage: Arc<dyn StorageProvider>, wake: Arc<Notify>) {
             }
             tokio::select! {
                 _ = wake.notified() => {}
+                _ = tokio::time::sleep(SYNC_RETRY) => {}
+            }
+        }
+    });
+}
+
+/// Converts files from before whenever an owner asks for it, and goes on after a restart.
+pub fn spawn_conversion(storage: Arc<dyn StorageProvider>) {
+    tokio::spawn(async move {
+        let Some(encryption) = storage.encryption() else {
+            return;
+        };
+        loop {
+            if let Err(e) = encryption.convert().await {
+                tracing::warn!(error = %e, "could not convert all files, will try again");
+            }
+            tokio::select! {
+                _ = encryption.work_to_do() => {}
                 _ = tokio::time::sleep(SYNC_RETRY) => {}
             }
         }
@@ -251,7 +344,9 @@ pub async fn build_storage(
                 .gdrive
                 .clone()
                 .expect("gdrive config must be present when STORAGE_BACKEND=gdrive");
-            Ok(Arc::new(gdrive::GDriveStorage::new(cfg, http, db)))
+            let storage = gdrive::GDriveStorage::new(cfg, http, db);
+            storage.check_keys().await?;
+            Ok(Arc::new(storage))
         }
         StorageBackendKind::S3 => {
             let cfg = config

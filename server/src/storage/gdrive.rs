@@ -14,17 +14,19 @@ use chrono::{Duration, Utc};
 use futures_util::StreamExt;
 use serde::Deserialize;
 use sqlx::SqlitePool;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, Notify};
 
 use crate::{
     backup::BackupStore,
     config::{GDriveConfig, StorageBackendKind},
+    encryption::pieces,
     error::AppError,
 };
 
 use super::{
-    DirectUploads, StorageCheck, StorageProvider, UploadHint, UploadTarget, gdrive_album::Folder,
-    gdrive_direct::Sessions,
+    ConversionTrouble, DirectUploads, FileEncryption, StorageCheck, StorageProvider, UploadHint,
+    UploadTarget, gdrive_album::Folder, gdrive_convert::converted_name, gdrive_direct::Sessions,
+    gdrive_encryption::SEALED_MIME,
 };
 
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -96,6 +98,9 @@ pub struct GDriveStorage {
     /// Files found gone or in the trash since the start, so they are not looked up every time.
     pub(super) left_alone: Mutex<HashSet<String>>,
     pub(super) sessions: Sessions,
+    pub(super) conversion_lock: Mutex<()>,
+    pub(super) conversion_wake: Notify,
+    pub(super) conversion_trouble: Mutex<Option<ConversionTrouble>>,
 }
 
 impl GDriveStorage {
@@ -111,6 +116,9 @@ impl GDriveStorage {
             sync_lock: Mutex::default(),
             left_alone: Mutex::default(),
             sessions: Sessions::default(),
+            conversion_lock: Mutex::default(),
+            conversion_wake: Notify::new(),
+            conversion_trouble: Mutex::default(),
         }
     }
 
@@ -443,22 +451,56 @@ impl StorageProvider for GDriveStorage {
         // The same id every time, so sending an upload again cannot store it twice.
         let (id, sent_before) = self.id_for_upload(&hint.object_key).await?;
         let folder = Folder::for_upload(hint.is_thumb);
+        // What this upload was given before counts, also when the setting changed since.
+        let known = self.encrypted_file(&id).await?;
         if sent_before && self.metadata(&id).await?.is_some() {
             discard(body).await;
+            if let Some(file) = known {
+                self.encrypted_size(&id, &file).await?;
+            }
             self.remember_filed(&id, &folder.key(), None).await?;
             return Ok(id);
         }
+        let seal = match known {
+            // The same key must never encrypt another file.
+            Some(file)
+                if file.size.is_some() && content_length.is_some_and(|n| Some(n) != file.size) =>
+            {
+                return Err(AppError::BadRequest(
+                    "This is not the announced file".into(),
+                ));
+            }
+            Some(file) => Some(file.seal),
+            None if self.encrypts_new_files().await? => Some(
+                self.new_encrypted_file(&id, &hint.mime_type, content_length)
+                    .await?,
+            ),
+            None => None,
+        };
         let parent_id = self.folder(&folder, &mut HashMap::new()).await?;
         let filename = hint.object_key.rsplit('/').next().unwrap_or_default();
         let metadata = serde_json::json!({
             "id": id,
-            "name": filename,
+            "name": converted_name(filename, seal.is_some()),
             "parents": [parent_id],
         });
-        let body = reqwest::Body::wrap_stream(body.into_data_stream());
-        let id = self
-            .upload(metadata, &hint.mime_type, body, content_length)
-            .await?;
+        let body = body.into_data_stream();
+        let id = match &seal {
+            Some(seal) => {
+                let size = content_length.map(|n| seal.stored_size(n));
+                let body = reqwest::Body::wrap_stream(pieces::seal(seal, body));
+                let id = self.upload(metadata, SEALED_MIME, body, size).await?;
+                if let Some(file) = self.encrypted_file(&id).await? {
+                    self.encrypted_size(&id, &file).await?;
+                }
+                id
+            }
+            None => {
+                let body = reqwest::Body::wrap_stream(body);
+                self.upload(metadata, &hint.mime_type, body, content_length)
+                    .await?
+            }
+        };
 
         self.remember_filed(&id, &folder.key(), None).await?;
         Ok(id)
@@ -471,6 +513,11 @@ impl StorageProvider for GDriveStorage {
         range_header: Option<&str>,
         save_as: Option<&str>,
     ) -> Result<Response, AppError> {
+        if let Some(file) = self.encrypted_file(object_key).await? {
+            return self
+                .encrypted_response(object_key, file, range_header, save_as)
+                .await;
+        }
         let token = self.access_token().await?;
         let url = format!("{}/{object_key}?alt=media", self.files_url());
 
@@ -532,6 +579,7 @@ impl StorageProvider for GDriveStorage {
         let sql: &[&str] = match deleted {
             Ok(()) => &[
                 "DELETE FROM drive_files WHERE drive_id = ?",
+                "DELETE FROM drive_encrypted_files WHERE drive_id = ?",
                 "DELETE FROM drive_pending_deletes WHERE drive_id = ?",
             ],
             Err(_) => &["INSERT OR IGNORE INTO drive_pending_deletes (drive_id) VALUES (?)"],
@@ -546,6 +594,9 @@ impl StorageProvider for GDriveStorage {
         // Not a Drive id: the upload was reserved but never arrived.
         if object_key.contains('/') {
             return Ok(None);
+        }
+        if let Some(file) = self.encrypted_file(object_key).await? {
+            return Ok(file.md5);
         }
         let file = self.metadata(object_key).await?;
         Ok(file.filter(|f| !f.trashed).and_then(|f| f.md5))
@@ -562,6 +613,10 @@ impl StorageProvider for GDriveStorage {
 
     fn backup_store(&self) -> Option<&dyn BackupStore> {
         Some(self)
+    }
+
+    fn encryption(&self) -> Option<&dyn FileEncryption> {
+        self.cfg.encryption_keys.is_some().then_some(self as _)
     }
 
     async fn check(&self) -> Option<StorageCheck> {

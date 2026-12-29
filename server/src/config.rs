@@ -1,9 +1,12 @@
-use std::env;
+use std::{env, sync::Arc};
 
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
-use crate::family::{FamilyMember, parse_members};
+use crate::{
+    encryption::Keyring,
+    family::{FamilyMember, parse_members},
+};
 
 /// Printed in this public repository as the example until the family became a setting.
 const PUBLISHED_INVITE_CODE: &str = "CHEN-2026";
@@ -45,6 +48,8 @@ pub struct GDriveConfig {
     pub client_secret: String,
     pub refresh_token: String,
     pub root_folder_id: String,
+    /// Opens encrypted files, and encrypts new ones once an owner turns that on.
+    pub encryption_keys: Option<Arc<Keyring>>,
 }
 
 #[derive(Debug, Clone)]
@@ -136,6 +141,10 @@ impl Config {
                 refresh_token: env::var("GDRIVE_REFRESH_TOKEN")
                     .context("GDRIVE_REFRESH_TOKEN is required when STORAGE_BACKEND=gdrive")?,
                 root_folder_id: env_or("GDRIVE_ROOT_FOLDER_ID", "root"),
+                encryption_keys: opt_env("DRIVE_ENCRYPTION_KEY")
+                    .map(|keys| Keyring::parse(&keys).map(Arc::new))
+                    .transpose()
+                    .context("DRIVE_ENCRYPTION_KEY cannot be used")?,
             }),
             StorageBackendKind::S3 => None,
         };

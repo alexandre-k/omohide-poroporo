@@ -27,6 +27,7 @@ use crate::{
 use super::{
     StorageProvider,
     gdrive::{FOLDER_MIME, GDriveStorage, SHORTCUT_MIME},
+    gdrive_convert::converted_name,
 };
 
 /// Drive is taken to be down after this many failures in a row, and the pass stops.
@@ -144,6 +145,7 @@ struct MomentFiles {
     object_key: String,
     mime_type: String,
     captured_at: i64,
+    encrypted: bool,
 }
 
 /// Where one moment belongs: the file with the first person, a shortcut with each other one.
@@ -275,6 +277,7 @@ impl GDriveStorage {
         self.trash_file(id).await?;
         for sql in [
             "DELETE FROM drive_files WHERE drive_id = ?",
+            "DELETE FROM drive_encrypted_files WHERE drive_id = ?",
             "DELETE FROM drive_pending_deletes WHERE drive_id = ?",
         ] {
             sqlx::query(sql).bind(id).execute(&self.db).await?;
@@ -301,7 +304,9 @@ impl GDriveStorage {
     ) -> Result<Vec<Plan>, AppError> {
         // A key with a slash was reserved but never uploaded.
         let moments: Vec<MomentFiles> = sqlx::query_as(
-            "SELECT id, author_id, object_key, mime_type, captured_at FROM moments
+            "SELECT id, author_id, object_key, m.mime_type, captured_at,
+                    e.drive_id IS NOT NULL AS encrypted
+             FROM moments m LEFT JOIN drive_encrypted_files e ON e.drive_id = m.object_key
              WHERE storage_backend = 'gdrive' AND object_key NOT LIKE '%/%'
              ORDER BY created_at",
         )
@@ -344,6 +349,7 @@ impl GDriveStorage {
                 &moment.id,
                 super::ext_from_mime(&moment.mime_type),
             );
+            let name = converted_name(&name, moment.encrypted);
             let folder = |id: &str| Folder::Person {
                 id: id.to_string(),
                 name: names.get(id).cloned().unwrap_or_default(),
