@@ -2,11 +2,14 @@ import type { SharedMoments } from '../shared/sharedLink';
 import type {
   Family,
   FamilyMember,
+  FamilyRole,
   JoinOption,
   MediaType,
   MemberId,
   MomentItem,
   NotificationItem,
+  People,
+  Person,
   Reactions,
   SubscriberDevice,
 } from '../types';
@@ -136,6 +139,28 @@ interface MemberDto {
   photo_count: number;
   video_count: number;
   subscribed: boolean;
+}
+
+interface PersonDto {
+  id: MemberId;
+  short_name: string;
+  full_name: string;
+  role: FamilyRole;
+  avatar: string;
+  joined: boolean;
+  leaves_traces: boolean;
+  share_links: number;
+}
+
+interface PeopleDto {
+  members: PersonDto[];
+  removed: PersonDto[];
+}
+
+export interface PersonInput {
+  short_name: string;
+  full_name: string;
+  role: FamilyRole;
 }
 
 export interface FamilyResponse {
@@ -389,6 +414,20 @@ export function mapMemberDto(dto: MemberDto): FamilyMember {
   };
 }
 
+function mapPeopleDto(dto: PeopleDto): People {
+  const person = (p: PersonDto): Person => ({
+    id: p.id,
+    shortName: p.short_name,
+    fullName: p.full_name,
+    role: p.role,
+    avatar: p.avatar,
+    joined: p.joined,
+    leavesTraces: p.leaves_traces,
+    shareLinks: p.share_links,
+  });
+  return { members: dto.members.map(person), removed: dto.removed.map(person) };
+}
+
 export function mapFamily(dto: FamilyResponse): Family {
   return {
     name: dto.family_name,
@@ -520,7 +559,7 @@ export const api = {
     apiUrl(`/api/auth/line/start${share ? `?share=${encodeURIComponent(share)}` : ''}`),
   getMe: () => requestJson<AuthMeResponse>('/api/auth/me'),
   getJoinOptions: (invite_code: string) =>
-    requestJson<{ family_name: string; members: JoinOption[] }>('/api/auth/join/options', {
+    requestJson<{ family_name: string; is_new: boolean; members: JoinOption[] }>('/api/auth/join/options', {
       method: 'POST',
       body: JSON.stringify({ invite_code }),
     }),
@@ -529,8 +568,42 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ invite_code, member_id }),
     }),
+  /** Starts an album that nobody uses yet, as its first owner. */
+  foundAlbum: (invite_code: string, short_name: string, full_name: string) =>
+    requestJson<{ ok: boolean; member_id: string }>('/api/auth/found', {
+      method: 'POST',
+      body: JSON.stringify({ invite_code, short_name, full_name }),
+    }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getFamily: () => requestJson<FamilyResponse>('/api/family'),
+  // Each change answers with the family afterwards.
+  getPeople: async () => mapPeopleDto(await requestJson<PeopleDto>('/api/family/people')),
+  addPerson: async (input: PersonInput) =>
+    mapPeopleDto(
+      await requestJson<PeopleDto>('/api/family/people', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      }),
+    ),
+  updatePerson: async (id: MemberId, input: PersonInput) =>
+    mapPeopleDto(
+      await requestJson<PeopleDto>(`/api/family/people/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify(input),
+      }),
+    ),
+  removePerson: async (id: MemberId) =>
+    mapPeopleDto(
+      await requestJson<PeopleDto>(`/api/family/people/${encodeURIComponent(id)}`, {
+        method: 'DELETE',
+      }),
+    ),
+  restorePerson: async (id: MemberId) =>
+    mapPeopleDto(
+      await requestJson<PeopleDto>(`/api/family/people/${encodeURIComponent(id)}/restore`, {
+        method: 'POST',
+      }),
+    ),
   getMomentPage: async (
     query: MomentQuery,
     cursor: string | null,

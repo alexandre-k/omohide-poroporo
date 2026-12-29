@@ -62,9 +62,13 @@ export function ConfirmDeleteModal({ request, onClose }: ConfirmDeleteModalProps
           type="button"
           disabled={busy}
           onClick={() => void handleConfirm()}
-          className="flex-1 px-gutter-lg py-gutter-md rounded-full bg-light-error text-light-on-error font-label text-label-lg hover:bg-light-on-error-container disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error focus-visible:ring-offset-2"
+          className={`flex-1 px-gutter-lg py-gutter-md rounded-full font-label text-label-lg disabled:opacity-60 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 ${
+            request.harmless
+              ? 'bg-light-primary text-light-on-primary hover:bg-light-primary-container focus-visible:ring-light-primary'
+              : 'bg-light-error text-light-on-error hover:bg-light-on-error-container focus-visible:ring-light-error'
+          }`}
         >
-          {busy ? '削除中...' : request.confirmLabel}
+          {busy ? (request.busyLabel ?? '削除中...') : request.confirmLabel}
         </button>
       </div>
     </Dialog>

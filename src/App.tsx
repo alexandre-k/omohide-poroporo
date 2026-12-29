@@ -11,6 +11,7 @@ import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { ConnectionNotice } from './components/ConnectionNotice';
 import { MomentDetailsModal } from './components/MomentDetailsModal';
 import { EditMomentModal } from './components/EditMomentModal';
+import { FamilyScreen } from './components/FamilyScreen';
 import { Icon } from './components/Icon';
 import { LoginScreen } from './components/LoginScreen';
 import { MediaLightboxModal } from './components/MediaLightboxModal';
@@ -40,6 +41,7 @@ import type {
   MemberId,
   MomentItem,
   NotificationItem,
+  People,
   ScreenId,
   ShareSheetPayload,
   SubscriberDevice,
@@ -323,6 +325,18 @@ export default function App() {
     );
   };
 
+  /** Names, tags and albums are all over the album. */
+  const handlePeopleChanged = ({ members }: People) => {
+    setTimelineView((view) =>
+      narrow(view, { people: view.people.filter((id) => members.some((m) => m.id === id)) }),
+    );
+    timelinePager.markStale();
+    albumPager.markStale();
+    setMemoriesVersion((v) => v + 1);
+    // Changed either way; at worst the other screens show it only after a reload.
+    void loadAppData().catch(() => undefined);
+  };
+
   const handleMarkAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
     try {
@@ -452,7 +466,9 @@ export default function App() {
   return (
     <FamilyProvider family={family} me={me}>
       <AppShell
-        activeScreen={screen === 'login' ? 'timeline' : screen}
+        activeScreen={
+          screen === 'login' ? 'timeline' : screen === 'family' ? 'albums' : screen
+        }
         currentUser={currentUser}
         unreadCount={unreadCount}
         activeSubscriberCount={activeSubscriberCount}
@@ -524,6 +540,15 @@ export default function App() {
             onDeleteMoments={handleRequestDeleteMoments}
             onDeleteAlbum={handleRequestDeleteAlbum}
             onOpenSlideshow={() => setSlideshowOpen(true)}
+            onOpenFamily={() => handleNavigate('family')}
+          />
+        )}
+
+        {screen === 'family' && (
+          <FamilyScreen
+            onBack={() => handleNavigate('albums')}
+            onRequest={setDeleteRequest}
+            onChanged={handlePeopleChanged}
           />
         )}
 

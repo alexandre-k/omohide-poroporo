@@ -57,7 +57,7 @@ fn remove_files(state: &AppState, moments: &[MomentRow]) {
 
 /// An album is every photo a person is in, so a photo with someone else in it is in several.
 /// Deleting one album deletes the photos that are in no other, and takes the person's tag off
-/// the rest. The person stays, with an empty album, as long as `FAMILY_MEMBERS` lists them.
+/// the rest. The person stays, with an empty album, until an owner removes them (see `family`).
 struct AlbumDeletion {
     deleted: Vec<MomentRow>,
     /// Ids of the photos other people are in too.

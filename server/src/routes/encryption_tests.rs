@@ -630,7 +630,7 @@ async fn the_nightly_copy_is_encrypted_and_restores_with_the_key() {
     std::fs::write(&file, copy).unwrap();
     let db = crate::db::init_pool(
         &format!("sqlite://{}", file.display()),
-        &album.state.config.family_members,
+        album.state.config.family_members.as_deref(),
     )
     .await
     .unwrap();

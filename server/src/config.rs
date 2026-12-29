@@ -3,10 +3,7 @@ use std::{env, sync::Arc};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
-use crate::{
-    encryption::Keyring,
-    family::{FamilyMember, parse_members},
-};
+use crate::encryption::Keyring;
 
 /// Printed in this public repository as the example until the family became a setting.
 const PUBLISHED_INVITE_CODE: &str = "CHEN-2026";
@@ -80,7 +77,8 @@ pub struct Config {
     pub session_secret: String,
     pub session_ttl_days: i64,
     pub family_name: String,
-    pub family_members: Vec<FamilyMember>,
+    /// Where the family was listed before the album kept it. See `db::prepare_family`.
+    pub family_members: Option<String>,
     pub family_invite_code_hash: String,
     pub storage_backend: StorageBackendKind,
     pub line: LineConfig,
@@ -110,10 +108,7 @@ impl Config {
             .context("SESSION_TTL_DAYS must be an integer")?;
 
         let family_name = env_or("FAMILY_NAME", "わが家");
-        let family_members =
-            parse_members(&opt_env("FAMILY_MEMBERS").context(
-                "FAMILY_MEMBERS is required (one person per line: id, role, short name)",
-            )?)?;
+        let family_members = opt_env("FAMILY_MEMBERS");
         let family_invite_code_hash = resolve_invite_code_hash(
             opt_env("FAMILY_INVITE_CODE_HASH"),
             opt_env("FAMILY_INVITE_CODE"),
