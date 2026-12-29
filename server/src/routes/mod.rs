@@ -1,3 +1,4 @@
+pub mod announcements;
 pub mod auth;
 pub mod media;
 pub mod moments;
@@ -7,6 +8,8 @@ pub mod shares;
 
 #[cfg(test)]
 mod album_folder_tests;
+#[cfg(test)]
+mod announcement_tests;
 #[cfg(test)]
 mod backup_tests;
 #[cfg(test)]
@@ -75,6 +78,10 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/moments",
             get(moments::list_moments).post(moments::commit_moment),
+        )
+        .route(
+            "/api/moments/announce",
+            post(announcements::announce_moments),
         )
         .route("/api/moments/{id}", delete(moments::delete_moment))
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
