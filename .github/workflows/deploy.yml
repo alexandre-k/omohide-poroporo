@@ -25,7 +25,7 @@ jobs:
     uses: ./.github/workflows/ci.yml
 
   build-and-push-api:
-    name: Build & push Rust API image (GHCR)
+    name: Build & push image (GHCR)
     needs: test
     runs-on: ubuntu-latest
     outputs:
@@ -42,13 +42,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
+      - name: Choose image tag
+        id: tag
+        run: echo "tag=${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+
       - name: Extract Docker metadata
         id: docker_meta
         uses: docker/metadata-action@v5
         with:
           images: ${{ env.IMAGE_NAME }}
           tags: |
-            type=sha,prefix=
+            type=raw,value=${{ steps.tag.outputs.tag }}
             type=raw,value=latest,enable=${{ github.ref == 'refs/heads/main' }}
 
       - name: Build and push image
@@ -65,10 +69,11 @@ jobs:
 
       - name: Record pinned image ref
         id: meta
+        env:
+          REF: ${{ env.IMAGE_NAME }}:${{ steps.tag.outputs.tag }}@${{ steps.build.outputs.digest }}
         run: |
-          SHORT_SHA="${GITHUB_SHA::12}"
-          echo "image_ref=${IMAGE_NAME}:${SHORT_SHA}@${{ steps.build.outputs.digest }}" >> "$GITHUB_OUTPUT"
-          echo "Pushed ${IMAGE_NAME}@${{ steps.build.outputs.digest }}"
+          echo "image_ref=${REF}" >> "$GITHUB_OUTPUT"
+          echo "Pushed ${REF}"
 
   deploy-frontend:
     name: Build & deploy frontend (CDN)
@@ -79,10 +84,10 @@ jobs:
 
       - uses: oven-sh/setup-bun@v2
         with:
-          bun-version: latest
+          bun-version: 1.5.0
 
       - name: Install dependencies
-        run: bun install
+        run: bun install --frozen-lockfile
 
       - name: Build static SPA
         env:
@@ -106,34 +111,44 @@ jobs:
           accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           command: pages deploy dist --project-name=${{ vars.CF_PAGES_PROJECT || 'omohide-poroporo' }}
 
+  # Flux deploys what homelab-gitops' main says, so a deploy is a new image pin there.
+  # GITOPS_REPO_TOKEN: a fine-grained token on that repository with Contents read/write, from an
+  # admin of it (admins may push to its protected main).
   update-gitops:
     name: Pin image digest in homelab-gitops
     needs: build-and-push-api
-    if: env.GITOPS_REPO_TOKEN != ''
     runs-on: ubuntu-latest
     env:
-      GITOPS_REPO_TOKEN: ${{ secrets.GITOPS_REPO_TOKEN }}
       GITOPS_REPO: ${{ vars.GITOPS_REPO || 'alexandre-k/homelab-gitops' }}
       NEW_IMAGE: ${{ needs.build-and-push-api.outputs.image_ref }}
+      # Secrets can't be read in an `if`, so the steps below test this instead.
+      HAS_TOKEN: ${{ secrets.GITOPS_REPO_TOKEN != '' }}
     steps:
+      - name: Token missing
+        if: env.HAS_TOKEN != 'true'
+        run: |
+          echo "::error::GITOPS_REPO_TOKEN is not set, so nothing was deployed. The image is built: pin ${NEW_IMAGE} in apps/omohide-poroporo/deployment.yaml of ${GITOPS_REPO}."
+          exit 1
+
       - name: Checkout homelab-gitops
         uses: actions/checkout@v4
         with:
           repository: ${{ env.GITOPS_REPO }}
-          token: ${{ env.GITOPS_REPO_TOKEN }}
+          token: ${{ secrets.GITOPS_REPO_TOKEN }}
           path: gitops
 
       - name: Update deployment image reference
         working-directory: gitops
         run: |
           FILE="apps/omohide-poroporo/deployment.yaml"
-          sed -i -E "s|image: ghcr\.io/alexandre-k/omohide-poroporo:.*|image: ${NEW_IMAGE}|" "$FILE"
+          sed -i -E "s|image: ghcr\.io/alexandre-k/omohide-poroporo[:@].*|image: ${NEW_IMAGE}|" "$FILE"
+          grep -qF "image: ${NEW_IMAGE}" "$FILE" || { echo "::error::No image line to pin in ${FILE}"; exit 1; }
           if git diff --quiet "$FILE"; then
             echo "Image already up to date."
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add "$FILE"
-          git commit -m "chore(omohide-poroporo): bump image to ${NEW_IMAGE##*:}"
-          git push
+          git commit -m "omohide-poroporo: deploy ${NEW_IMAGE##*/}" "$FILE"
+          git pull --rebase origin main
+          git push origin HEAD:main

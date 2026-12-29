@@ -4,13 +4,19 @@ pub mod moments;
 pub mod notifications;
 pub mod shares;
 
+#[cfg(test)]
+mod drive_tests;
+
 use axum::{
     Json, Router,
     http::{HeaderValue, Method, header},
     routing::{delete, get, patch, post, put},
 };
 use serde_json::json;
-use tower_http::{cors::CorsLayer, trace::TraceLayer};
+use tower::ServiceBuilder;
+use tower_http::{
+    cors::CorsLayer, services::ServeDir, set_header::SetResponseHeaderLayer, trace::TraceLayer,
+};
 
 use crate::state::AppState;
 
@@ -34,7 +40,7 @@ pub fn build_router(state: AppState) -> Router {
         ])
         .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::RANGE]);
 
-    Router::new()
+    let router = Router::new()
         .route("/healthz", get(healthz))
         // Auth
         .route("/api/auth/line/start", get(auth::line_start))
@@ -50,10 +56,16 @@ pub fn build_router(state: AppState) -> Router {
             patch(moments::toggle_album_subscription),
         )
         // Moments & uploads
-        .route("/api/moments", get(moments::list_moments).post(moments::commit_moment))
+        .route(
+            "/api/moments",
+            get(moments::list_moments).post(moments::commit_moment),
+        )
         .route("/api/moments/{id}", delete(moments::delete_moment))
         .route("/api/uploads/init", post(moments::init_upload))
-        .route("/api/uploads/{id}/content", put(moments::upload_proxy_content))
+        .route(
+            "/api/uploads/{id}/content",
+            put(moments::upload_proxy_content),
+        )
         .route("/api/uploads/{id}/thumb", put(moments::upload_proxy_thumb))
         // Media streaming / presigned redirect
         .route("/api/media/{id}", get(media::get_media))
@@ -75,9 +87,23 @@ pub fn build_router(state: AppState) -> Router {
         // Share links
         .route("/api/shares", post(shares::create_share))
         .route("/api/s/{token}", get(shares::resolve_share))
-        .layer(cors)
-        .layer(TraceLayer::new_for_http())
-        .with_state(state)
+        .layer(cors);
+
+    // The UI only uses `/` plus query parameters, so unknown paths stay 404.
+    let router = match &state.config.static_dir {
+        Some(dir) => router.fallback_service(
+            ServiceBuilder::new()
+                // Browsers revalidate, so a deploy is picked up on the next visit.
+                .layer(SetResponseHeaderLayer::if_not_present(
+                    header::CACHE_CONTROL,
+                    HeaderValue::from_static("no-cache"),
+                ))
+                .service(ServeDir::new(dir)),
+        ),
+        None => router,
+    };
+
+    router.layer(TraceLayer::new_for_http()).with_state(state)
 }
 
 async fn healthz() -> Json<serde_json::Value> {

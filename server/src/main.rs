@@ -81,11 +81,12 @@ async fn run_gdrive_auth_helper() -> Result<()> {
 
     let mut code = String::new();
     std::io::stdin().read_line(&mut code)?;
-    let code = code.trim();
+    // Copied from the address bar the code is percent-encoded (4%2F0A...).
+    let code = urlencoding::decode(code.trim())?.into_owned();
 
     let http = reqwest::Client::new();
     let json =
-        gdrive::exchange_gdrive_auth_code(&http, &client_id, &client_secret, &redirect_uri, code)
+        gdrive::exchange_gdrive_auth_code(&http, &client_id, &client_secret, &redirect_uri, &code)
             .await?;
 
     if let Some(refresh_token) = json.get("refresh_token").and_then(|v| v.as_str()) {

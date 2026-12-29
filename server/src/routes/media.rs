@@ -6,10 +6,7 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
-    auth::session::load_session_from_jar,
-    db::MomentRow,
-    error::AppError,
-    state::AppState,
+    auth::session::load_session_from_jar, db::MomentRow, error::AppError, state::AppState,
 };
 use axum_extra::extract::cookie::CookieJar;
 
@@ -51,9 +48,7 @@ pub async fn get_media(
         (moment.object_key.as_str(), moment.mime_type.as_str())
     };
 
-    let range_header = headers
-        .get(header::RANGE)
-        .and_then(|v| v.to_str().ok());
+    let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
 
     state
         .storage
@@ -106,7 +101,9 @@ async fn verify_share_allows_moment(
     };
 
     if !allowed {
-        return Err(AppError::Forbidden("Share link does not cover this media".into()));
+        return Err(AppError::Forbidden(
+            "Share link does not cover this media".into(),
+        ));
     }
 
     Ok(())

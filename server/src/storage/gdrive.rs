@@ -6,7 +6,6 @@ use axum::{
     http::{HeaderValue, StatusCode, header},
     response::Response,
 };
-use bytes::Bytes;
 use chrono::{Duration, Utc};
 use serde::Deserialize;
 use tokio::sync::Mutex;
@@ -19,9 +18,7 @@ use crate::{
 use super::{StorageProvider, UploadHint, UploadTarget};
 
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
-const GDRIVE_FILES_URL: &str = "https://www.googleapis.com/drive/v3/files";
-const GDRIVE_UPLOAD_URL: &str =
-    "https://www.googleapis.com/upload/drive/v3/files?uploadType=resumable";
+const GOOGLE_API_URL: &str = "https://www.googleapis.com";
 
 pub const GDRIVE_SCOPE: &str = "https://www.googleapis.com/auth/drive.file";
 
@@ -50,6 +47,8 @@ struct DriveFileList {
 pub struct GDriveStorage {
     cfg: GDriveConfig,
     http: reqwest::Client,
+    token_url: String,
+    api_url: String,
     token_cache: Arc<Mutex<Option<CachedToken>>>,
     folder_cache: Arc<Mutex<HashMap<String, String>>>,
 }
@@ -59,9 +58,30 @@ impl GDriveStorage {
         Self {
             cfg,
             http,
+            token_url: GOOGLE_TOKEN_URL.to_string(),
+            api_url: GOOGLE_API_URL.to_string(),
             token_cache: Arc::new(Mutex::new(None)),
             folder_cache: Arc::new(Mutex::new(HashMap::new())),
         }
+    }
+
+    /// Points the client at a fake Google API.
+    #[cfg(test)]
+    pub fn with_base_url(mut self, base: &str) -> Self {
+        self.token_url = format!("{base}/token");
+        self.api_url = base.to_string();
+        self
+    }
+
+    fn files_url(&self) -> String {
+        format!("{}/drive/v3/files", self.api_url)
+    }
+
+    fn upload_url(&self) -> String {
+        format!(
+            "{}/upload/drive/v3/files?uploadType=resumable",
+            self.api_url
+        )
     }
 
     async fn access_token(&self) -> Result<String, AppError> {
@@ -82,7 +102,7 @@ impl GDriveStorage {
 
         let resp = self
             .http
-            .post(GOOGLE_TOKEN_URL)
+            .post(&self.token_url)
             .form(&form)
             .send()
             .await
@@ -125,9 +145,13 @@ impl GDriveStorage {
 
         let search_resp = self
             .http
-            .get(GDRIVE_FILES_URL)
+            .get(self.files_url())
             .bearer_auth(&token)
-            .query(&[("q", q.as_str()), ("fields", "files(id)"), ("pageSize", "1")])
+            .query(&[
+                ("q", q.as_str()),
+                ("fields", "files(id)"),
+                ("pageSize", "1"),
+            ])
             .send()
             .await
             .map_err(|e| AppError::Storage(format!("Drive folder lookup failed: {e}")))?;
@@ -155,7 +179,7 @@ impl GDriveStorage {
             });
             let create_resp = self
                 .http
-                .post(GDRIVE_FILES_URL)
+                .post(self.files_url())
                 .bearer_auth(&token)
                 .query(&[("fields", "id")])
                 .json(&create_body)
@@ -171,10 +195,9 @@ impl GDriveStorage {
                 )));
             }
 
-            let created: DriveFileMeta = create_resp
-                .json()
-                .await
-                .map_err(|e| AppError::Storage(format!("Invalid Drive folder create response: {e}")))?;
+            let created: DriveFileMeta = create_resp.json().await.map_err(|e| {
+                AppError::Storage(format!("Invalid Drive folder create response: {e}"))
+            })?;
             created.id
         };
 
@@ -185,11 +208,11 @@ impl GDriveStorage {
         Ok(folder_id)
     }
 
-    async fn resolve_parent_and_filename(&self, object_key: &str) -> Result<(String, String), AppError> {
-        let segments: Vec<&str> = object_key
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .collect();
+    async fn resolve_parent_and_filename(
+        &self,
+        object_key: &str,
+    ) -> Result<(String, String), AppError> {
+        let segments: Vec<&str> = object_key.split('/').filter(|s| !s.is_empty()).collect();
         let (filename, folders) = segments
             .split_last()
             .ok_or_else(|| AppError::BadRequest("Empty object key".into()))?;
@@ -223,7 +246,12 @@ impl StorageProvider for GDriveStorage {
         Ok(UploadTarget::Proxy { upload_url })
     }
 
-    async fn put_object_bytes(&self, hint: &UploadHint, data: Bytes) -> Result<String, AppError> {
+    async fn put_object(
+        &self,
+        hint: &UploadHint,
+        body: Body,
+        content_length: Option<u64>,
+    ) -> Result<String, AppError> {
         let (parent_id, filename) = self.resolve_parent_and_filename(&hint.object_key).await?;
         let token = self.access_token().await?;
 
@@ -232,12 +260,15 @@ impl StorageProvider for GDriveStorage {
             "parents": [parent_id],
         });
 
-        let init_resp = self
+        let mut init_req = self
             .http
-            .post(GDRIVE_UPLOAD_URL)
+            .post(self.upload_url())
             .bearer_auth(&token)
-            .header("X-Upload-Content-Type", &hint.mime_type)
-            .header("X-Upload-Content-Length", data.len().to_string())
+            .header("X-Upload-Content-Type", &hint.mime_type);
+        if let Some(len) = content_length {
+            init_req = init_req.header("X-Upload-Content-Length", len);
+        }
+        let init_resp = init_req
             .json(&metadata)
             .send()
             .await
@@ -255,14 +286,20 @@ impl StorageProvider for GDriveStorage {
             .headers()
             .get(header::LOCATION)
             .and_then(|v| v.to_str().ok())
-            .ok_or_else(|| AppError::Storage("Drive did not return resumable Location header".into()))?
+            .ok_or_else(|| {
+                AppError::Storage("Drive did not return resumable Location header".into())
+            })?
             .to_string();
 
-        let put_resp = self
+        let mut put_req = self
             .http
             .put(session_uri)
-            .header(header::CONTENT_TYPE, &hint.mime_type)
-            .body(data)
+            .header(header::CONTENT_TYPE, &hint.mime_type);
+        if let Some(len) = content_length {
+            put_req = put_req.header(header::CONTENT_LENGTH, len);
+        }
+        let put_resp = put_req
+            .body(reqwest::Body::wrap_stream(body.into_data_stream()))
             .send()
             .await
             .map_err(|e| AppError::Storage(format!("Drive resumable upload failed: {e}")))?;
@@ -290,7 +327,7 @@ impl StorageProvider for GDriveStorage {
         range_header: Option<&str>,
     ) -> Result<Response, AppError> {
         let token = self.access_token().await?;
-        let url = format!("{GDRIVE_FILES_URL}/{object_key}?alt=media");
+        let url = format!("{}/{object_key}?alt=media", self.files_url());
 
         let mut req = self.http.get(url).bearer_auth(&token);
         if let Some(range) = range_header {
@@ -302,8 +339,8 @@ impl StorageProvider for GDriveStorage {
             .await
             .map_err(|e| AppError::Storage(format!("Drive media download failed: {e}")))?;
 
-        let status = StatusCode::from_u16(upstream.status().as_u16())
-            .unwrap_or(StatusCode::BAD_GATEWAY);
+        let status =
+            StatusCode::from_u16(upstream.status().as_u16()).unwrap_or(StatusCode::BAD_GATEWAY);
         if !upstream.status().is_success() && status != StatusCode::PARTIAL_CONTENT {
             let body = upstream.text().await.unwrap_or_default();
             return Err(AppError::Storage(format!(
@@ -338,7 +375,7 @@ impl StorageProvider for GDriveStorage {
 
     async fn delete_object(&self, object_key: &str) -> Result<(), AppError> {
         let token = self.access_token().await?;
-        let url = format!("{GDRIVE_FILES_URL}/{object_key}");
+        let url = format!("{}/{object_key}", self.files_url());
         let resp = self
             .http
             .delete(url)

@@ -2,8 +2,9 @@ use std::collections::HashMap;
 
 use axum::{
     Json,
-    body::Bytes,
+    body::Body,
     extract::{Path, Query, State},
+    http::{HeaderMap, header},
 };
 use chrono::{Datelike, Utc};
 use serde::{Deserialize, Serialize};
@@ -128,10 +129,7 @@ pub async fn get_family(
     .bind(&auth.member.id)
     .fetch_all(&state.db)
     .await?;
-    let sub_map: HashMap<String, bool> = subs
-        .into_iter()
-        .map(|(k, v)| (k, v != 0))
-        .collect();
+    let sub_map: HashMap<String, bool> = subs.into_iter().map(|(k, v)| (k, v != 0)).collect();
 
     let member_dtos = members
         .into_iter()
@@ -171,12 +169,11 @@ pub async fn list_moments(
     Query(query): Query<ListMomentsQuery>,
 ) -> Result<Json<Vec<MomentDto>>, AppError> {
     let limit = query.limit.unwrap_or(100).clamp(1, 200);
-    let rows = sqlx::query_as::<_, MomentRow>(
-        "SELECT * FROM moments ORDER BY created_at DESC LIMIT ?",
-    )
-    .bind(limit)
-    .fetch_all(&state.db)
-    .await?;
+    let rows =
+        sqlx::query_as::<_, MomentRow>("SELECT * FROM moments ORDER BY created_at DESC LIMIT ?")
+            .bind(limit)
+            .fetch_all(&state.db)
+            .await?;
 
     let mut dtos = hydrate_moments(&state, rows).await?;
 
@@ -247,7 +244,9 @@ pub async fn toggle_album_subscription(
     .execute(&state.db)
     .await?;
 
-    Ok(Json(serde_json::json!({ "ok": true, "enabled": req.enabled })))
+    Ok(Json(
+        serde_json::json!({ "ok": true, "enabled": req.enabled }),
+    ))
 }
 
 pub async fn init_upload(
@@ -256,7 +255,9 @@ pub async fn init_upload(
     Json(req): Json<InitUploadRequest>,
 ) -> Result<Json<InitUploadResponse>, AppError> {
     if req.media_type != "photo" && req.media_type != "video" {
-        return Err(AppError::BadRequest("media_type must be 'photo' or 'video'".into()));
+        return Err(AppError::BadRequest(
+            "media_type must be 'photo' or 'video'".into(),
+        ));
     }
 
     let upload_id = format!("u-{}", Uuid::new_v4().simple());
@@ -267,7 +268,11 @@ pub async fn init_upload(
     let (thumb_key, thumb_mime) = if let Some(tm) = req.thumb_mime_type.as_deref() {
         let t_ext = ext_from_mime(tm);
         (
-            Some(format!("{:04}-{:02}/thumbs/{upload_id}.{t_ext}", now.year(), now.month())),
+            Some(format!(
+                "{:04}-{:02}/thumbs/{upload_id}.{t_ext}",
+                now.year(),
+                now.month()
+            )),
             Some(tm.to_string()),
         )
     } else {
@@ -313,17 +318,19 @@ pub async fn upload_proxy_content(
     State(state): State<AppState>,
     auth: AuthMember,
     Path(upload_id): Path<String>,
-    body: Bytes,
+    headers: HeaderMap,
+    body: Body,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let upload = load_owned_upload(&state, &upload_id, &auth.member.id).await?;
     let stored_key = state
         .storage
-        .put_object_bytes(
+        .put_object(
             &UploadHint {
                 object_key: upload.object_key,
                 mime_type: upload.mime_type,
             },
             body,
+            content_length(&headers),
         )
         .await?;
 
@@ -333,14 +340,17 @@ pub async fn upload_proxy_content(
         .execute(&state.db)
         .await?;
 
-    Ok(Json(serde_json::json!({ "ok": true, "object_key": stored_key })))
+    Ok(Json(
+        serde_json::json!({ "ok": true, "object_key": stored_key }),
+    ))
 }
 
 pub async fn upload_proxy_thumb(
     State(state): State<AppState>,
     auth: AuthMember,
     Path(upload_id): Path<String>,
-    body: Bytes,
+    headers: HeaderMap,
+    body: Body,
 ) -> Result<Json<serde_json::Value>, AppError> {
     let upload = load_owned_upload(&state, &upload_id, &auth.member.id).await?;
     let thumb_key = upload
@@ -352,12 +362,13 @@ pub async fn upload_proxy_thumb(
 
     let stored_key = state
         .storage
-        .put_object_bytes(
+        .put_object(
             &UploadHint {
                 object_key: thumb_key,
                 mime_type: thumb_mime,
             },
             body,
+            content_length(&headers),
         )
         .await?;
 
@@ -367,7 +378,9 @@ pub async fn upload_proxy_thumb(
         .execute(&state.db)
         .await?;
 
-    Ok(Json(serde_json::json!({ "ok": true, "thumb_object_key": stored_key })))
+    Ok(Json(
+        serde_json::json!({ "ok": true, "thumb_object_key": stored_key }),
+    ))
 }
 
 pub async fn commit_moment(
@@ -415,13 +428,11 @@ pub async fn commit_moment(
     .await?;
 
     for person_id in &people {
-        sqlx::query(
-            "INSERT OR IGNORE INTO moment_people (moment_id, member_id) VALUES (?, ?)",
-        )
-        .bind(&moment_id)
-        .bind(person_id)
-        .execute(&state.db)
-        .await?;
+        sqlx::query("INSERT OR IGNORE INTO moment_people (moment_id, member_id) VALUES (?, ?)")
+            .bind(&moment_id)
+            .bind(person_id)
+            .execute(&state.db)
+            .await?;
     }
 
     sqlx::query("UPDATE uploads SET status = 'committed' WHERE id = ?")
@@ -430,7 +441,16 @@ pub async fn commit_moment(
         .await?;
 
     if req.notify_subscribers {
-        create_and_dispatch_notifications(&state, &auth, &moment_id, &upload.media_type, req.duration_sec, &people, &caption).await?;
+        create_and_dispatch_notifications(
+            &state,
+            &auth,
+            &moment_id,
+            &upload.media_type,
+            req.duration_sec,
+            &people,
+            &caption,
+        )
+        .await?;
     }
 
     let row = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
@@ -453,7 +473,9 @@ pub async fn delete_moment(
         .ok_or_else(|| AppError::NotFound("Moment not found".into()))?;
 
     if moment.author_id != auth.member.id && auth.member.role != "owner" {
-        return Err(AppError::Forbidden("Only author or owner can delete".into()));
+        return Err(AppError::Forbidden(
+            "Only author or owner can delete".into(),
+        ));
     }
 
     let _ = state.storage.delete_object(&moment.object_key).await;
@@ -497,7 +519,10 @@ async fn create_and_dispatch_notifications(
     };
 
     let notif_id = format!("n-{}", Uuid::new_v4().simple());
-    let thumb_url = format!("{}/api/media/{moment_id}?variant=thumb", state.config.api_base_url);
+    let thumb_url = format!(
+        "{}/api/media/{moment_id}?variant=thumb",
+        state.config.api_base_url
+    );
     sqlx::query(
         "INSERT INTO notifications (id, moment_id, author_id, target_label, media_label, thumbnail_url, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?)",
@@ -526,7 +551,8 @@ async fn create_and_dispatch_notifications(
     let mut line_user_ids = Vec::new();
     let mut send_ntfy = false;
     for (line_id, enabled, notify_line, notify_ntfy) in settings {
-        if enabled != 0 && notify_line != 0
+        if enabled != 0
+            && notify_line != 0
             && let Some(uid) = line_id
         {
             line_user_ids.push(uid);
@@ -557,6 +583,15 @@ async fn create_and_dispatch_notifications(
     Ok(())
 }
 
+fn content_length(headers: &HeaderMap) -> Option<u64> {
+    headers
+        .get(header::CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .parse()
+        .ok()
+}
+
 async fn load_owned_upload(
     state: &AppState,
     upload_id: &str,
@@ -568,12 +603,17 @@ async fn load_owned_upload(
         .await?
         .ok_or_else(|| AppError::NotFound("Upload not found".into()))?;
     if upload.member_id != member_id {
-        return Err(AppError::Forbidden("Upload belongs to another member".into()));
+        return Err(AppError::Forbidden(
+            "Upload belongs to another member".into(),
+        ));
     }
     Ok(upload)
 }
 
-pub async fn hydrate_moments(state: &AppState, rows: Vec<MomentRow>) -> Result<Vec<MomentDto>, AppError> {
+pub async fn hydrate_moments(
+    state: &AppState,
+    rows: Vec<MomentRow>,
+) -> Result<Vec<MomentDto>, AppError> {
     if rows.is_empty() {
         return Ok(Vec::new());
     }
