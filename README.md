@@ -25,6 +25,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
 - **Add Up to 100 at Once** — Files start sending as soon as they are picked. Meanwhile, pick a name and tap everything that person is in. Each file keeps the date it was taken, and the family gets one notification for the whole batch.
+- **Edit & Delete** — Correct a caption, the people in a photo or its date, and delete photos, albums, share links and news entries, always after a confirmation ([details](#editing-and-deleting)).
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
@@ -118,7 +119,7 @@ sora, album, そら, 見本 そら
 
 | Role | Logs in with LINE | Has an album, can be tagged |
 |---|---|---|
-| `owner` | yes, and can delete anyone's posts (at least one is needed) | yes |
+| `owner` | yes, and can [edit and delete](#editing-and-deleting) what anyone made (at least one is needed) | yes |
 | `member` | yes | yes |
 | `album` | no (a small child, for example) | yes |
 
@@ -166,7 +167,26 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 - Folder names are the short names in `FAMILY_MEMBERS` and follow a change there. Dates and times are Japanese time.
 - Filing happens in the background after the post. The server files whatever is not in place yet when it starts, after every post or delete, and every 10 minutes, so photos from an older version move in by themselves and a Drive error only delays it.
 - Files keep their Drive id, so you can rename or move files and folders in Drive yourself; the app still plays them and does not move them back. Moving a file to the trash removes it from the app too, once Drive empties the trash.
+- A photo deleted in the app goes to Drive's trash, where the owner of the Drive can get it back for 30 days.
 - The server never deletes a folder: with `drive.file` it cannot see what else is in there. Month folders that an older version left at the top of the Drive stay behind without the app's files, for you to delete.
+
+#### Editing and deleting
+
+The "…" on a photo or video saves the original, edits its caption, the people in it and its date, or deletes it. The picture itself cannot be changed. An edit notifies nobody.
+
+| What | Who can delete it | What goes | What stays |
+|---|---|---|---|
+| Photo, video | whoever posted it, an `owner` | the post with its hearts and comments, for everyone | the file, in Drive's trash for 30 days |
+| Album | an `owner` | photos of only that person, and the album's share links | photos with someone else in them, without this person's tag; the person, with an empty album |
+| Share link | whoever made it, an `owner` | access through the link | the photos |
+| News of a new photo | whoever posted, an `owner` | the entry, for everyone | the photo |
+| News of a heart or comment | whoever it is for | the entry | the photo, the heart or comment |
+
+- 「保存」 in the same menu gives anyone in the family the original in full quality, named by its date. On an iPhone or iPad it goes through the share sheet into Photos; a file over 50 MB goes to the Files app instead, so that it never has to fit in memory. A share link shows photos but does not offer the original as a download.
+- Editing follows the same rule as deleting a photo. The server enforces both.
+- A person disappears from the album list only when `FAMILY_MEMBERS` no longer lists them.
+- Taking a file out of Drive's trash does not put it back in the app. Post it again.
+- With `STORAGE_BACKEND=s3` there is no trash, and a deleted file is gone at once.
 
 ### 3. Run the Rust API server
 
@@ -308,7 +328,7 @@ The keys are not in the copy. They come from the encrypted secrets in `homelab-g
    kubectl -n omohide-poroporo scale deploy/omohide-poroporo --replicas=1
    ```
 
-Everyone logs in with LINE again, without the invite code. Photos open as before, because the database points to them by Drive id, which stays the same. Photos posted after the copy was made are still in Drive but not in the album, so post them again. Photos deleted after it show up without a picture. Once all is well, delete the `before-restore` folder.
+Everyone logs in with LINE again, without the invite code. Photos open as before, because the database points to them by Drive id, which stays the same. Photos posted after the copy was made are still in Drive but not in the album, so post them again. Photos deleted after it are listed again, without a picture once Drive has emptied its trash. Once all is well, delete the `before-restore` folder.
 
 ---
 
