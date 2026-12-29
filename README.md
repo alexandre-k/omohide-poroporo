@@ -41,7 +41,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
 - **When and Where** — The timeline goes by the date in the photo itself, and shows the town it was taken in with a small map ([where that comes from](#dates-and-places)).
 - **On This Day** — A message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
-- **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. Whoever has the link logs in with LINE and needs no invite code ([what they can see](#share-links)).
+- **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. A link opens only for people who joined the album ([what it shows](#share-links)).
 - **Year Book as a PDF** — Stills taken from the year's videos, photos and captions on A4 pages, ready to print, with a QR code beside each video that plays it for signed-in family. The browser makes it from the originals, so the server only streams files (with `s3`, the bucket's CORS rules must let the album's site read them).
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
@@ -366,13 +366,13 @@ An album that somebody saved before this version opens in Safari. Remove it and 
 
 ## Share Links
 
-A link opens a page of its own (`/?share=<token>`), in Japanese, for anyone who has it and logs in with LINE. That does not let them into the album, which still asks for the invite code.
+A link opens a page of its own (`/?share=<token>`), in Japanese, and only for family: whoever opens it logs in with LINE and must have joined the album. Someone who has not joined yet can enter the invite code right there, and then sees the photos. Everyone else sees none of them.
 
 - **Shown:** the shared photos and videos, and the last day the link works.
-- **Not shown:** names, comments, dates, who posted, and everything else in the album. The server sends visitors only the kind and the address of each photo.
+- **Not shown:** names, comments, dates, who posted, and everything else in the album. The server sends the page only the kind and the address of each photo.
 - **An album link follows the album:** photos tagged with that person later on are in it, too, also when others are in the picture.
-- **How long:** until the end of the 30th day (Japan time). Whoever has the link can pass it on until then.
-- **Position and device are taken out:** an original file says where, when and with what it was taken. Visitors get JPEG, PNG and WebP photos with only the picture (and how the phone was held), and MP4 and MOV videos with those parts overwritten. Of any other photo, like HEIC, they get the preview; any other video does not play.
+- **How long:** until the end of the 30th day (Japan time). Passed on to someone outside the family, it opens nothing.
+- **Position and device are taken out:** an original file says where, when and with what it was taken. The page gets JPEG, PNG and WebP photos with only the picture (and how the phone was held), and MP4 and MOV videos with those parts overwritten. Of any other photo, like HEIC, it gets the preview; any other video does not play.
 - **Kept to those who have it:** every page asks search engines to stay away, and other sites are not told the address.
 
 ---
