@@ -1,9 +1,9 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
-import { createPortal } from 'react-dom';
+import { useEffect, useRef, useState } from 'react';
 import { useReactions } from '../reactions';
 import type { MomentComment } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
+import { TopDialog } from './TopDialog';
 
 /** Same limit as the server. */
 const MAX_COMMENT_CHARS = 500;
@@ -18,17 +18,8 @@ export function CommentsSheet({ momentId, onClose }: CommentsSheetProps) {
   const [text, setText] = useState(() => store.drafts.get(momentId) ?? '');
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
-  const dialogRef = useRef<HTMLDivElement>(null);
   const listRef = useRef<HTMLUListElement>(null);
   const comments = reactions?.comments ?? [];
-
-  useEffect(() => {
-    const openedFrom = document.activeElement;
-    dialogRef.current?.focus();
-    return () => {
-      if (openedFrom instanceof HTMLElement) openedFrom.focus();
-    };
-  }, []);
 
   // The newest comment is at the bottom.
   useEffect(() => {
@@ -53,28 +44,9 @@ export function CommentsSheet({ momentId, onClose }: CommentsSheetProps) {
     }
   };
 
-  const handleKeyDown = (e: KeyboardEvent) => {
-    // The full-screen view underneath turns the page on arrow keys and closes on Escape.
-    e.stopPropagation();
-    // Escape while typing Japanese only cancels the conversion.
-    if (e.key === 'Escape' && !e.nativeEvent.isComposing) onClose();
-  };
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[60] bg-light-on-surface/40 flex items-end sm:items-center justify-center"
-      onClick={onClose}
-      onKeyDown={handleKeyDown}
-    >
-      <div
-        ref={dialogRef}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="comments-title"
-        tabIndex={-1}
-        onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-md max-h-[70dvh] bg-light-surface-container-lowest text-light-on-surface rounded-t-lg sm:rounded-lg shadow-xl flex flex-col animate-sheet-up focus:outline-none"
-      >
+  return (
+    <TopDialog labelledBy="comments-title" onClose={onClose}>
+      <div className="w-full max-w-md max-h-[70dvh] bg-light-surface-container-lowest text-light-on-surface rounded-lg shadow-xl flex flex-col animate-sheet-up">
         <header className="flex items-center justify-between gap-gutter-sm pl-gutter-lg pr-gutter-sm py-gutter-sm border-b border-light-outline-variant">
           <h2 id="comments-title" className="font-headline text-headline-sm">
             コメント
@@ -109,7 +81,7 @@ export function CommentsSheet({ momentId, onClose }: CommentsSheetProps) {
         )}
 
         <form
-          className="flex flex-col gap-gutter-sm px-gutter-lg pt-gutter-md pb-[max(16px,env(safe-area-inset-bottom))] border-t border-light-outline-variant"
+          className="flex flex-col gap-gutter-sm px-gutter-lg pt-gutter-md pb-gutter-lg border-t border-light-outline-variant"
           onSubmit={(e) => {
             e.preventDefault();
             void handleSend();
@@ -140,8 +112,7 @@ export function CommentsSheet({ momentId, onClose }: CommentsSheetProps) {
           </div>
         </form>
       </div>
-    </div>,
-    document.body,
+    </TopDialog>
   );
 }
 
