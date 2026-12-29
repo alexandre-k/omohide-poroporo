@@ -23,6 +23,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 
 - **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
+- **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
 - **Add Up to 100 at Once** — Files start sending as soon as they are picked. Meanwhile, pick a name and tap everything that person is in. Each file keeps the date it was taken, and the family gets one notification for the whole batch.
 - **Edit & Delete** — Correct a caption, the people in a photo or its date, and delete photos, albums, share links and news entries, always after a confirmation ([details](#editing-and-deleting)).
