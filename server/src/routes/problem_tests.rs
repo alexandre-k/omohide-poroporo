@@ -324,6 +324,31 @@ async fn when_the_months_messages_are_used_up_the_album_shows_it_to_owners_only(
 }
 
 #[tokio::test]
+async fn a_used_up_month_is_no_problem_once_nobody_needs_line() {
+    let mut album = Album::at(10).await;
+    album.line.lock().unwrap().used = 200;
+    album.pass(10).await;
+    assert_eq!(album.shown_to("hanako").await.len(), 1);
+
+    // Both get the album's own notifications now.
+    let key = album.state.notifier.push.public_key().to_string();
+    for member in ["hanako", "taro"] {
+        session_cookie(&album.state, Some(member), &format!("U-{member}")).await;
+        sqlx::query(
+            "INSERT INTO push_subscriptions (id, session_id, member_id, endpoint, p256dh, auth, server_key, unconfirmed_since)
+             SELECT ?1, id_hash, ?1, ?1, '', '', ?2, NULL FROM sessions WHERE member_id = ?1 LIMIT 1",
+        )
+        .bind(member)
+        .bind(&key)
+        .execute(&album.state.db)
+        .await
+        .unwrap();
+    }
+    album.pass(10).await;
+    assert!(album.shown_to("hanako").await.is_empty());
+}
+
+#[tokio::test]
 async fn trouble_with_line_itself_shows_in_the_album() {
     let mut album = Album::at(10).await;
     album.line.lock().unwrap().token_revoked = true;

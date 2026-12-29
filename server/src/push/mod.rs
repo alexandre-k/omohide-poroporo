@@ -103,8 +103,20 @@ impl Push {
 
     /// Whether notifications reach this person without LINE.
     pub async fn reaches(&self, member_id: &str) -> Result<bool, sqlx::Error> {
-        let subscriptions = self.subscriptions(&[member_id.to_string()]).await?;
-        Ok(subscriptions.iter().any(confirms))
+        Ok(self.reached_members().await?.contains(member_id))
+    }
+
+    /// Everybody whom notifications reach without LINE.
+    pub async fn reached_members(&self) -> Result<HashSet<String>, sqlx::Error> {
+        let everybody: Vec<String> = sqlx::query_scalar("SELECT id FROM members")
+            .fetch_all(&self.db)
+            .await?;
+        let subscriptions = self.subscriptions(&everybody).await?;
+        Ok(subscriptions
+            .into_iter()
+            .filter(confirms)
+            .map(|s| s.member_id)
+            .collect())
     }
 
     /// Keeps the subscription of a signed-in browser. One it did not have before gets a first

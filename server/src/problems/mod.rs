@@ -168,13 +168,17 @@ impl Watch {
         };
         let mut findings = vec![Works("line")];
 
-        // A post goes to everybody but its author.
+        // A post goes to everybody but its author, and on LINE only to those whom the album's own
+        // notifications do not reach.
+        let reached = self.state.notifier.push.reached_members().await?;
         let readers: i64 = sqlx::query_scalar(
-            "SELECT MAX(COUNT(*) - 1, 1) FROM subscriber_settings s
+            "SELECT MIN(COUNT(*), MAX(COUNT(*) - 1, 1)) FROM subscriber_settings s
              JOIN members m ON m.id = s.member_id
              WHERE s.enabled = 1 AND s.notify_line = 1
-               AND m.retired = 0 AND m.line_user_id IS NOT NULL",
+               AND m.retired = 0 AND m.line_user_id IS NOT NULL
+               AND m.id NOT IN (SELECT value FROM json_each(?))",
         )
+        .bind(serde_json::json!(reached).to_string())
         .fetch_one(&self.state.db)
         .await?;
         findings.push(match month.limit {
