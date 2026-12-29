@@ -16,7 +16,7 @@ use crate::{
     error::AppError,
     notify::{MomentCreatedEvent, NotifyTargets},
     state::AppState,
-    storage::{UploadHint, UploadTarget},
+    storage::{UploadHint, UploadTarget, ext_from_mime},
 };
 
 #[derive(Debug, Serialize)]
@@ -332,13 +332,14 @@ pub async fn upload_proxy_content(
             &UploadHint {
                 object_key: upload.object_key,
                 mime_type: upload.mime_type,
+                is_thumb: false,
             },
             body,
             content_length(&headers),
         )
         .await?;
 
-    sqlx::query("UPDATE uploads SET object_key = ?, status = 'uploaded' WHERE id = ?")
+    sqlx::query("UPDATE uploads SET object_key = ?, status = 'uploaded' WHERE id = ? AND status != 'committed'")
         .bind(&stored_key)
         .bind(&upload_id)
         .execute(&state.db)
@@ -370,6 +371,7 @@ pub async fn upload_proxy_thumb(
             &UploadHint {
                 object_key: thumb_key,
                 mime_type: thumb_mime,
+                is_thumb: true,
             },
             body,
             content_length(&headers),
@@ -394,7 +396,14 @@ pub async fn commit_moment(
 ) -> Result<Json<MomentDto>, AppError> {
     let upload = load_owned_upload(&state, &req.upload_id, &auth.member.id).await?;
     if upload.status == "committed" {
-        return Err(AppError::BadRequest("Upload already committed".into()));
+        // Sent again because the first answer got lost.
+        let row = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE object_key = ?")
+            .bind(&upload.object_key)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::BadRequest("Upload already committed".into()))?;
+        let mut hydrated = hydrate_moments(&state, vec![row]).await?;
+        return Ok(Json(hydrated.pop().unwrap()));
     }
 
     let now = Utc::now().timestamp();
@@ -414,6 +423,8 @@ pub async fn commit_moment(
         people.push(auth.member.id.clone());
     }
 
+    // In one step, so that filing in Drive never sees a moment without its people.
+    let mut tx = state.db.begin().await?;
     sqlx::query(
         "INSERT INTO moments (id, author_id, media_type, duration_sec, title, caption, storage_backend, object_key, thumb_object_key, mime_type, captured_at, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -430,21 +441,23 @@ pub async fn commit_moment(
     .bind(&upload.mime_type)
     .bind(req.captured_at.unwrap_or(now))
     .bind(now)
-    .execute(&state.db)
+    .execute(&mut *tx)
     .await?;
 
     for person_id in &people {
         sqlx::query("INSERT OR IGNORE INTO moment_people (moment_id, member_id) VALUES (?, ?)")
             .bind(&moment_id)
             .bind(person_id)
-            .execute(&state.db)
+            .execute(&mut *tx)
             .await?;
     }
 
     sqlx::query("UPDATE uploads SET status = 'committed' WHERE id = ?")
         .bind(&upload.id)
-        .execute(&state.db)
+        .execute(&mut *tx)
         .await?;
+    tx.commit().await?;
+    state.album_sync.notify_one();
 
     if req.notify_subscribers {
         create_and_dispatch_notifications(
@@ -493,6 +506,7 @@ pub async fn delete_moment(
         .bind(&moment_id)
         .execute(&state.db)
         .await?;
+    state.album_sync.notify_one();
 
     Ok(Json(serde_json::json!({ "ok": true })))
 }
@@ -656,18 +670,4 @@ pub async fn hydrate_moments(
         });
     }
     Ok(result)
-}
-
-fn ext_from_mime(mime: &str) -> &'static str {
-    match mime.trim().to_ascii_lowercase().as_str() {
-        "image/jpeg" | "image/jpg" => "jpg",
-        "image/png" => "png",
-        "image/webp" => "webp",
-        "image/heic" => "heic",
-        "image/gif" => "gif",
-        "video/mp4" => "mp4",
-        "video/quicktime" => "mov",
-        "video/webm" => "webm",
-        _ => "bin",
-    }
 }

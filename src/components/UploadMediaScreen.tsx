@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { api, uploadBlobWithProgress } from '../api/client';
+import { ApiError, api, uploadBlobWithProgress, type InitUploadResponse } from '../api/client';
 import { useFamily } from '../family';
 import type { MediaType, MemberId, MomentItem } from '../types';
 import { createMediaThumbnail } from '../utils/media';
@@ -27,6 +27,9 @@ export function UploadMediaScreen({
 }: UploadMediaScreenProps) {
   const { name: familyName, members } = useFamily();
   const fileInputRef = useRef<HTMLInputElement | null>(null);
+  // The upload that failed last, so that trying again goes on with it and does not store the
+  // file twice.
+  const unfinishedRef = useRef<{ mediaId: string; init: InitUploadResponse } | null>(null);
   const [candidates, setCandidates] = useState<MediaCandidate[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [taggedPeople, setTaggedPeople] = useState<MemberId[]>([]);
@@ -82,12 +85,20 @@ export function UploadMediaScreen({
 
     try {
       const prepared = await createMediaThumbnail(selectedMedia.file);
-      const init = await api.initUpload({
-        mime_type: selectedMedia.file.type || 'application/octet-stream',
-        thumb_mime_type: prepared.blob ? 'image/webp' : undefined,
-        media_type: selectedMedia.type,
-        size_bytes: selectedMedia.file.size,
-      });
+      const unfinished = unfinishedRef.current;
+      const init =
+        unfinished?.mediaId === selectedMedia.id
+          ? unfinished.init
+          : await api.initUpload({
+              mime_type: selectedMedia.file.type || 'application/octet-stream',
+              thumb_mime_type: prepared.blob ? 'image/webp' : undefined,
+              media_type: selectedMedia.type,
+              size_bytes: selectedMedia.file.size,
+            });
+      // A presigned URL expires, and sending to it again only overwrites the same object.
+      if (init.media.mode === 'proxy') {
+        unfinishedRef.current = { mediaId: selectedMedia.id, init };
+      }
 
       await uploadBlobWithProgress(
         init.media,
@@ -109,12 +120,15 @@ export function UploadMediaScreen({
         notify_subscribers: notifySubscribers,
       });
 
+      unfinishedRef.current = null;
       onMomentCreated(created, notifySubscribers);
       setCaption('');
       setProgress(100);
       setShowSuccessToast(true);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } catch (err) {
+      // The server will not take this upload any more, so the next try starts over.
+      if (err instanceof ApiError && err.status < 500) unfinishedRef.current = null;
       setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
     } finally {
       setUploading(false);

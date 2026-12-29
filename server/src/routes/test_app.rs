@@ -61,18 +61,22 @@ pub async fn test_state(drive_base: &str, static_dir: Option<&str>) -> AppState 
     });
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     let db_file = std::env::temp_dir().join(format!("omohide-{}.db", uuid::Uuid::new_v4()));
+    let db = db::init_pool(
+        &format!("sqlite://{}?mode=rwc", db_file.display()),
+        &config.family_members,
+    )
+    .await
+    .unwrap();
     AppState {
-        db: db::init_pool(
-            &format!("sqlite://{}?mode=rwc", db_file.display()),
-            &config.family_members,
-        )
-        .await
-        .unwrap(),
-        storage: Arc::new(GDriveStorage::new(gdrive, http.clone()).with_base_url(drive_base)),
+        storage: Arc::new(
+            GDriveStorage::new(gdrive, http.clone(), db.clone()).with_base_url(drive_base),
+        ),
+        db,
         notifier: Arc::new(NotificationDispatcher::from_config(&config, http.clone())),
         config,
         http,
         join_limiter: Arc::default(),
+        album_sync: Arc::default(),
     }
 }
 

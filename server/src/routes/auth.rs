@@ -301,6 +301,8 @@ pub async fn join_family(
             "このメンバーには既に別のLINEアカウントが紐づいています".into(),
         ));
     }
+    // Photos of a retired member may have moved to this one.
+    state.album_sync.notify_one();
 
     Ok(Json(
         serde_json::json!({ "ok": true, "member_id": member.id }),

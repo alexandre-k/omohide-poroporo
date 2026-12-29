@@ -1,12 +1,15 @@
 pub mod gdrive;
+mod gdrive_album;
 pub mod s3;
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use anyhow::Result;
 use async_trait::async_trait;
 use axum::{body::Body, response::Response};
 use serde::Serialize;
+use sqlx::SqlitePool;
+use tokio::sync::Notify;
 
 use crate::{
     config::{Config, StorageBackendKind},
@@ -29,6 +32,7 @@ pub enum UploadTarget {
 pub struct UploadHint {
     pub object_key: String,
     pub mime_type: String,
+    pub is_thumb: bool,
 }
 
 #[async_trait]
@@ -65,11 +69,51 @@ pub trait StorageProvider: Send + Sync {
     ) -> Result<Response, AppError>;
 
     async fn delete_object(&self, object_key: &str) -> Result<(), AppError>;
+
+    /// Brings the folders a person can browse in line with the database. Only Google Drive has
+    /// such folders. Safe to repeat, and to interrupt.
+    async fn sync_album(&self) -> Result<(), AppError> {
+        Ok(())
+    }
+}
+
+/// How long until `sync_album` tries again what failed.
+const SYNC_RETRY: Duration = Duration::from_secs(10 * 60);
+
+/// Runs `sync_album` at the start, whenever `wake` is notified, and every now and then. A post
+/// never waits for it.
+pub fn spawn_album_sync(storage: Arc<dyn StorageProvider>, wake: Arc<Notify>) {
+    tokio::spawn(async move {
+        loop {
+            if let Err(e) = storage.sync_album().await {
+                tracing::warn!(error = %e, "could not update the album folders, will try again");
+            }
+            tokio::select! {
+                _ = wake.notified() => {}
+                _ = tokio::time::sleep(SYNC_RETRY) => {}
+            }
+        }
+    });
+}
+
+pub fn ext_from_mime(mime: &str) -> &'static str {
+    match mime.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/heic" => "heic",
+        "image/gif" => "gif",
+        "video/mp4" => "mp4",
+        "video/quicktime" => "mov",
+        "video/webm" => "webm",
+        _ => "bin",
+    }
 }
 
 pub async fn build_storage(
     config: &Config,
     http: reqwest::Client,
+    db: SqlitePool,
 ) -> Result<Arc<dyn StorageProvider>> {
     match config.storage_backend {
         StorageBackendKind::GDrive => {
@@ -77,7 +121,7 @@ pub async fn build_storage(
                 .gdrive
                 .clone()
                 .expect("gdrive config must be present when STORAGE_BACKEND=gdrive");
-            Ok(Arc::new(gdrive::GDriveStorage::new(cfg, http)))
+            Ok(Arc::new(gdrive::GDriveStorage::new(cfg, http, db)))
         }
         StorageBackendKind::S3 => {
             let cfg = config
