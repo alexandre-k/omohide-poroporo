@@ -128,6 +128,37 @@ pub async fn create_session(
     Ok(raw_token)
 }
 
+/// The key of the browser's session in the database.
+pub fn session_id(jar: &CookieJar) -> Option<String> {
+    jar.get(SESSION_COOKIE_NAME)
+        .map(|cookie| hash_session_token(cookie.value()))
+}
+
+/// Lets a session last `days` from now, unless it already lasts about that long.
+pub async fn extend_session(
+    state: &AppState,
+    jar: CookieJar,
+    days: i64,
+) -> Result<CookieJar, AppError> {
+    let Some(token) = jar.get(SESSION_COOKIE_NAME).map(|c| c.value().to_string()) else {
+        return Ok(jar);
+    };
+    let expires_at = (Utc::now() + Duration::days(days)).timestamp();
+    let extended =
+        sqlx::query("UPDATE sessions SET expires_at = ? WHERE id_hash = ? AND expires_at < ?")
+            .bind(expires_at)
+            .bind(hash_session_token(&token))
+            // Once a day is enough.
+            .bind(expires_at - Duration::days(1).num_seconds())
+            .execute(&state.db)
+            .await?;
+    if extended.rows_affected() == 0 {
+        return Ok(jar);
+    }
+    let cookie = build_cookie(&state.config, SESSION_COOKIE_NAME, token, days * 86_400);
+    Ok(jar.add(cookie))
+}
+
 pub async fn load_session_from_jar(
     state: &AppState,
     jar: &CookieJar,

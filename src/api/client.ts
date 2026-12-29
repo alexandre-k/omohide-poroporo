@@ -10,6 +10,7 @@ import type {
   Reactions,
   SubscriberDevice,
 } from '../types';
+import { mapSlideshowItem, type SlideshowItemDto } from '../slideshow/items';
 import { formatMomentDates } from '../utils/dates';
 import type { Direction, MomentPage, MomentQuery } from '../utils/momentPages';
 
@@ -48,7 +49,7 @@ export function changeError(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
   try {
@@ -497,6 +498,7 @@ export const api = {
     query: MomentQuery,
     cursor: string | null,
     direction: Direction = 'older',
+    limit?: number,
   ): Promise<MomentPage> => {
     const params = new URLSearchParams({ order: query.order });
     if (query.people.length > 0) params.set('person', query.people.join(','));
@@ -505,6 +507,7 @@ export const api = {
     if (cursor) params.set('cursor', cursor);
     else if (query.before !== undefined) params.set('before', String(query.before));
     if (direction === 'newer') params.set('direction', direction);
+    if (limit) params.set('limit', String(limit));
     const page = await requestJson<MomentPageDto>(`/api/moments?${params}`);
     return {
       moments: page.moments.map(mapMomentDto),
@@ -521,6 +524,10 @@ export const api = {
       await requestJson<OnThisDayDto>(
         `/api/on-this-day${day ? `?day=${encodeURIComponent(day)}` : ''}`,
       ),
+    ),
+  getSlideshow: async () =>
+    (await requestJson<SlideshowItemDto[]>('/api/slideshow')).map((dto) =>
+      mapSlideshowItem(dto, apiUrl),
     ),
   initUpload: (payload: {
     mime_type: string;

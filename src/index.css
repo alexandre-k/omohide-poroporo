@@ -251,3 +251,20 @@
     animation: none;
   }
 }
+
+/* Shows where the browser's own button is (notify/pictures.tsx). */
+@keyframes notifyPointer {
+  50% {
+    translate: 0 -14px;
+  }
+}
+
+.notify-pointer {
+  animation: notifyPointer 1.2s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .notify-pointer {
+    animation: none;
+  }
+}
