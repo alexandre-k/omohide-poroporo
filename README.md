@@ -23,6 +23,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 
 - **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
+  - On an iPhone, the LINE app opens its answer in the default browser, wherever the login started, and only the browser that started it can finish it. A login from Safari or Chrome that lands elsewhere therefore shows one button that goes back there. From any other browser, people log in once more where they landed.
 - **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
 - **Search** — Find a photo by a word in its caption or comments or by a name, however it is typed (かめら, カメラ, ｶﾒﾗ), or go straight to a day.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
@@ -38,6 +39,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **The Album's Own Notifications** — Free and without a monthly limit, on iPhone, Android and computers. A picture guide in Japanese leads the way, and whoever does nothing [keeps getting LINE messages](#the-albums-own-notifications).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
+- **When and Where** — The timeline goes by the date in the photo itself, and shows the town it was taken in with a small map ([where that comes from](#dates-and-places)).
 - **On This Day** — A message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
 - **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. Whoever has the link logs in with LINE and needs no invite code ([what they can see](#share-links)).
 - **Year Book as a PDF** — Stills taken from the year's videos, photos and captions on A4 pages, ready to print, with a QR code beside each video that plays it for signed-in family. The browser makes it from the originals, so the server only streams files (with `s3`, the bucket's CORS rules must let the album's site read them).
@@ -153,6 +155,7 @@ The OAuth client is one from Google Cloud > Credentials (type **Desktop app**), 
 Photos and videos go straight from the browser to Google Drive. The server opens a resumable upload for each file and gives the browser an address that is good for that file only; the Google token never leaves the server. After a broken connection the browser asks the server how far Drive got and sends the rest. Before a post counts, the server checks with Drive that the whole file is there.
 
 - Captions, tags and the small preview pictures go through the server. So do files from a browser that cannot reach Drive at all; the log then says `a file comes through the server`, and a proxy's size limit applies (100 MB on Cloudflare's Free and Pro plans).
+- The phone makes the preview of a video while adding it. When it cannot in time, the video is posted without one, and the next phone that opens it in the album makes the preview then. Until it is there, the album says so in place of the black that a phone would show.
 - Drive answers only pages from `FRONTEND_ORIGIN`, so it must be exactly the address people open.
 - What was sent but never posted moves to Drive's trash after a week.
 
@@ -195,6 +198,15 @@ The "…" on a photo or video saves the original, edits its caption, the people 
 - A person disappears from the album list only when `FAMILY_MEMBERS` no longer lists them.
 - Taking a file out of Drive's trash does not put it back in the app. Post it again.
 - With `STORAGE_BACKEND=s3` there is no trash, and a deleted file is gone at once.
+
+#### Dates and places
+
+After a photo or video is posted, the server reads its file once: the date, the position and the phone or camera (`server/src/details/`). Those that were in the album before are read the same way at the next start. A date that someone corrected by hand always stays.
+
+- **Nobody outside is asked.** The place names and the two maps come with the album, because a map service would learn where the family has been. `server/places/build.py` makes them from [国土数値情報（行政区域データ）](https://nlftp.mlit.go.jp/ksj/) (国土交通省) by way of [japan-topography](https://github.com/smartnews-smri/japan-topography), and from [Natural Earth](https://www.naturalearthdata.com/).
+- **How exact:** 市区町村 in Japan, the country and the nearest larger town abroad. The borders are simplified, so right beside one the name can be the neighbour's. Only the position to about a kilometre is stored.
+- **Who sees it:** the family. Share links never show a place.
+- **When it is missing:** the file says nothing. Chat apps such as LINE take the date and the position out of photos they send, and some phones leave out the position when a photo is picked for a website. The card then says 撮影日の記録なし, and the date can be set with 編集.
 
 ### 3. Run the Rust API server
 

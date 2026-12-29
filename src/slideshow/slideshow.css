@@ -113,6 +113,23 @@
   opacity: 0.85;
 }
 
+/* Most items are there at once, so it only comes up after a moment. */
+@keyframes ss-late {
+  from {
+    opacity: 0;
+  }
+}
+
+.ss .ss-waiting {
+  position: absolute;
+  top: 45%;
+  left: 0;
+  right: 0;
+  text-align: center;
+  pointer-events: none;
+  animation: ss-late 300ms ease 1s both;
+}
+
 .ss-controls {
   position: absolute;
   top: 0;

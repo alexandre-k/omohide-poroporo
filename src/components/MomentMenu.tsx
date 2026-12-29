@@ -6,6 +6,7 @@ import { Icon } from './Icon';
 interface MomentMenuProps {
   moment: MomentItem;
   onSave: () => void;
+  onShowDetails: () => void;
   onEdit: () => void;
   onDelete: () => void;
   /** The look of the "…" button, which sits on cards and on the dark full-screen view. */
@@ -17,6 +18,7 @@ interface MomentMenuProps {
 export function MomentMenu({
   moment,
   onSave,
+  onShowDetails,
   onEdit,
   onDelete,
   buttonClassName,
@@ -38,6 +40,7 @@ export function MomentMenu({
   }, [open]);
 
   const actions = [
+    { icon: 'info', label: '撮影情報', run: onShowDetails, danger: false },
     { icon: 'download', label: '保存', run: onSave, danger: false },
     ...(canChange(moment.authorId)
       ? [

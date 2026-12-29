@@ -67,6 +67,7 @@ export function ShareSheetModal({ payload, onClose }: ShareSheetModalProps) {
                 <SafeImage
                   src={thumb.url}
                   alt={thumb.alt}
+                  fallbackIcon={thumb.type === 'video' ? 'movie' : 'photo'}
                   className="w-full h-full object-cover"
                 />
                 {thumb.type === 'video' && (

@@ -4,7 +4,10 @@ import { neighbour } from '../utils/momentPages';
 import { useMomentPages } from '../utils/useMomentPages';
 import { Icon } from './Icon';
 import { LightboxReactions } from './LightboxReactions';
+import { LightboxVideo } from './LightboxVideo';
 import { MomentMenu } from './MomentMenu';
+import { PlaceButton } from './PlaceButton';
+import { PreviewNote } from './PreviewNote';
 import { SafeImage } from './SafeImage';
 import { isTopDialogOpen } from './TopDialog';
 
@@ -12,9 +15,11 @@ interface MediaLightboxModalProps {
   payload: LightboxPayload;
   onClose: () => void;
   onMomentChange: (moment: MomentItem) => void;
+  onPreviewMade: (moment: MomentItem) => void;
   onShareMoment: (moment: MomentItem) => void;
   onSaveMoment: (moment: MomentItem) => void;
   onEditMoment: (moment: MomentItem) => void;
+  onShowDetails: (moment: MomentItem) => void;
   onDeleteMoment: (moment: MomentItem) => void;
 }
 
@@ -30,19 +35,27 @@ const STEP_BUTTON = `${BUTTON} gap-gutter-xs px-gutter-lg font-label text-label-
  * that this browser cannot show. */
 function Photo({ moment }: { moment: MomentItem }) {
   const [failed, setFailed] = useState(false);
+  const [seen, setSeen] = useState(false);
   const layer = 'absolute inset-0 w-full h-full object-contain';
   return (
     <div className="relative w-full h-full lg:max-w-5xl">
-      <SafeImage src={moment.imageUrl} alt={failed ? moment.title : ''} className={layer} />
+      <SafeImage
+        src={moment.imageUrl}
+        alt={failed ? moment.title : ''}
+        onLoad={() => setSeen(true)}
+        className={layer}
+      />
       {!failed && (
         <img
           src={moment.mediaUrl}
           alt={moment.title}
           referrerPolicy="no-referrer"
+          onLoad={() => setSeen(true)}
           onError={() => setFailed(true)}
           className={layer}
         />
       )}
+      {!seen && !failed && <PreviewNote about="photo" />}
     </div>
   );
 }
@@ -51,9 +64,11 @@ export function MediaLightboxModal({
   payload,
   onClose,
   onMomentChange,
+  onPreviewMade,
   onShareMoment,
   onSaveMoment,
   onEditMoment,
+  onShowDetails,
   onDeleteMoment,
 }: MediaLightboxModalProps) {
   const { moment: activeItem, pager } = payload;
@@ -113,7 +128,7 @@ export function MediaLightboxModal({
             {payload.titleOverride ?? activeItem.authorName}
           </span>
           <span className="font-mono text-mono-sm text-light-inverse-on-surface/75 tabular-nums">
-            {activeItem.fullDateLabel}
+            {activeItem.dateKnown ? activeItem.fullDateLabel : '撮影日の記録なし'}
           </span>
         </div>
 
@@ -130,6 +145,7 @@ export function MediaLightboxModal({
             key={activeItem.id}
             moment={activeItem}
             onSave={() => onSaveMoment(activeItem)}
+            onShowDetails={() => onShowDetails(activeItem)}
             onEdit={() => onEditMoment(activeItem)}
             onDelete={() => onDeleteMoment(activeItem)}
             buttonClassName={ROUND_BUTTON}
@@ -141,14 +157,7 @@ export function MediaLightboxModal({
       {/* Center Media Stage */}
       <div className="relative flex-1 min-h-0 flex items-center justify-center lg:px-gutter-xl overflow-hidden">
         {activeItem.type === 'video' ? (
-          <video
-            key={activeItem.id}
-            src={activeItem.mediaUrl}
-            poster={activeItem.imageUrl}
-            controls
-            playsInline
-            className="w-full h-full lg:max-w-5xl object-contain"
-          />
+          <LightboxVideo key={activeItem.id} moment={activeItem} onPreviewMade={onPreviewMade} />
         ) : (
           <Photo key={activeItem.id} moment={activeItem} />
         )}
@@ -157,10 +166,18 @@ export function MediaLightboxModal({
       {/* Bottom Caption & Prev/Next Bar */}
       <footer className="px-page-margin pt-gutter-md pb-gutter-sm">
         <div className="max-w-3xl mx-auto flex flex-col gap-gutter-sm">
+          {activeItem.place && (
+            <PlaceButton
+              place={activeItem.place}
+              onClick={() => onShowDetails(activeItem)}
+              className="self-start max-w-full -my-gutter-sm text-light-inverse-on-surface/85 hover:text-light-inverse-on-surface focus-visible:ring-light-inverse-primary"
+            />
+          )}
+
           {activeItem.caption && (
             // A long one scrolls, so that it never pushes the photo off the screen.
             <p
-              key={activeItem.id}
+              key={`caption-${activeItem.id}`}
               className="max-h-18 overflow-y-auto overscroll-contain font-body text-body-md text-light-inverse-on-surface text-pretty"
             >
               {activeItem.caption}

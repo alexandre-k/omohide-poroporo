@@ -6,6 +6,7 @@ import { useMomentPages } from '../utils/useMomentPages';
 import { YearBookButton } from '../yearbook/YearBookButton';
 import { Icon } from './Icon';
 import { LoadMore } from './LoadMore';
+import { NO_PREVIEW } from './PreviewNote';
 import { SafeImage } from './SafeImage';
 import { SegmentedControl } from './SegmentedControl';
 import { SelectToggle } from './SelectToggle';
@@ -323,6 +324,8 @@ export function MemberAlbumsScreen({
                     <SafeImage
                       src={item.imageUrl}
                       alt={item.title}
+                      fallbackIcon={item.type === 'video' ? 'movie' : 'photo'}
+                      missingText={NO_PREVIEW}
                       className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
                     />
                   </button>

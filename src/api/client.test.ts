@@ -108,9 +108,15 @@ test('photos from past years say how long ago and which year they are from', () 
             title: 't',
             caption: 'c',
             image_url: '/thumb',
+            has_preview: true,
             media_url: '/full',
             captured_at: taken,
+            date_known: true,
             created_at: taken + 1,
+            place: '京都府 京都市左京区',
+            latitude: 35.03,
+            longitude: 135.78,
+            camera: null,
           },
         ],
       },
@@ -119,6 +125,12 @@ test('photos from past years say how long ago and which year they are from', () 
   assert.equal(memories.title, 'あの日の思い出（12月29日）');
   assert.equal(memories.items[0].yearsAgoLabel, '3年前');
   assert.equal(memories.items[0].moment.fullDateLabel, '2023年12月29日 · 09:05');
+  assert.deepEqual(memories.items[0].moment.place, {
+    name: '京都府 京都市左京区',
+    latitude: 35.03,
+    longitude: 135.78,
+  });
+  assert.equal(memories.items[0].moment.camera, undefined);
 });
 
 test('the timeline asks for one part of the chosen people and reads where the next begins', async () => {
