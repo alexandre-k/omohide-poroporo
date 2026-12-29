@@ -34,10 +34,12 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
 - **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
 - **Alerts for Owners** — When the backup, Google Drive or the server's disk stays broken, owners hear of it [once on LINE](#when-something-breaks), and again when it works.
+- **The Album's Own Notifications** — Free and without a monthly limit, on iPhone, Android and computers. A picture guide in Japanese leads the way, and whoever does nothing [keeps getting LINE messages](#the-albums-own-notifications).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
-- **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
+- **On This Day** — A message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
 - **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. Whoever has the link needs no login ([what they can see](#share-links)).
+- **Year Book as a PDF** — Stills taken from the year's videos, photos and captions on A4 pages, ready to print, with a QR code beside each video that plays it for signed-in family. The browser makes it from the originals, so the server only streams files (with `s3`, the bucket's CORS rules must let the album's site read them).
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
 ---
@@ -323,6 +325,31 @@ The log has a line per day: `kubectl -n omohide-poroporo logs deploy/omohide-por
 
 ---
 
+## The Album's Own Notifications
+
+A phone can show the album's notifications like those of any app. LINE counts every message; these are free. There is nothing to set up on the server.
+
+**Who gets what.** Somebody whose phone has shown and confirmed a notification gets no LINE message for the same photo. Everybody else gets LINE as before. LINE also takes over by itself when the push service refuses a notification, when the album is removed from the phone, after a logout, and when a phone has not confirmed anything for a day (for example because notifications were turned off in its settings, which the push service does not report). The switches under 通知 count for both ways.
+
+**On an iPhone or iPad** (iOS 16.4 or later) Apple allows this only for a site on the home screen. The guide shows the next step for wherever the album is open:
+
+| Open in | Step |
+|---|---|
+| LINE's own browser | Open the album in the phone's browser, with LINE's `openExternalBrowser=1`, and log in there |
+| Safari or Chrome | Save the album to the home screen. The order matters: iOS copies the login only when the album is saved, so people log in first |
+| The album on the home screen | Tap お知らせを受け取る, then 許可 |
+
+LINE's login always comes back to the phone's browser, never to the album on the home screen. If that one is not logged in, it asks for a six-digit number, which Safari shows (通知 → 番号を出す). A number works once and for ten minutes.
+
+An album that somebody saved before this version opens in Safari. Remove it and save it again.
+
+- **Keys:** the server derives its key pair from `SESSION_SECRET`, so nothing is stored, and the database copies in Drive hold no key. With a new `SESSION_SECRET`, each phone subscribes again the next time the album is opened there, and gets LINE messages until then.
+- **Logins:** whoever keeps visiting stays logged in (`SESSION_TTL_DAYS` counts from the last visit). A phone with notifications stays logged in for 180 days after each visit.
+- **On a locked screen:** who posted, and whether it was a photo or a video. No captions and no children's names.
+- **Outgoing connections:** `*.push.apple.com`, `fcm.googleapis.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`, port 443.
+
+---
+
 ## Share Links
 
 A link opens a page of its own (`/?share=<token>`), in Japanese, for anyone who has it.
@@ -416,6 +443,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
 │       ├── family.rs     # FAMILY_MEMBERS parser
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher
+│       ├── push/         # The album's own notifications (Web Push)
 │       ├── routes/       # REST API endpoints + Range media streaming
 │       └── storage/      # StorageProvider trait (Google Drive + AWS S3), folders in Drive
 ├── deploy/k3s/           # Standalone Kustomize manifests

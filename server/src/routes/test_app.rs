@@ -71,11 +71,16 @@ pub async fn test_state(drive_base: &str, static_dir: Option<&str>) -> AppState 
         storage: Arc::new(
             GDriveStorage::new(gdrive, http.clone(), db.clone()).with_base_url(drive_base),
         ),
+        notifier: Arc::new(NotificationDispatcher::from_config(
+            &config,
+            http.clone(),
+            db.clone(),
+        )),
         db,
-        notifier: Arc::new(NotificationDispatcher::from_config(&config, http.clone())),
         config,
         http,
         join_limiter: Arc::default(),
+        pairing: Arc::default(),
         album_sync: Arc::default(),
         cleaned_videos: Arc::default(),
     }

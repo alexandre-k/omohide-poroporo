@@ -21,6 +21,10 @@ import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { albumDeletion, momentsDeletion } from './deletion';
 import { FamilyProvider } from './family';
+import { NotifyInvitation, NotifySetting } from './notify/NotifyCards';
+import { NotifyGuide } from './notify/NotifyGuide';
+import { useFreshAlbum } from './notify/useFreshAlbum';
+import { useNotify } from './notify/useNotify';
 import { Slideshow } from './slideshow/Slideshow';
 import { countLabel, notificationLabel } from './upload/labels';
 import type { BatchResult } from './upload/queue';
@@ -81,6 +85,11 @@ export default function App() {
   );
   // Lives here and not in the upload screen, so that it goes on while other screens are open.
   const uploadQueue = useUploadQueue();
+
+  const notify = useNotify(authenticated ? currentUserId : null);
+  useFreshAlbum(
+    useCallback(() => uploadQueue.getState().items.length > 0, [uploadQueue]),
+  );
 
   const loadAppData = useCallback(async () => {
     const [loadedFamily, loadedNotifs, loadedSubs] = await Promise.all([
@@ -449,6 +458,8 @@ export default function App() {
           ) : undefined
         }
       >
+        {screen === 'timeline' && <NotifyInvitation notify={notify} />}
+
         {screen === 'timeline' && !isNarrowed(timelineView) && !timelineView.jump && (
           <OnThisDaySection
             key={memoriesVersion}
@@ -508,6 +519,8 @@ export default function App() {
           />
         )}
 
+        {screen === 'notifications' && <NotifySetting notify={notify} />}
+
         {screen === 'notifications' && (
           <NotificationsScreen
             currentUser={currentUser}
@@ -526,6 +539,8 @@ export default function App() {
           />
         )}
       </AppShell>
+
+      {notify && <NotifyGuide notify={notify} />}
 
       <ShareSheetModal
         payload={sharePayload}
