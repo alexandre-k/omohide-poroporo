@@ -99,7 +99,11 @@ pub async fn line_callback(
             state.config.frontend_origin,
             urlencoding::encode(&desc)
         );
-        return Ok((jar.remove(clear_cookie(&state.config, OAUTH_COOKIE_NAME)), Redirect::to(&redirect_url)).into_response());
+        return Ok((
+            jar.remove(clear_cookie(&state.config, OAUTH_COOKIE_NAME)),
+            Redirect::to(&redirect_url),
+        )
+            .into_response());
     }
 
     let oauth_cookie = jar
@@ -159,7 +163,10 @@ pub async fn line_callback(
         .into_response())
 }
 
-pub async fn me(State(state): State<AppState>, jar: CookieJar) -> Result<Json<AuthMeResponse>, AppError> {
+pub async fn me(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Json<AuthMeResponse>, AppError> {
     let session_ctx = load_session_from_jar(&state, &jar).await?;
     let channels = NotificationChannels {
         line_messaging: state.notifier.line_enabled,
@@ -212,7 +219,9 @@ pub async fn join_family(
     Json(req): Json<JoinRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     if ctx.member.is_some() {
-        return Err(AppError::BadRequest("Already linked to a family member".into()));
+        return Err(AppError::BadRequest(
+            "Already linked to a family member".into(),
+        ));
     }
 
     let provided_hash = hash_invite_code(&req.invite_code);
@@ -225,12 +234,16 @@ pub async fn join_family(
         .ok_or_else(|| AppError::NotFound("選択されたメンバーが見つかりません".into()))?;
 
     if member.can_login == 0 {
-        return Err(AppError::BadRequest("このメンバーはログイン対象外です".into()));
+        return Err(AppError::BadRequest(
+            "このメンバーはログイン対象外です".into(),
+        ));
     }
     if let Some(existing) = &member.line_user_id
         && existing != &ctx.session.line_user_id
     {
-        return Err(AppError::Forbidden("このメンバーには既に別のLINEアカウントが紐づいています".into()));
+        return Err(AppError::Forbidden(
+            "このメンバーには既に別のLINEアカウントが紐づいています".into(),
+        ));
     }
 
     sqlx::query(
@@ -248,7 +261,9 @@ pub async fn join_family(
         .execute(&state.db)
         .await?;
 
-    Ok(Json(serde_json::json!({ "ok": true, "member_id": member.id })))
+    Ok(Json(
+        serde_json::json!({ "ok": true, "member_id": member.id }),
+    ))
 }
 
 pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> Result<Response, AppError> {

@@ -5,8 +5,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use async_trait::async_trait;
-use axum::response::Response;
-use bytes::Bytes;
+use axum::{body::Body, response::Response};
 use serde::Serialize;
 
 use crate::{
@@ -47,12 +46,14 @@ pub trait StorageProvider: Send + Sync {
         is_thumb: bool,
     ) -> Result<UploadTarget, AppError>;
 
-    /// Stores bytes directly (used by proxy mode in Google Drive backend).
+    /// Stores a request body (used by proxy mode in Google Drive backend), streaming it so a
+    /// long video never has to fit in memory.
     /// Returns the provider-specific object identifier/key to persist.
-    async fn put_object_bytes(
+    async fn put_object(
         &self,
         hint: &UploadHint,
-        data: Bytes,
+        body: Body,
+        content_length: Option<u64>,
     ) -> Result<String, AppError>;
 
     /// Builds an HTTP response for reading an object (stream/proxy for Drive, 302 presigned GET for S3).

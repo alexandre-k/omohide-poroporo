@@ -28,8 +28,6 @@ pub struct SessionRow {
     pub line_user_id: String,
     pub line_display_name: String,
     pub line_picture_url: String,
-    pub expires_at: i64,
-    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -41,10 +39,8 @@ pub struct UploadRow {
     pub thumb_object_key: Option<String>,
     pub mime_type: String,
     pub thumb_mime_type: Option<String>,
-    pub size_bytes: i64,
     pub media_type: String,
     pub status: String,
-    pub created_at: i64,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -55,7 +51,6 @@ pub struct MomentRow {
     pub duration_sec: Option<i64>,
     pub title: String,
     pub caption: String,
-    pub storage_backend: String,
     pub object_key: String,
     pub thumb_object_key: Option<String>,
     pub mime_type: String,
@@ -91,10 +86,38 @@ async fn seed_default_members(pool: &SqlitePool) -> Result<()> {
 
     let now = Utc::now().timestamp();
     let defaults = [
-        ("milo", "ミロ", "ミロ・チェン", "milo@chen.family", "member", 0i64),
-        ("maya", "マヤ", "マヤ・チェン", "maya@chen.family", "owner", 1i64),
-        ("leo", "レオ", "レオ・チェン", "leo@chen.family", "member", 1i64),
-        ("lin", "おばあちゃん", "リンおばあちゃん", "lin@chen.family", "member", 1i64),
+        (
+            "milo",
+            "ミロ",
+            "ミロ・チェン",
+            "milo@chen.family",
+            "member",
+            0i64,
+        ),
+        (
+            "maya",
+            "マヤ",
+            "マヤ・チェン",
+            "maya@chen.family",
+            "owner",
+            1i64,
+        ),
+        (
+            "leo",
+            "レオ",
+            "レオ・チェン",
+            "leo@chen.family",
+            "member",
+            1i64,
+        ),
+        (
+            "lin",
+            "おばあちゃん",
+            "リンおばあちゃん",
+            "lin@chen.family",
+            "member",
+            1i64,
+        ),
     ];
 
     for (id, short_name, full_name, email, role, can_login) in defaults {
@@ -136,7 +159,10 @@ async fn seed_default_members(pool: &SqlitePool) -> Result<()> {
     Ok(())
 }
 
-pub async fn get_member_by_id(pool: &SqlitePool, id: &str) -> Result<Option<MemberRow>, sqlx::Error> {
+pub async fn get_member_by_id(
+    pool: &SqlitePool,
+    id: &str,
+) -> Result<Option<MemberRow>, sqlx::Error> {
     sqlx::query_as::<_, MemberRow>("SELECT * FROM members WHERE id = ?")
         .bind(id)
         .fetch_optional(pool)

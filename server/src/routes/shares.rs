@@ -37,7 +37,9 @@ pub async fn create_share(
         return Err(AppError::BadRequest("Invalid share scope".into()));
     }
     if req.target_ids.is_empty() || req.target_ids.len() > 5 {
-        return Err(AppError::BadRequest("target_ids must contain 1 to 5 items".into()));
+        return Err(AppError::BadRequest(
+            "target_ids must contain 1 to 5 items".into(),
+        ));
     }
 
     let token = random_url_safe(18);
@@ -111,10 +113,11 @@ pub async fn resolve_share(
         "moment" | "bundle" => {
             let mut list = Vec::new();
             for id in &targets {
-                if let Some(row) = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
-                    .bind(id)
-                    .fetch_optional(&state.db)
-                    .await?
+                if let Some(row) =
+                    sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
+                        .bind(id)
+                        .fetch_optional(&state.db)
+                        .await?
                 {
                     list.push(row);
                 }

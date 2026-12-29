@@ -1,7 +1,4 @@
-use axum::{
-    extract::FromRequestParts,
-    http::{request::Parts},
-};
+use axum::{extract::FromRequestParts, http::request::Parts};
 use axum_extra::extract::cookie::{Cookie, CookieJar, SameSite};
 use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use chrono::{Duration, Utc};
@@ -39,7 +36,6 @@ pub struct SessionContext {
 
 #[derive(Debug, Clone)]
 pub struct AuthMember {
-    pub session: SessionRow,
     pub member: MemberRow,
 }
 
@@ -81,13 +77,18 @@ pub fn verify_oauth_payload(secret: &str, cookie_val: &str) -> Result<OAuthState
     Ok(payload)
 }
 
-pub fn build_cookie<'a>(cfg: &Config, name: &'a str, value: String, max_age_secs: i64) -> Cookie<'a> {
+pub fn build_cookie<'a>(
+    cfg: &Config,
+    name: &'a str,
+    value: String,
+    max_age_secs: i64,
+) -> Cookie<'a> {
     let mut builder = Cookie::build((name, value))
         .path("/")
         .http_only(true)
         .secure(cfg.cookie_secure)
         .same_site(SameSite::Lax)
-        .max_age(cookie_duration(max_age_secs));
+        .max_age(time::Duration::seconds(max_age_secs));
     if let Some(domain) = &cfg.cookie_domain {
         builder = builder.domain(domain.clone());
     }
@@ -96,10 +97,6 @@ pub fn build_cookie<'a>(cfg: &Config, name: &'a str, value: String, max_age_secs
 
 pub fn clear_cookie<'a>(cfg: &Config, name: &'a str) -> Cookie<'a> {
     build_cookie(cfg, name, String::new(), 0)
-}
-
-fn cookie_duration(secs: i64) -> axum_extra::extract::cookie::time::Duration {
-    axum_extra::extract::cookie::time::Duration::seconds(secs)
 }
 
 pub async fn create_session(
@@ -188,9 +185,6 @@ impl FromRequestParts<AppState> for AuthMember {
         let member = ctx
             .member
             .ok_or_else(|| AppError::Forbidden("Family invite verification required".into()))?;
-        Ok(AuthMember {
-            session: ctx.session,
-            member,
-        })
+        Ok(AuthMember { member })
     }
 }

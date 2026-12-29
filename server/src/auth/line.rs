@@ -99,7 +99,12 @@ pub async fn exchange_code_and_verify(
         .await
         .map_err(|e| AppError::External(format!("Invalid LINE token response: {e}")))?;
 
-    verify_id_token(&token.id_token, &cfg.channel_id, &cfg.channel_secret, expected_nonce)
+    verify_id_token(
+        &token.id_token,
+        &cfg.channel_id,
+        &cfg.channel_secret,
+        expected_nonce,
+    )
 }
 
 pub fn verify_id_token(
@@ -131,16 +136,22 @@ pub fn verify_id_token(
         .map_err(|_| AppError::Unauthorized("Invalid LINE ID token claims".into()))?;
 
     if claims.iss != LINE_ISSUER {
-        return Err(AppError::Unauthorized("Unexpected LINE ID token issuer".into()));
+        return Err(AppError::Unauthorized(
+            "Unexpected LINE ID token issuer".into(),
+        ));
     }
     if claims.aud != expected_aud {
-        return Err(AppError::Unauthorized("Unexpected LINE ID token audience".into()));
+        return Err(AppError::Unauthorized(
+            "Unexpected LINE ID token audience".into(),
+        ));
     }
     if claims.exp < Utc::now().timestamp() {
         return Err(AppError::Unauthorized("LINE ID token expired".into()));
     }
     if claims.nonce.as_deref() != Some(expected_nonce) {
-        return Err(AppError::Unauthorized("LINE ID token nonce mismatch".into()));
+        return Err(AppError::Unauthorized(
+            "LINE ID token nonce mismatch".into(),
+        ));
     }
 
     Ok(claims)

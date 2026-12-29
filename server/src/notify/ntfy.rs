@@ -29,13 +29,21 @@ impl Notifier for NtfyNotifier {
         "ntfy"
     }
 
-    async fn send(&self, event: &MomentCreatedEvent, targets: &NotifyTargets) -> anyhow::Result<()> {
+    async fn send(
+        &self,
+        event: &MomentCreatedEvent,
+        targets: &NotifyTargets,
+    ) -> anyhow::Result<()> {
         if !targets.send_ntfy {
             return Ok(());
         }
 
         let url = format!("{}/{}", self.cfg.base_url, self.cfg.topic);
-        let tag = if event.is_video { "movie_camera" } else { "camera" };
+        let tag = if event.is_video {
+            "movie_camera"
+        } else {
+            "camera"
+        };
 
         let mut req = self
             .http
@@ -74,7 +82,10 @@ mod tests {
             caption: "お昼寝".into(),
             deep_link: "https://app.example.com/?moment=m-2".into(),
         };
-        assert_eq!(NtfyNotifier::build_title(&event), "マヤが写真を追加しました");
+        assert_eq!(
+            NtfyNotifier::build_title(&event),
+            "マヤが写真を追加しました"
+        );
         assert_eq!(NtfyNotifier::build_body(&event), "ミロ: お昼寝");
     }
 }

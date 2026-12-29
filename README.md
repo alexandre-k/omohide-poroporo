@@ -29,7 +29,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
-- **Minimal Footprint** — Static SPA built for CDN hosting + a single tiny Rust (`axum`) API binary backed by SQLite (WAL mode).
+- **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
 ---
 
@@ -110,6 +110,8 @@ cd server
 GDRIVE_CLIENT_ID=... GDRIVE_CLIENT_SECRET=... cargo run -- gdrive-auth
 ```
 
+The OAuth client is one from Google Cloud > Credentials (type **Desktop app**), in a project with the Google Drive API enabled.
+
 > **Tip:** Switch your Google Cloud OAuth consent screen to **In production** so the refresh token does not expire every 7 days.
 
 ### 3. Run the Rust API server
@@ -134,7 +136,7 @@ Vite proxies `/api/*` to `http://127.0.0.1:8080` automatically during local deve
 
 ```bash
 bun run lint && bun run build
-cd server && cargo test
+cd server && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
 ```
 
 ---
@@ -158,9 +160,9 @@ In `s3` mode, the API issues short-lived presigned `PUT` and `GET` URLs so photo
 
 ## Deployment on k3s
 
-Standalone k3s manifests and a minimal API-only container image are included:
+Standalone k3s manifests and a minimal container image are included:
 
-- [`Dockerfile`](./Dockerfile) — multi-stage Rust release build on `debian:bookworm-slim` (runs as non-root UID `10001`).
+- [`Dockerfile`](./Dockerfile) — multi-stage build of the SPA and the Rust release binary on `debian:bookworm-slim` (runs as non-root UID `10001`). `STATIC_DIR` points at the SPA; set it empty for an API-only container.
 - [`deploy/k3s/`](./deploy/k3s/) — Kustomize manifests (`Deployment`, `Service`, `Ingress`, `PersistentVolumeClaim`, `ConfigMap`, `secret.example.yaml`).
 
 For homelab GitOps deployments, the app is configured to run under the `omohide-poroporo` namespace with:
@@ -168,6 +170,14 @@ For homelab GitOps deployments, the app is configured to run under the `omohide-
 - Zero-trust `NetworkPolicy` (ingress from Traefik & `cloudflared`; egress to DNS and HTTPS `:443`)
 - LAN access at `http://omohide-poroporo.home.arpa`
 - Public access via Cloudflare Tunnel at `https://omohide-poroporo.packetwraith.site`
+
+Every push to `main` runs [`deploy.yml`](./.github/workflows/deploy.yml): checks, image build to `ghcr.io/alexandre-k/omohide-poroporo`, then a commit in `homelab-gitops` that pins the new `tag@digest`, which Flux rolls out. It needs one Actions secret in this repository:
+
+| Secret | What it is |
+|---|---|
+| `GITOPS_REPO_TOKEN` | Fine-grained GitHub token for `homelab-gitops` only, **Contents: read and write** |
+
+App credentials (LINE, Google Drive) live in `homelab-gitops`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml`.
 
 ---
 
@@ -179,7 +189,7 @@ For homelab GitOps deployments, the app is configured to run under the `omohide-
 │   ├── api/client.ts     # Typed API client + XHR upload progress
 │   ├── components/       # Timeline, Albums, Upload, Login, Notifications, Modals
 │   └── utils/media.ts    # Client-side WebP thumbnailing & video duration extraction
-├── server/               # API-only Rust (axum) backend
+├── server/               # Rust (axum) backend
 │   ├── migrations/       # Single-family SQLite schema
 │   └── src/
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
@@ -188,7 +198,7 @@ For homelab GitOps deployments, the app is configured to run under the `omohide-
 │       └── storage/      # StorageProvider trait (Google Drive + AWS S3)
 ├── deploy/k3s/           # Standalone Kustomize manifests
 ├── docs/assets/          # README screenshots & animated demo GIF
-└── Dockerfile            # Minimal non-root Rust API container
+└── Dockerfile            # Minimal non-root container (API + SPA)
 ```
 
 ---

@@ -5,10 +5,10 @@ use async_trait::async_trait;
 use aws_config::Region;
 use aws_sdk_s3::{Client, presigning::PresigningConfig, primitives::ByteStream};
 use axum::{
+    body::{Body, to_bytes},
     http::{StatusCode, header},
     response::Response,
 };
-use bytes::Bytes;
 
 use crate::{
     config::{S3Config, StorageBackendKind},
@@ -16,6 +16,8 @@ use crate::{
 };
 
 use super::{StorageProvider, UploadHint, UploadTarget};
+
+const MAX_PROXY_BYTES: usize = 32 * 1024 * 1024;
 
 pub struct S3Storage {
     cfg: S3Config,
@@ -39,9 +41,7 @@ impl S3Storage {
 
     fn full_key(&self, key: &str) -> String {
         let trimmed = key.trim_start_matches('/');
-        if self.cfg.prefix.is_empty() {
-            trimmed.to_string()
-        } else if trimmed.starts_with(&format!("{}/", self.cfg.prefix)) {
+        if self.cfg.prefix.is_empty() || trimmed.starts_with(&format!("{}/", self.cfg.prefix)) {
             trimmed.to_string()
         } else {
             format!("{}/{trimmed}", self.cfg.prefix)
@@ -82,7 +82,16 @@ impl StorageProvider for S3Storage {
         })
     }
 
-    async fn put_object_bytes(&self, hint: &UploadHint, data: Bytes) -> Result<String, AppError> {
+    async fn put_object(
+        &self,
+        hint: &UploadHint,
+        body: Body,
+        _content_length: Option<u64>,
+    ) -> Result<String, AppError> {
+        // Browsers PUT straight to S3 with a presigned URL, so only small bodies come here.
+        let data = to_bytes(body, MAX_PROXY_BYTES)
+            .await
+            .map_err(|e| AppError::BadRequest(format!("Could not read upload: {e}")))?;
         let key = self.full_key(&hint.object_key);
         self.client
             .put_object()
@@ -119,7 +128,7 @@ impl StorageProvider for S3Storage {
             .status(StatusCode::FOUND)
             .header(header::LOCATION, req.uri().to_string())
             .header(header::CACHE_CONTROL, "private, max-age=300")
-            .body(axum::body::Body::empty())
+            .body(Body::empty())
             .map_err(|e| AppError::Internal(anyhow::anyhow!("redirect response failed: {e}")))
     }
 

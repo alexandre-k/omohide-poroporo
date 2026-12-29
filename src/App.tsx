@@ -333,7 +333,7 @@ export default function App() {
   return (
     <>
       <AppShell
-        activeScreen={screen}
+        activeScreen={screen === 'login' ? 'timeline' : screen}
         currentUser={currentUser}
         unreadCount={unreadCount}
         activeSubscriberCount={activeSubscriberCount}

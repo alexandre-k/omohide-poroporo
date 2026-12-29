@@ -76,6 +76,8 @@ pub struct Config {
     pub gdrive: Option<GDriveConfig>,
     pub s3: Option<S3Config>,
     pub ntfy: Option<NtfyConfig>,
+    /// Built web UI to serve next to the API. Unset: API only (UI on a CDN).
+    pub static_dir: Option<String>,
 }
 
 impl Config {
@@ -173,6 +175,7 @@ impl Config {
             gdrive,
             s3,
             ntfy,
+            static_dir: opt_env("STATIC_DIR"),
         })
     }
 }

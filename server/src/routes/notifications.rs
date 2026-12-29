@@ -38,11 +38,24 @@ pub struct UpdateSubscriberRequest {
     pub notify_ntfy: Option<bool>,
 }
 
+/// id, moment id, author name, author avatar, target, media, thumbnail, created at, read at
+type NotificationRow = (
+    String,
+    Option<String>,
+    String,
+    String,
+    String,
+    String,
+    String,
+    i64,
+    Option<i64>,
+);
+
 pub async fn list_notifications(
     State(state): State<AppState>,
     auth: AuthMember,
 ) -> Result<Json<Vec<NotificationDto>>, AppError> {
-    let rows: Vec<(String, Option<String>, String, String, String, String, String, i64, Option<i64>)> =
+    let rows: Vec<NotificationRow> =
         sqlx::query_as(
             "SELECT n.id, n.moment_id, m.full_name, m.avatar_url, n.target_label, n.media_label, n.thumbnail_url, n.created_at, nr.read_at
              FROM notifications n
@@ -58,7 +71,17 @@ pub async fn list_notifications(
     let items = rows
         .into_iter()
         .map(
-            |(id, moment_id, author_name, author_avatar, target_label, media_label, thumbnail_url, created_at, read_at)| {
+            |(
+                id,
+                moment_id,
+                author_name,
+                author_avatar,
+                target_label,
+                media_label,
+                thumbnail_url,
+                created_at,
+                read_at,
+            )| {
                 NotificationDto {
                     id,
                     moment_id,
@@ -127,15 +150,17 @@ pub async fn list_subscribers(
 
     let subs = rows
         .into_iter()
-        .map(|(id, name, role_label, avatar, enabled, notify_line, notify_ntfy)| SubscriberDto {
-            id,
-            name,
-            role_label,
-            avatar,
-            enabled: enabled != 0,
-            notify_line: notify_line != 0,
-            notify_ntfy: notify_ntfy != 0,
-        })
+        .map(
+            |(id, name, role_label, avatar, enabled, notify_line, notify_ntfy)| SubscriberDto {
+                id,
+                name,
+                role_label,
+                avatar,
+                enabled: enabled != 0,
+                notify_line: notify_line != 0,
+                notify_ntfy: notify_ntfy != 0,
+            },
+        )
         .collect();
 
     Ok(Json(subs))
@@ -154,12 +179,12 @@ pub async fn update_subscriber(
     .fetch_optional(&state.db)
     .await?;
 
-    let (cur_en, cur_line, cur_ntfy) = existing
-        .ok_or_else(|| AppError::NotFound("Subscriber not found".into()))?;
+    let (cur_en, cur_line, cur_ntfy) =
+        existing.ok_or_else(|| AppError::NotFound("Subscriber not found".into()))?;
 
-    let enabled = req.enabled.map(|v| i64::from(v)).unwrap_or(cur_en);
-    let notify_line = req.notify_line.map(|v| i64::from(v)).unwrap_or(cur_line);
-    let notify_ntfy = req.notify_ntfy.map(|v| i64::from(v)).unwrap_or(cur_ntfy);
+    let enabled = req.enabled.map(i64::from).unwrap_or(cur_en);
+    let notify_line = req.notify_line.map(i64::from).unwrap_or(cur_line);
+    let notify_ntfy = req.notify_ntfy.map(i64::from).unwrap_or(cur_ntfy);
 
     sqlx::query(
         "UPDATE subscriber_settings SET enabled = ?, notify_line = ?, notify_ntfy = ? WHERE member_id = ?",

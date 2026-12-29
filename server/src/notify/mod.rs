@@ -27,7 +27,8 @@ pub struct NotifyTargets {
 #[async_trait]
 pub trait Notifier: Send + Sync {
     fn name(&self) -> &'static str;
-    async fn send(&self, event: &MomentCreatedEvent, targets: &NotifyTargets) -> anyhow::Result<()>;
+    async fn send(&self, event: &MomentCreatedEvent, targets: &NotifyTargets)
+    -> anyhow::Result<()>;
 }
 
 pub struct NotificationDispatcher {

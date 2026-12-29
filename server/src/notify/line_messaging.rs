@@ -45,7 +45,11 @@ impl Notifier for LineMessagingNotifier {
         "line_messaging"
     }
 
-    async fn send(&self, event: &MomentCreatedEvent, targets: &NotifyTargets) -> anyhow::Result<()> {
+    async fn send(
+        &self,
+        event: &MomentCreatedEvent,
+        targets: &NotifyTargets,
+    ) -> anyhow::Result<()> {
         if targets.line_user_ids.is_empty() {
             return Ok(());
         }
