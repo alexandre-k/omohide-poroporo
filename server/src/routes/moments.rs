@@ -589,37 +589,6 @@ pub async fn commit_moment(
     Ok(Json(hydrated.pop().unwrap()))
 }
 
-pub async fn delete_moment(
-    State(state): State<AppState>,
-    auth: AuthMember,
-    Path(moment_id): Path<String>,
-) -> Result<Json<serde_json::Value>, AppError> {
-    let moment = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
-        .bind(&moment_id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Moment not found".into()))?;
-
-    if moment.author_id != auth.member.id && auth.member.role != "owner" {
-        return Err(AppError::Forbidden(
-            "Only author or owner can delete".into(),
-        ));
-    }
-
-    let _ = state.storage.delete_object(&moment.object_key).await;
-    if let Some(thumb) = &moment.thumb_object_key {
-        let _ = state.storage.delete_object(thumb).await;
-    }
-
-    sqlx::query("DELETE FROM moments WHERE id = ?")
-        .bind(&moment_id)
-        .execute(&state.db)
-        .await?;
-    state.album_sync.notify_one();
-
-    Ok(Json(serde_json::json!({ "ok": true })))
-}
-
 async fn create_and_dispatch_notifications(
     state: &AppState,
     auth: &AuthMember,

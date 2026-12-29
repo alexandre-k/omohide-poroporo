@@ -110,6 +110,7 @@ impl StorageProvider for S3Storage {
         object_key: &str,
         _mime_type: &str,
         _range_header: Option<&str>,
+        save_as: Option<&str>,
     ) -> Result<Response, AppError> {
         let key = self.full_key(object_key);
         let presign = PresigningConfig::expires_in(Duration::from_secs(self.cfg.presign_ttl_secs))
@@ -120,6 +121,7 @@ impl StorageProvider for S3Storage {
             .get_object()
             .bucket(&self.cfg.bucket)
             .key(&key)
+            .set_response_content_disposition(save_as.map(super::attachment))
             .presigned(presign)
             .await
             .map_err(|e| AppError::Storage(format!("S3 presign GET failed: {e}")))?;

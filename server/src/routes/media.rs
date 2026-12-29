@@ -6,7 +6,7 @@ use axum::{
 use serde::Deserialize;
 
 use crate::{
-    auth::session::load_session_from_jar, db::MomentRow, error::AppError, state::AppState,
+    auth::session::load_session_from_jar, db::MomentRow, error::AppError, state::AppState, storage,
 };
 use axum_extra::extract::cookie::CookieJar;
 
@@ -14,6 +14,8 @@ use axum_extra::extract::cookie::CookieJar;
 pub struct MediaQuery {
     pub variant: Option<String>,
     pub share: Option<String>,
+    /// Present: as a file to save instead of something to show.
+    pub download: Option<String>,
 }
 
 pub async fn get_media(
@@ -27,6 +29,10 @@ pub async fn get_media(
     let session = load_session_from_jar(&state, &jar).await?;
     let authed = session.and_then(|s| s.member).is_some();
 
+    // A link is for looking. Saving the originals is for the family.
+    if !authed && query.download.is_some() {
+        return Err(AppError::Unauthorized("Authentication required".into()));
+    }
     if !authed {
         let token = query
             .share
@@ -48,11 +54,16 @@ pub async fn get_media(
         (moment.object_key.as_str(), moment.mime_type.as_str())
     };
 
+    let file_name = query
+        .download
+        .is_some()
+        .then(|| storage::file_name(moment.captured_at, &moment.id, mime));
+
     let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
 
     state
         .storage
-        .read_object_response(key, mime, range_header)
+        .read_object_response(key, mime, range_header, file_name.as_deref())
         .await
 }
 
