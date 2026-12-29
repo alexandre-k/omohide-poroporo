@@ -144,10 +144,26 @@ export function NotificationsScreen({
 
                 <div className="flex-1 min-w-0 flex flex-col gap-gutter-xs">
                   <p className="font-body text-body-md text-light-on-surface text-pretty">
-                    <strong className="font-semibold">{item.authorName}</strong>が
-                    <strong className="font-semibold">{item.targetLabel}</strong>の
-                    {item.mediaLabel}を追加しました
+                    <strong className="font-semibold">{item.authorName}</strong>
+                    {item.kind === 'added' ? (
+                      <>
+                        が<strong className="font-semibold">{item.targetLabel}</strong>の
+                        {item.mediaLabel}を追加しました
+                      </>
+                    ) : item.kind === 'comment' ? (
+                      <>があなたの{item.mediaLabel}にコメントしました</>
+                    ) : (
+                      <>
+                        {item.otherHearts > 0 && ` ほか${item.otherHearts}人`}があなたの
+                        {item.mediaLabel}にハートを送りました
+                      </>
+                    )}
                   </p>
+                  {item.comment && (
+                    <p className="font-body text-body-md text-light-on-surface-variant line-clamp-2">
+                      「{item.comment}」
+                    </p>
+                  )}
                   <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
                     {item.timestampLabel}
                   </span>

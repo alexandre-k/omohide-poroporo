@@ -196,8 +196,9 @@ export default function App() {
     items: MomentItem[],
     index: number,
     titleOverride?: string,
+    showComments?: boolean,
   ) => {
-    setLightboxPayload({ items, index, titleOverride });
+    setLightboxPayload({ items, index, titleOverride, showComments });
   };
 
   const handleMomentCreated = (newMoment: MomentItem, notifySubscribers: boolean) => {
@@ -240,7 +241,11 @@ export default function App() {
     if (notif.momentId) {
       const idx = moments.findIndex((m) => m.id === notif.momentId);
       if (idx >= 0) {
-        setLightboxPayload({ items: moments, index: idx });
+        setLightboxPayload({
+          items: moments,
+          index: idx,
+          showComments: notif.kind === 'comment',
+        });
       }
     }
   };
@@ -385,6 +390,9 @@ export default function App() {
             onDismissToast={() => setToastBanner(null)}
             onOpenMemberAlbum={handleOpenMemberAlbum}
             onOpenLightbox={handleOpenLightbox}
+            onOpenComments={(items, index) =>
+              handleOpenLightbox(items, index, undefined, true)
+            }
             onShareMoments={(items) => void handleShareMoments(items)}
           />
         )}
@@ -438,7 +446,7 @@ export default function App() {
         onClose={() => setLightboxPayload(null)}
         onIndexChange={(nextIndex) =>
           setLightboxPayload((prev) =>
-            prev ? { ...prev, index: nextIndex } : null,
+            prev ? { ...prev, index: nextIndex, showComments: false } : null,
           )
         }
         onShareMoment={(moment) => void handleShareMoments([moment])}
