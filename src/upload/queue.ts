@@ -498,6 +498,7 @@ export class UploadQueue {
             people: item.people,
             caption: item.caption.trim() || this.state.caption.trim() || DEFAULT_CAPTION,
             captured_at: item.takenAt?.at,
+            date_is_guess: item.takenAt?.source !== 'camera',
             // The whole batch is announced at the end.
             notify_subscribers: false,
           }),
