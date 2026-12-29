@@ -1,0 +1,85 @@
+pub mod auth;
+pub mod media;
+pub mod moments;
+pub mod notifications;
+pub mod shares;
+
+use axum::{
+    Json, Router,
+    http::{HeaderValue, Method, header},
+    routing::{delete, get, patch, post, put},
+};
+use serde_json::json;
+use tower_http::{cors::CorsLayer, trace::TraceLayer};
+
+use crate::state::AppState;
+
+pub fn build_router(state: AppState) -> Router {
+    let origin = state
+        .config
+        .frontend_origin
+        .parse::<HeaderValue>()
+        .expect("FRONTEND_ORIGIN must be a valid HTTP header value");
+
+    let cors = CorsLayer::new()
+        .allow_origin(origin)
+        .allow_credentials(true)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::PATCH,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::RANGE]);
+
+    Router::new()
+        .route("/healthz", get(healthz))
+        // Auth
+        .route("/api/auth/line/start", get(auth::line_start))
+        .route("/api/auth/line/callback", get(auth::line_callback))
+        .route("/api/auth/me", get(auth::me))
+        .route("/api/auth/join", post(auth::join_family))
+        .route("/api/auth/logout", post(auth::logout))
+        // Family & albums
+        .route("/api/family", get(moments::get_family))
+        .route("/api/albums/{member_id}", get(moments::get_album))
+        .route(
+            "/api/albums/{member_id}/subscription",
+            patch(moments::toggle_album_subscription),
+        )
+        // Moments & uploads
+        .route("/api/moments", get(moments::list_moments).post(moments::commit_moment))
+        .route("/api/moments/{id}", delete(moments::delete_moment))
+        .route("/api/uploads/init", post(moments::init_upload))
+        .route("/api/uploads/{id}/content", put(moments::upload_proxy_content))
+        .route("/api/uploads/{id}/thumb", put(moments::upload_proxy_thumb))
+        // Media streaming / presigned redirect
+        .route("/api/media/{id}", get(media::get_media))
+        // Notifications & subscribers
+        .route("/api/notifications", get(notifications::list_notifications))
+        .route(
+            "/api/notifications/read-all",
+            post(notifications::mark_all_read),
+        )
+        .route(
+            "/api/notifications/{id}/read",
+            post(notifications::mark_one_read),
+        )
+        .route("/api/subscribers", get(notifications::list_subscribers))
+        .route(
+            "/api/subscribers/{member_id}",
+            patch(notifications::update_subscriber),
+        )
+        // Share links
+        .route("/api/shares", post(shares::create_share))
+        .route("/api/s/{token}", get(shares::resolve_share))
+        .layer(cors)
+        .layer(TraceLayer::new_for_http())
+        .with_state(state)
+}
+
+async fn healthz() -> Json<serde_json::Value> {
+    Json(json!({ "ok": true }))
+}

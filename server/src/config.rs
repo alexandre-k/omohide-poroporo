@@ -1,0 +1,233 @@
+use std::env;
+
+use anyhow::{Context, Result, bail};
+use sha2::{Digest, Sha256};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum StorageBackendKind {
+    GDrive,
+    S3,
+}
+
+impl StorageBackendKind {
+    pub fn as_str(&self) -> &'static str {
+        match self {
+            StorageBackendKind::GDrive => "gdrive",
+            StorageBackendKind::S3 => "s3",
+        }
+    }
+
+    pub fn from_env_str(s: &str) -> Result<Self> {
+        match s.trim().to_ascii_lowercase().as_str() {
+            "gdrive" | "google_drive" | "google-drive" => Ok(StorageBackendKind::GDrive),
+            "s3" | "aws_s3" | "aws-s3" => Ok(StorageBackendKind::S3),
+            other => bail!("Invalid STORAGE_BACKEND '{other}'. Expected 'gdrive' or 's3'."),
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct LineConfig {
+    pub channel_id: String,
+    pub channel_secret: String,
+    pub redirect_uri: String,
+    pub messaging_channel_access_token: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct GDriveConfig {
+    pub client_id: String,
+    pub client_secret: String,
+    pub refresh_token: String,
+    pub root_folder_id: String,
+}
+
+#[derive(Debug, Clone)]
+pub struct S3Config {
+    pub bucket: String,
+    pub region: String,
+    pub endpoint_url: Option<String>,
+    pub force_path_style: bool,
+    pub prefix: String,
+    pub presign_ttl_secs: u64,
+}
+
+#[derive(Debug, Clone)]
+pub struct NtfyConfig {
+    pub base_url: String,
+    pub topic: String,
+    pub token: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct Config {
+    pub bind_addr: String,
+    pub database_url: String,
+    pub frontend_origin: String,
+    pub api_base_url: String,
+    pub cookie_domain: Option<String>,
+    pub cookie_secure: bool,
+    pub session_secret: String,
+    pub session_ttl_days: i64,
+    pub family_name: String,
+    pub family_invite_code_hash: String,
+    pub storage_backend: StorageBackendKind,
+    pub line: LineConfig,
+    pub gdrive: Option<GDriveConfig>,
+    pub s3: Option<S3Config>,
+    pub ntfy: Option<NtfyConfig>,
+}
+
+impl Config {
+    pub fn from_env() -> Result<Self> {
+        let bind_addr = env_or("BIND_ADDR", "0.0.0.0:8080");
+        let database_url = env_or("DATABASE_URL", "sqlite:///data/omohide.db?mode=rwc");
+        let frontend_origin = env_or("FRONTEND_ORIGIN", "http://localhost:3000")
+            .trim_end_matches('/')
+            .to_string();
+        let api_base_url = env_or("API_BASE_URL", "http://localhost:8080")
+            .trim_end_matches('/')
+            .to_string();
+        let cookie_domain = opt_env("COOKIE_DOMAIN");
+        let cookie_secure = env_bool("COOKIE_SECURE", frontend_origin.starts_with("https://"));
+        let session_secret = env::var("SESSION_SECRET")
+            .context("SESSION_SECRET is required (use a long random string)")?;
+        let session_ttl_days = env_or("SESSION_TTL_DAYS", "30")
+            .parse::<i64>()
+            .context("SESSION_TTL_DAYS must be an integer")?;
+
+        let family_name = env_or("FAMILY_NAME", "チェン家");
+        let family_invite_code_hash = if let Some(hash) = opt_env("FAMILY_INVITE_CODE_HASH") {
+            hash.to_ascii_lowercase()
+        } else {
+            let raw = env_or("FAMILY_INVITE_CODE", "CHEN-2026");
+            hash_invite_code(&raw)
+        };
+
+        let storage_backend =
+            StorageBackendKind::from_env_str(&env_or("STORAGE_BACKEND", "gdrive"))?;
+
+        let line = LineConfig {
+            channel_id: env::var("LINE_CHANNEL_ID").context("LINE_CHANNEL_ID is required")?,
+            channel_secret: env::var("LINE_CHANNEL_SECRET")
+                .context("LINE_CHANNEL_SECRET is required")?,
+            redirect_uri: env_or(
+                "LINE_REDIRECT_URI",
+                &format!("{api_base_url}/api/auth/line/callback"),
+            ),
+            messaging_channel_access_token: opt_env("LINE_MESSAGING_CHANNEL_ACCESS_TOKEN"),
+        };
+
+        let gdrive = match storage_backend {
+            StorageBackendKind::GDrive => Some(GDriveConfig {
+                client_id: env::var("GDRIVE_CLIENT_ID")
+                    .context("GDRIVE_CLIENT_ID is required when STORAGE_BACKEND=gdrive")?,
+                client_secret: env::var("GDRIVE_CLIENT_SECRET")
+                    .context("GDRIVE_CLIENT_SECRET is required when STORAGE_BACKEND=gdrive")?,
+                refresh_token: env::var("GDRIVE_REFRESH_TOKEN")
+                    .context("GDRIVE_REFRESH_TOKEN is required when STORAGE_BACKEND=gdrive")?,
+                root_folder_id: env_or("GDRIVE_ROOT_FOLDER_ID", "root"),
+            }),
+            StorageBackendKind::S3 => None,
+        };
+
+        let s3 = match storage_backend {
+            StorageBackendKind::S3 => Some(S3Config {
+                bucket: env::var("S3_BUCKET")
+                    .context("S3_BUCKET is required when STORAGE_BACKEND=s3")?,
+                region: env_or("S3_REGION", "ap-northeast-1"),
+                endpoint_url: opt_env("S3_ENDPOINT_URL"),
+                force_path_style: env_bool("S3_FORCE_PATH_STYLE", false),
+                prefix: env_or("S3_PREFIX", "omohide-poroporo")
+                    .trim_matches('/')
+                    .to_string(),
+                presign_ttl_secs: env_or("S3_PRESIGN_TTL_SECS", "900")
+                    .parse::<u64>()
+                    .context("S3_PRESIGN_TTL_SECS must be a positive integer")?,
+            }),
+            StorageBackendKind::GDrive => None,
+        };
+
+        let ntfy = match (opt_env("NTFY_BASE_URL"), opt_env("NTFY_TOPIC")) {
+            (Some(base_url), Some(topic)) => Some(NtfyConfig {
+                base_url: base_url.trim_end_matches('/').to_string(),
+                topic: topic.trim_matches('/').to_string(),
+                token: opt_env("NTFY_TOKEN"),
+            }),
+            _ => None,
+        };
+
+        Ok(Self {
+            bind_addr,
+            database_url,
+            frontend_origin,
+            api_base_url,
+            cookie_domain,
+            cookie_secure,
+            session_secret,
+            session_ttl_days,
+            family_name,
+            family_invite_code_hash,
+            storage_backend,
+            line,
+            gdrive,
+            s3,
+            ntfy,
+        })
+    }
+}
+
+pub fn hash_invite_code(code: &str) -> String {
+    let normalized = code.trim().to_ascii_uppercase();
+    let digest = Sha256::digest(normalized.as_bytes());
+    hex::encode(digest)
+}
+
+fn env_or(key: &str, default: &str) -> String {
+    env::var(key)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+        .unwrap_or_else(|| default.to_string())
+}
+
+fn opt_env(key: &str) -> Option<String> {
+    env::var(key)
+        .ok()
+        .map(|v| v.trim().to_string())
+        .filter(|v| !v.is_empty())
+}
+
+fn env_bool(key: &str, default: bool) -> bool {
+    match opt_env(key).as_deref() {
+        Some("1") | Some("true") | Some("TRUE") | Some("yes") => true,
+        Some("0") | Some("false") | Some("FALSE") | Some("no") => false,
+        _ => default,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn storage_backend_parsing() {
+        assert_eq!(
+            StorageBackendKind::from_env_str("gdrive").unwrap(),
+            StorageBackendKind::GDrive
+        );
+        assert_eq!(
+            StorageBackendKind::from_env_str("S3").unwrap(),
+            StorageBackendKind::S3
+        );
+        assert!(StorageBackendKind::from_env_str("dropbox").is_err());
+    }
+
+    #[test]
+    fn invite_code_hash_is_case_and_whitespace_insensitive() {
+        assert_eq!(
+            hash_invite_code(" chen-2026 "),
+            hash_invite_code("CHEN-2026")
+        );
+    }
+}

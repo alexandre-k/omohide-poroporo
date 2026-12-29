@@ -1,0 +1,268 @@
+use axum::{
+    Json,
+    extract::{Query, State},
+    response::{IntoResponse, Redirect, Response},
+};
+use axum_extra::extract::cookie::CookieJar;
+use chrono::Utc;
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    auth::{
+        line::{build_authorize_url, exchange_code_and_verify, generate_pkce},
+        session::{
+            OAUTH_COOKIE_NAME, OAuthStatePayload, SESSION_COOKIE_NAME, SessionContext,
+            build_cookie, clear_cookie, create_session, hash_session_token, load_session_from_jar,
+            sign_oauth_payload, verify_oauth_payload,
+        },
+    },
+    config::hash_invite_code,
+    db,
+    error::AppError,
+    state::AppState,
+};
+
+#[derive(Debug, Deserialize)]
+pub struct LineCallbackQuery {
+    pub code: Option<String>,
+    pub state: Option<String>,
+    pub error: Option<String>,
+    pub error_description: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct JoinRequest {
+    pub invite_code: String,
+    pub member_id: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct AuthMeResponse {
+    pub authenticated: bool,
+    pub needs_onboarding: bool,
+    pub family_name: String,
+    pub storage_backend: String,
+    pub notifications: NotificationChannels,
+    pub line_profile: Option<LineProfileDto>,
+    pub member: Option<MemberSummaryDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct NotificationChannels {
+    pub line_messaging: bool,
+    pub ntfy: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct LineProfileDto {
+    pub display_name: String,
+    pub picture_url: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MemberSummaryDto {
+    pub id: String,
+    pub short_name: String,
+    pub full_name: String,
+    pub email: String,
+    pub role: String,
+    pub avatar_url: String,
+}
+
+pub async fn line_start(
+    State(state): State<AppState>,
+    jar: CookieJar,
+) -> Result<Response, AppError> {
+    let pkce = generate_pkce();
+    let payload = OAuthStatePayload {
+        state: pkce.state.clone(),
+        nonce: pkce.nonce.clone(),
+        code_verifier: pkce.code_verifier.clone(),
+        exp: Utc::now().timestamp() + 600,
+    };
+    let signed = sign_oauth_payload(&state.config.session_secret, &payload)?;
+    let cookie = build_cookie(&state.config, OAUTH_COOKIE_NAME, signed, 600);
+    let url = build_authorize_url(&state.config.line, &pkce);
+
+    Ok((jar.add(cookie), Redirect::to(&url)).into_response())
+}
+
+pub async fn line_callback(
+    State(state): State<AppState>,
+    jar: CookieJar,
+    Query(query): Query<LineCallbackQuery>,
+) -> Result<Response, AppError> {
+    if let Some(err) = query.error {
+        let desc = query.error_description.unwrap_or(err);
+        let redirect_url = format!(
+            "{}/?auth_error={}",
+            state.config.frontend_origin,
+            urlencoding::encode(&desc)
+        );
+        return Ok((jar.remove(clear_cookie(&state.config, OAUTH_COOKIE_NAME)), Redirect::to(&redirect_url)).into_response());
+    }
+
+    let oauth_cookie = jar
+        .get(OAUTH_COOKIE_NAME)
+        .ok_or_else(|| AppError::Unauthorized("Missing OAuth state cookie".into()))?;
+    let oauth_state = verify_oauth_payload(&state.config.session_secret, oauth_cookie.value())?;
+
+    let incoming_state = query
+        .state
+        .as_deref()
+        .ok_or_else(|| AppError::BadRequest("Missing OAuth state parameter".into()))?;
+    if incoming_state != oauth_state.state {
+        return Err(AppError::Unauthorized("OAuth state mismatch".into()));
+    }
+
+    let code = query
+        .code
+        .as_deref()
+        .ok_or_else(|| AppError::BadRequest("Missing OAuth authorization code".into()))?;
+
+    let claims = exchange_code_and_verify(
+        &state.http,
+        &state.config.line,
+        code,
+        &oauth_state.code_verifier,
+        &oauth_state.nonce,
+    )
+    .await?;
+
+    let existing_member = db::get_member_by_line_id(&state.db, &claims.sub).await?;
+    let display_name = claims.name.unwrap_or_else(|| "LINE User".to_string());
+    let picture_url = claims.picture.unwrap_or_default();
+
+    let session_token = create_session(
+        &state,
+        existing_member.as_ref().map(|m| m.id.as_str()),
+        &claims.sub,
+        &display_name,
+        &picture_url,
+    )
+    .await?;
+
+    let ttl_secs = state.config.session_ttl_days * 86_400;
+    let session_cookie = build_cookie(&state.config, SESSION_COOKIE_NAME, session_token, ttl_secs);
+    let cleared_oauth = clear_cookie(&state.config, OAUTH_COOKIE_NAME);
+
+    let destination = if existing_member.is_some() {
+        state.config.frontend_origin.clone()
+    } else {
+        format!("{}/?onboarding=1", state.config.frontend_origin)
+    };
+
+    Ok((
+        jar.remove(cleared_oauth).add(session_cookie),
+        Redirect::to(&destination),
+    )
+        .into_response())
+}
+
+pub async fn me(State(state): State<AppState>, jar: CookieJar) -> Result<Json<AuthMeResponse>, AppError> {
+    let session_ctx = load_session_from_jar(&state, &jar).await?;
+    let channels = NotificationChannels {
+        line_messaging: state.notifier.line_enabled,
+        ntfy: state.notifier.ntfy_enabled,
+    };
+
+    let Some(ctx) = session_ctx else {
+        return Ok(Json(AuthMeResponse {
+            authenticated: false,
+            needs_onboarding: false,
+            family_name: state.config.family_name.clone(),
+            storage_backend: state.config.storage_backend.as_str().to_string(),
+            notifications: channels,
+            line_profile: None,
+            member: None,
+        }));
+    };
+
+    let needs_onboarding = ctx.member.is_none();
+    let member = ctx.member.map(|m| MemberSummaryDto {
+        id: m.id,
+        short_name: m.short_name,
+        full_name: m.full_name,
+        email: m.email,
+        role: m.role,
+        avatar_url: if m.avatar_url.is_empty() {
+            ctx.session.line_picture_url.clone()
+        } else {
+            m.avatar_url
+        },
+    });
+
+    Ok(Json(AuthMeResponse {
+        authenticated: true,
+        needs_onboarding,
+        family_name: state.config.family_name.clone(),
+        storage_backend: state.config.storage_backend.as_str().to_string(),
+        notifications: channels,
+        line_profile: Some(LineProfileDto {
+            display_name: ctx.session.line_display_name,
+            picture_url: ctx.session.line_picture_url,
+        }),
+        member,
+    }))
+}
+
+pub async fn join_family(
+    State(state): State<AppState>,
+    ctx: SessionContext,
+    Json(req): Json<JoinRequest>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    if ctx.member.is_some() {
+        return Err(AppError::BadRequest("Already linked to a family member".into()));
+    }
+
+    let provided_hash = hash_invite_code(&req.invite_code);
+    if provided_hash != state.config.family_invite_code_hash {
+        return Err(AppError::Forbidden("招待コードが正しくありません".into()));
+    }
+
+    let member = db::get_member_by_id(&state.db, &req.member_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("選択されたメンバーが見つかりません".into()))?;
+
+    if member.can_login == 0 {
+        return Err(AppError::BadRequest("このメンバーはログイン対象外です".into()));
+    }
+    if let Some(existing) = &member.line_user_id
+        && existing != &ctx.session.line_user_id
+    {
+        return Err(AppError::Forbidden("このメンバーには既に別のLINEアカウントが紐づいています".into()));
+    }
+
+    sqlx::query(
+        "UPDATE members SET line_user_id = ?, avatar_url = CASE WHEN avatar_url = '' THEN ? ELSE avatar_url END WHERE id = ?",
+    )
+    .bind(&ctx.session.line_user_id)
+    .bind(&ctx.session.line_picture_url)
+    .bind(&member.id)
+    .execute(&state.db)
+    .await?;
+
+    sqlx::query("UPDATE sessions SET member_id = ? WHERE id_hash = ?")
+        .bind(&member.id)
+        .bind(&ctx.session.id_hash)
+        .execute(&state.db)
+        .await?;
+
+    Ok(Json(serde_json::json!({ "ok": true, "member_id": member.id })))
+}
+
+pub async fn logout(State(state): State<AppState>, jar: CookieJar) -> Result<Response, AppError> {
+    if let Some(cookie) = jar.get(SESSION_COOKIE_NAME) {
+        let id_hash = hash_session_token(cookie.value());
+        sqlx::query("DELETE FROM sessions WHERE id_hash = ?")
+            .bind(id_hash)
+            .execute(&state.db)
+            .await?;
+    }
+
+    Ok((
+        jar.remove(clear_cookie(&state.config, SESSION_COOKIE_NAME)),
+        Json(serde_json::json!({ "ok": true })),
+    )
+        .into_response())
+}

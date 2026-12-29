@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
+import { api, type NotificationChannels } from './api/client';
 import { AppShell } from './components/AppShell';
 import { Icon } from './components/Icon';
 import { LoginScreen } from './components/LoginScreen';
@@ -8,17 +9,10 @@ import { NotificationsScreen } from './components/NotificationsScreen';
 import { ShareSheetModal } from './components/ShareSheetModal';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
-import {
-  FAMILY_NAME,
-  INITIAL_MOMENTS,
-  INITIAL_NOTIFICATIONS,
-  INITIAL_SUBSCRIBERS,
-  MEMBER_MAP,
-} from './data/keepsakeData';
+import { FAMILY_NAME, MEMBER_MAP } from './data/keepsakeData';
 import type {
   FamilyMember,
   LightboxPayload,
-  MediaType,
   MemberId,
   MomentItem,
   NotificationItem,
@@ -28,81 +22,88 @@ import type {
   ToastBanner,
 } from './types';
 
-const STORAGE_KEY = 'keepsake_chen_family_state_v1';
-
-interface PersistedState {
-  currentUserId: Exclude<MemberId, 'milo'>;
-  moments: MomentItem[];
-  notifications: NotificationItem[];
-  subscribers: SubscriberDevice[];
-  subscribedAlbumIds: MemberId[];
-}
-
-function loadPersistedState(): Partial<PersistedState> | null {
-  try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<PersistedState>;
-    return parsed && typeof parsed === 'object' ? parsed : null;
-  } catch {
-    return null;
-  }
-}
-
 export default function App() {
-  const saved = useMemo(() => loadPersistedState(), []);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [authenticated, setAuthenticated] = useState(false);
+  const [needsOnboarding, setNeedsOnboarding] = useState(false);
+  const [lineDisplayName, setLineDisplayName] = useState<string | undefined>();
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [channels, setChannels] = useState<NotificationChannels>({
+    line_messaging: false,
+    ntfy: false,
+  });
 
   const [screen, setScreen] = useState<ScreenId>('timeline');
-  const [currentUserId, setCurrentUserId] = useState<Exclude<MemberId, 'milo'>>(
-    saved?.currentUserId && ['maya', 'leo', 'lin'].includes(saved.currentUserId)
-      ? saved.currentUserId
-      : 'maya',
-  );
-  const [moments, setMoments] = useState<MomentItem[]>(
-    Array.isArray(saved?.moments) && saved.moments.length > 0
-      ? saved.moments
-      : INITIAL_MOMENTS,
-  );
-  const [notifications, setNotifications] = useState<NotificationItem[]>(
-    Array.isArray(saved?.notifications) && saved.notifications.length > 0
-      ? saved.notifications
-      : INITIAL_NOTIFICATIONS,
-  );
-  const [subscribers, setSubscribers] = useState<SubscriberDevice[]>(
-    Array.isArray(saved?.subscribers) && saved.subscribers.length > 0
-      ? saved.subscribers
-      : INITIAL_SUBSCRIBERS,
-  );
-  const [subscribedAlbumIds, setSubscribedAlbumIds] = useState<MemberId[]>(
-    Array.isArray(saved?.subscribedAlbumIds)
-      ? saved.subscribedAlbumIds
-      : ['milo', 'maya', 'leo', 'lin'],
-  );
+  const [currentUserId, setCurrentUserId] = useState<Exclude<MemberId, 'milo'>>('maya');
+  const [moments, setMoments] = useState<MomentItem[]>([]);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [subscribers, setSubscribers] = useState<SubscriberDevice[]>([]);
+  const [subscribedAlbumIds, setSubscribedAlbumIds] = useState<MemberId[]>([
+    'milo',
+    'maya',
+    'leo',
+    'lin',
+  ]);
 
   const [selectedPeopleFilter, setSelectedPeopleFilter] = useState<MemberId[]>([]);
   const [activeAlbumMemberId, setActiveAlbumMemberId] = useState<MemberId | null>(null);
-  const [toastBanner, setToastBanner] = useState<ToastBanner | null>({
-    title: 'レオがミロの動画を追加しました',
-    subtitle: '登録済みの家族4人に通知を送信しました',
-  });
+  const [toastBanner, setToastBanner] = useState<ToastBanner | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareSheetPayload | null>(null);
   const [lightboxPayload, setLightboxPayload] = useState<LightboxPayload | null>(null);
 
-  useEffect(() => {
-    try {
-      const payload: PersistedState = {
-        currentUserId,
-        // Avoid blowing localStorage quota with very large inline video data URLs
-        moments: moments.filter((m) => !m.imageUrl.startsWith('data:video/')),
-        notifications,
-        subscribers,
-        subscribedAlbumIds,
-      };
-      window.localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
-    } catch {
-      // Ignore storage quota errors gracefully
+  const loadAppData = useCallback(async () => {
+    const [family, loadedMoments, loadedNotifs, loadedSubs] = await Promise.all([
+      api.getFamily(),
+      api.getMoments(),
+      api.getNotifications(),
+      api.getSubscribers(),
+    ]);
+    setMoments(loadedMoments);
+    setNotifications(loadedNotifs);
+    setSubscribers(loadedSubs);
+    setSubscribedAlbumIds(
+      family.members.filter((m) => m.subscribed).map((m) => m.id),
+    );
+  }, []);
+
+  const bootstrap = useCallback(async () => {
+    setAuthLoading(true);
+    const params = new URLSearchParams(window.location.search);
+    const errParam = params.get('auth_error');
+    if (errParam) {
+      setAuthError(errParam);
     }
-  }, [currentUserId, moments, notifications, subscribers, subscribedAlbumIds]);
+
+    try {
+      const me = await api.getMe();
+      setChannels(me.notifications);
+      if (me.authenticated && me.member && !me.needs_onboarding) {
+        setAuthenticated(true);
+        setNeedsOnboarding(false);
+        if (me.member.id !== 'milo') {
+          setCurrentUserId(me.member.id);
+        }
+        await loadAppData();
+        setScreen('timeline');
+      } else if (me.authenticated && me.needs_onboarding) {
+        setAuthenticated(false);
+        setNeedsOnboarding(true);
+        setLineDisplayName(me.line_profile?.display_name);
+      } else {
+        setAuthenticated(false);
+        setNeedsOnboarding(false);
+      }
+    } catch (err) {
+      setAuthenticated(false);
+      setAuthError(err instanceof Error ? err.message : 'サーバーに接続できませんでした。');
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [loadAppData]);
+
+  useEffect(() => {
+    void bootstrap();
+  }, [bootstrap]);
 
   const currentUser = MEMBER_MAP[currentUserId];
   const unreadCount = notifications.filter((n) => n.unread).length;
@@ -124,29 +125,53 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleToggleAlbumSubscription = (memberId: MemberId) => {
+  const handleToggleAlbumSubscription = async (memberId: MemberId) => {
+    const nextEnabled = !subscribedAlbumIds.includes(memberId);
     setSubscribedAlbumIds((prev) =>
-      prev.includes(memberId)
-        ? prev.filter((id) => id !== memberId)
-        : [...prev, memberId],
+      nextEnabled ? [...prev, memberId] : prev.filter((id) => id !== memberId),
     );
+    try {
+      await api.toggleAlbumSubscription(memberId, nextEnabled);
+    } catch {
+      // Revert on failure
+      setSubscribedAlbumIds((prev) =>
+        nextEnabled ? prev.filter((id) => id !== memberId) : [...prev, memberId],
+      );
+    }
   };
 
-  const handleShareAlbum = (member: FamilyMember) => {
+  const handleShareAlbum = async (member: FamilyMember) => {
+    let link = member.albumLink;
+    try {
+      const created = await api.createShare({ scope: 'album', target_ids: [member.id] });
+      link = created.url;
+    } catch {
+      // Fallback to canonical album link if share creation fails
+    }
     setSharePayload({
       mode: 'album',
       title: `${member.fullName} のアルバムを共有`,
       subtitle: 'リンクのみ — 受け取った人はこのアルバムの更新を閲覧できます。',
-      link: member.albumLink,
+      link,
       confirmLabel: 'アルバムリンクを共有',
       confirmDoneText: 'アルバムリンクの共有準備ができました。',
       thumbnails: [],
     });
   };
 
-  const handleShareMoments = (items: MomentItem[]) => {
+  const handleShareMoments = async (items: MomentItem[]) => {
     if (items.length === 0) return;
     const count = items.length;
+    let link = items[0].shareLink;
+    try {
+      const created = await api.createShare({
+        scope: count === 1 ? 'moment' : 'bundle',
+        target_ids: items.map((i) => i.id),
+      });
+      link = created.url;
+    } catch {
+      // Fallback to existing share link
+    }
     setSharePayload({
       mode: 'media',
       title: count === 1 ? '写真を1枚共有' : `写真を${count}枚共有`,
@@ -154,14 +179,9 @@ export default function App() {
         count === 1
           ? '共有リンクと写真ファイルが含まれます。'
           : `共有リンクと${count}枚の写真ファイル（1〜5枚）が含まれます。`,
-      link:
-        count === 1
-          ? items[0].shareLink
-          : `https://omohide.family/chen/bundle-${count}`,
+      link,
       confirmLabel:
-        count === 1
-          ? 'リンクと写真を共有'
-          : `リンクと${count}枚の写真を共有`,
+        count === 1 ? 'リンクと写真を共有' : `リンクと${count}枚の写真を共有`,
       confirmDoneText:
         count === 1
           ? 'リンクと写真ファイルの共有準備ができました。'
@@ -182,73 +202,36 @@ export default function App() {
     setLightboxPayload({ items, index, titleOverride });
   };
 
-  const handlePostMoment = (payload: {
-    imageUrl: string;
-    type: MediaType;
-    duration?: string;
-    people: MemberId[];
-    caption: string;
-    notifySubscribers: boolean;
-  }) => {
-    const now = new Date();
-    const hours = String(now.getHours()).padStart(2, '0');
-    const mins = String(now.getMinutes()).padStart(2, '0');
-    const timeStr = `${hours}:${mins}`;
-    const newId = `m-${Date.now()}`;
-    const targetNames = payload.people.map((id) => MEMBER_MAP[id].shortName).join('と');
-
-    const newMoment: MomentItem = {
-      id: newId,
-      dayGroup: '今日',
-      daySubtitle: '12月28日',
-      time: timeStr,
-      fullDateLabel: `今日 · ${timeStr}`,
-      shortDate: '12月28日',
-      authorId: currentUserId,
-      authorName: currentUser.fullName,
-      authorAvatar: currentUser.avatar,
-      people: payload.people,
-      type: payload.type,
-      duration: payload.type === 'video' ? (payload.duration ?? '0:18') : undefined,
-      title: payload.caption.slice(0, 18) || '新しい思い出',
-      caption: payload.caption,
-      imageUrl: payload.imageUrl,
-      shareLink: `https://omohide.family/chen/m/${newId}`,
-      createdAt: Date.now(),
-    };
-
+  const handleMomentCreated = (newMoment: MomentItem, notifySubscribers: boolean) => {
     setMoments((prev) => [newMoment, ...prev]);
-
-    if (payload.notifySubscribers) {
-      const newNotif: NotificationItem = {
-        id: `n-${Date.now()}`,
-        momentId: newId,
-        authorName: currentUser.fullName,
-        authorAvatar: currentUser.avatar,
-        targetLabel: targetNames,
-        mediaLabel: payload.type === 'video' ? `動画（${newMoment.duration}）` : '写真',
-        timestampLabel: `今日 · ${timeStr}`,
-        thumbnailUrl: payload.imageUrl,
-        unread: true,
-      };
-      setNotifications((prev) => [newNotif, ...prev]);
+    if (notifySubscribers) {
+      const targetNames = newMoment.people
+        .map((id) => MEMBER_MAP[id]?.shortName ?? id)
+        .join('と');
       setToastBanner({
         title: `${currentUser.shortName}が${targetNames}の${
-          payload.type === 'video' ? '動画' : '写真'
+          newMoment.type === 'video' ? '動画' : '写真'
         }を追加しました`,
         subtitle: `登録済みの家族${activeSubscriberCount}人に通知を送信しました`,
       });
+      void api.getNotifications().then(setNotifications).catch(() => undefined);
     }
   };
 
-  const handleMarkAllRead = () => {
+  const handleMarkAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
+    try {
+      await api.markAllNotificationsRead();
+    } catch {
+      void api.getNotifications().then(setNotifications).catch(() => undefined);
+    }
   };
 
   const handleOpenNotification = (notif: NotificationItem) => {
     setNotifications((prev) =>
       prev.map((n) => (n.id === notif.id ? { ...n, unread: false } : n)),
     );
+    void api.markNotificationRead(notif.id).catch(() => undefined);
     setSelectedPeopleFilter([]);
     setScreen('timeline');
     if (notif.momentId) {
@@ -259,12 +242,24 @@ export default function App() {
     }
   };
 
-  const handleToggleSubscriber = (subscriberId: string) => {
+  const handleToggleSubscriber = async (subscriberId: string) => {
+    const current = subscribers.find((s) => s.id === subscriberId);
+    if (!current) return;
+    const nextEnabled = !current.enabled;
     setSubscribers((prev) =>
       prev.map((sub) =>
-        sub.id === subscriberId ? { ...sub, enabled: !sub.enabled } : sub,
+        sub.id === subscriberId ? { ...sub, enabled: nextEnabled } : sub,
       ),
     );
+    try {
+      await api.updateSubscriber(subscriberId, { enabled: nextEnabled });
+    } catch {
+      setSubscribers((prev) =>
+        prev.map((sub) =>
+          sub.id === subscriberId ? { ...sub, enabled: current.enabled } : sub,
+        ),
+      );
+    }
   };
 
   const handleNavigate = (nextScreen: ScreenId) => {
@@ -275,14 +270,41 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const handleLogin = (memberId: Exclude<MemberId, 'milo'>) => {
-    setCurrentUserId(memberId);
-    setScreen('timeline');
-    window.scrollTo({ top: 0 });
+  const handleLogout = async () => {
+    try {
+      await api.logout();
+    } catch {
+      // Proceed to clear client state even if request fails
+    }
+    setAuthenticated(false);
+    setNeedsOnboarding(false);
+    setMoments([]);
+    setNotifications([]);
+    setSubscribers([]);
+    setScreen('login');
   };
 
-  if (screen === 'login') {
-    return <LoginScreen onLogin={handleLogin} />;
+  if (authLoading) {
+    return (
+      <div className="min-h-screen w-full bg-light-surface text-light-on-surface flex items-center justify-center">
+        <p className="font-body text-body-md text-light-on-surface-variant">読み込み中...</p>
+      </div>
+    );
+  }
+
+  if (!authenticated) {
+    return (
+      <LoginScreen
+        needsOnboarding={needsOnboarding}
+        lineDisplayName={lineDisplayName}
+        authError={authError}
+        onJoinSuccess={() => {
+          window.history.replaceState({}, '', '/');
+          void bootstrap();
+        }}
+        onLogout={() => void handleLogout()}
+      />
+    );
   }
 
   const mobileNotificationsHeader = (
@@ -316,7 +338,7 @@ export default function App() {
         unreadCount={unreadCount}
         activeSubscriberCount={activeSubscriberCount}
         onNavigate={handleNavigate}
-        onLogout={() => setScreen('login')}
+        onLogout={() => void handleLogout()}
         mobileHeaderOverride={
           screen === 'notifications' ? mobileNotificationsHeader : undefined
         }
@@ -338,7 +360,7 @@ export default function App() {
             onDismissToast={() => setToastBanner(null)}
             onOpenMemberAlbum={handleOpenMemberAlbum}
             onOpenLightbox={handleOpenLightbox}
-            onShareMoments={handleShareMoments}
+            onShareMoments={(items) => void handleShareMoments(items)}
           />
         )}
 
@@ -348,9 +370,9 @@ export default function App() {
             activeMemberId={activeAlbumMemberId}
             subscribedAlbumIds={subscribedAlbumIds}
             onSelectMember={setActiveAlbumMemberId}
-            onToggleAlbumSubscription={handleToggleAlbumSubscription}
-            onShareAlbum={handleShareAlbum}
-            onShareMoments={handleShareMoments}
+            onToggleAlbumSubscription={(id) => void handleToggleAlbumSubscription(id)}
+            onShareAlbum={(member) => void handleShareAlbum(member)}
+            onShareMoments={(items) => void handleShareMoments(items)}
             onOpenLightbox={handleOpenLightbox}
           />
         )}
@@ -358,7 +380,7 @@ export default function App() {
         {screen === 'upload' && (
           <UploadMediaScreen
             activeSubscriberCount={activeSubscriberCount}
-            onPostMoment={handlePostMoment}
+            onMomentCreated={handleMomentCreated}
             onViewTimeline={() => {
               setSelectedPeopleFilter([]);
               handleNavigate('timeline');
@@ -371,10 +393,11 @@ export default function App() {
             currentUser={currentUser}
             notifications={notifications}
             subscribers={subscribers}
-            onMarkAllRead={handleMarkAllRead}
+            channels={channels}
+            onMarkAllRead={() => void handleMarkAllRead()}
             onOpenNotification={handleOpenNotification}
-            onToggleSubscriber={handleToggleSubscriber}
-            onLogout={() => setScreen('login')}
+            onToggleSubscriber={(id) => void handleToggleSubscriber(id)}
+            onLogout={() => void handleLogout()}
           />
         )}
       </AppShell>
@@ -392,7 +415,7 @@ export default function App() {
             prev ? { ...prev, index: nextIndex } : null,
           )
         }
-        onShareMoment={(moment) => handleShareMoments([moment])}
+        onShareMoment={(moment) => void handleShareMoments([moment])}
       />
     </>
   );

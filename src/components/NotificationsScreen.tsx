@@ -8,6 +8,7 @@ interface NotificationsScreenProps {
   currentUser: FamilyMember;
   notifications: NotificationItem[];
   subscribers: SubscriberDevice[];
+  channels?: { line_messaging: boolean; ntfy: boolean };
   onMarkAllRead: () => void;
   onOpenNotification: (notification: NotificationItem) => void;
   onToggleSubscriber: (subscriberId: string) => void;
@@ -18,6 +19,7 @@ export function NotificationsScreen({
   currentUser,
   notifications,
   subscribers,
+  channels,
   onMarkAllRead,
   onOpenNotification,
   onToggleSubscriber,
@@ -139,8 +141,30 @@ export function NotificationsScreen({
                 通知を受け取る家族
               </h2>
               <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
-                {FAMILY_NAME}の共有アカウントに登録された全員に、新しい写真や動画の追加時にポップアップ通知が届きます。
+                {FAMILY_NAME}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。
               </p>
+              {channels && (
+                <div className="flex items-center gap-gutter-xs flex-wrap pt-gutter-xs">
+                  <span
+                    className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm border ${
+                      channels.line_messaging
+                        ? 'bg-light-primary/10 text-light-primary border-light-primary/30'
+                        : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant'
+                    }`}
+                  >
+                    LINE通知: {channels.line_messaging ? '有効' : '未設定'}
+                  </span>
+                  <span
+                    className={`px-gutter-sm py-0.5 rounded-full font-label text-label-sm border ${
+                      channels.ntfy
+                        ? 'bg-light-primary/10 text-light-primary border-light-primary/30'
+                        : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant'
+                    }`}
+                  >
+                    ntfy: {channels.ntfy ? '有効' : '未設定'}
+                  </span>
+                </div>
+              )}
             </div>
 
             <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md divide-y divide-light-outline-variant shadow-sm">

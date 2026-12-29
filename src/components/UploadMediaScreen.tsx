@@ -1,49 +1,51 @@
-import { useRef, useState } from 'react';
-import {
-  FAMILY_MEMBERS,
-  FAMILY_NAME,
-  UPLOAD_PRESET_MEDIA,
-} from '../data/keepsakeData';
-import type { MediaType, MemberId } from '../types';
+import { useEffect, useRef, useState } from 'react';
+import { api, uploadBlobWithProgress } from '../api/client';
+import { FAMILY_MEMBERS, FAMILY_NAME } from '../data/keepsakeData';
+import type { MediaType, MemberId, MomentItem } from '../types';
+import { createMediaThumbnail } from '../utils/media';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
 
 interface MediaCandidate {
   id: string;
-  src: string;
+  file: File;
+  previewUrl: string;
   alt: string;
   type: MediaType;
-  duration?: string;
 }
 
 interface UploadMediaScreenProps {
   activeSubscriberCount: number;
-  onPostMoment: (payload: {
-    imageUrl: string;
-    type: MediaType;
-    duration?: string;
-    people: MemberId[];
-    caption: string;
-    notifySubscribers: boolean;
-  }) => void;
+  onMomentCreated: (moment: MomentItem, notifySubscribers: boolean) => void;
   onViewTimeline: () => void;
 }
 
 export function UploadMediaScreen({
   activeSubscriberCount,
-  onPostMoment,
+  onMomentCreated,
   onViewTimeline,
 }: UploadMediaScreenProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const [candidates, setCandidates] = useState<MediaCandidate[]>(UPLOAD_PRESET_MEDIA);
-  const [selectedId, setSelectedId] = useState<string>(UPLOAD_PRESET_MEDIA[0].id);
+  const [candidates, setCandidates] = useState<MediaCandidate[]>([]);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [taggedPeople, setTaggedPeople] = useState<MemberId[]>(['milo']);
-  const [caption, setCaption] = useState('ラグの上で朝の陽だまりを見つけたミロ。');
+  const [caption, setCaption] = useState('');
   const [notifySubscribers, setNotifySubscribers] = useState(true);
+  const [uploading, setUploading] = useState(false);
+  const [progress, setProgress] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [showSuccessToast, setShowSuccessToast] = useState(false);
 
   const selectedMedia =
-    candidates.find((c) => c.id === selectedId) ?? candidates[0];
+    candidates.find((c) => c.id === selectedId) ?? candidates[0] ?? null;
+
+  useEffect(() => {
+    return () => {
+      for (const item of candidates) {
+        URL.revokeObjectURL(item.previewUrl);
+      }
+    };
+  }, [candidates]);
 
   const togglePerson = (personId: MemberId) => {
     setTaggedPeople((prev) =>
@@ -57,42 +59,66 @@ export function UploadMediaScreen({
     const files = Array.from(e.target.files ?? []);
     if (files.length === 0) return;
 
-    files.forEach((file, index) => {
-      const isVideo = file.type.startsWith('video/');
-      const reader = new FileReader();
-      reader.onload = () => {
-        if (typeof reader.result !== 'string') return;
-        const newId = `local-${Date.now()}-${index}`;
-        const nextItem: MediaCandidate = {
-          id: newId,
-          src: reader.result,
-          alt: file.name,
-          type: isVideo ? 'video' : 'photo',
-          duration: isVideo ? '0:15' : undefined,
-        };
-        setCandidates((prev) => [nextItem, ...prev].slice(0, 7));
-        if (index === 0) {
-          setSelectedId(newId);
-        }
-      };
-      reader.readAsDataURL(file);
-    });
+    const added: MediaCandidate[] = files.map((file, index) => ({
+      id: `local-${Date.now()}-${index}`,
+      file,
+      previewUrl: URL.createObjectURL(file),
+      alt: file.name,
+      type: file.type.startsWith('video/') ? 'video' : 'photo',
+    }));
 
+    setCandidates((prev) => [...added, ...prev].slice(0, 10));
+    setSelectedId(added[0].id);
+    setErrorMsg(null);
     e.target.value = '';
   };
 
-  const handleSubmit = () => {
-    const people: MemberId[] = taggedPeople.length > 0 ? taggedPeople : ['milo'];
-    onPostMoment({
-      imageUrl: selectedMedia.src,
-      type: selectedMedia.type,
-      duration: selectedMedia.duration,
-      people,
-      caption: caption.trim() || '新しい思い出を追加しました。',
-      notifySubscribers,
-    });
-    setShowSuccessToast(true);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+  const handleSubmit = async () => {
+    if (!selectedMedia || uploading) return;
+    setUploading(true);
+    setProgress(5);
+    setErrorMsg(null);
+
+    try {
+      const prepared = await createMediaThumbnail(selectedMedia.file);
+      const init = await api.initUpload({
+        mime_type: selectedMedia.file.type || 'application/octet-stream',
+        thumb_mime_type: prepared.blob ? 'image/webp' : undefined,
+        media_type: selectedMedia.type,
+        size_bytes: selectedMedia.file.size,
+      });
+
+      await uploadBlobWithProgress(
+        init.media,
+        selectedMedia.file,
+        selectedMedia.file.type || 'application/octet-stream',
+        (pct) => setProgress(Math.max(10, Math.round(pct * 0.85))),
+      );
+
+      if (prepared.blob && init.thumb) {
+        await uploadBlobWithProgress(init.thumb, prepared.blob, 'image/webp');
+      }
+
+      setProgress(95);
+      const people: MemberId[] = taggedPeople.length > 0 ? taggedPeople : ['milo'];
+      const created = await api.commitMoment({
+        upload_id: init.upload_id,
+        duration_sec: prepared.durationSec,
+        people,
+        caption: caption.trim() || '新しい思い出を追加しました。',
+        notify_subscribers: notifySubscribers,
+      });
+
+      onMomentCreated(created, notifySubscribers);
+      setCaption('');
+      setProgress(100);
+      setShowSuccessToast(true);
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : 'アップロードに失敗しました。');
+    } finally {
+      setUploading(false);
+    }
   };
 
   return (
@@ -161,28 +187,28 @@ export function UploadMediaScreen({
           className="lg:col-span-6 w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-md shadow-sm flex flex-col gap-gutter-md"
           aria-label="選択した写真と動画"
         >
-          <div className="relative w-full aspect-[4/3] rounded bg-light-surface-container overflow-hidden">
-            {selectedMedia.type === 'video' &&
-            selectedMedia.src.startsWith('data:video/') ? (
+          <div className="relative w-full aspect-[4/3] rounded bg-light-surface-container overflow-hidden flex items-center justify-center">
+            {!selectedMedia ? (
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="flex flex-col items-center gap-gutter-sm text-light-on-surface-variant hover:text-light-primary transition-colors"
+              >
+                <Icon name="add_photo_alternate" size={36} className="text-light-primary" />
+                <span className="font-label text-label-md">写真や動画を選択</span>
+              </button>
+            ) : selectedMedia.type === 'video' ? (
               <video
-                src={selectedMedia.src}
+                src={selectedMedia.previewUrl}
                 controls
                 className="w-full h-full object-cover"
               />
             ) : (
               <SafeImage
-                src={selectedMedia.src}
+                src={selectedMedia.previewUrl}
                 alt={selectedMedia.alt}
                 className="w-full h-full object-cover"
               />
-            )}
-            {selectedMedia.type === 'video' && (
-              <div className="absolute bottom-gutter-sm right-gutter-sm inline-flex items-center gap-gutter-xs px-gutter-sm py-gutter-xs rounded-full bg-light-inverse-surface text-light-inverse-on-surface">
-                <Icon name="videocam" size={16} filled />
-                <span className="font-mono text-mono-sm tabular-nums">
-                  {selectedMedia.duration ?? '0:18'}
-                </span>
-              </div>
             )}
           </div>
 
@@ -197,7 +223,7 @@ export function UploadMediaScreen({
 
           <div className="grid grid-cols-4 gap-gutter-sm items-center">
             {candidates.slice(0, 3).map((item) => {
-              const active = item.id === selectedMedia.id;
+              const active = selectedMedia?.id === item.id;
               return (
                 <button
                   key={item.id}
@@ -209,11 +235,19 @@ export function UploadMediaScreen({
                       : 'border border-light-outline-variant hover:border-light-primary/60'
                   }`}
                 >
-                  <SafeImage
-                    src={item.src}
-                    alt={item.alt}
-                    className="w-full h-full object-cover"
-                  />
+                  {item.type === 'video' ? (
+                    <video
+                      src={item.previewUrl}
+                      muted
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <SafeImage
+                      src={item.previewUrl}
+                      alt={item.alt}
+                      className="w-full h-full object-cover"
+                    />
+                  )}
                   {item.type === 'video' && (
                     <span className="absolute bottom-gutter-xs right-gutter-xs bg-light-inverse-surface text-light-inverse-on-surface rounded-full p-0.5 flex items-center justify-center">
                       <Icon name="play_arrow" size={12} filled />
@@ -335,14 +369,30 @@ export function UploadMediaScreen({
             </button>
           </section>
 
+          {errorMsg && (
+            <p role="alert" className="font-body text-body-sm text-light-error">
+              {errorMsg}
+            </p>
+          )}
+
+          {uploading && (
+            <div className="w-full bg-light-surface-container-low rounded-full h-2 overflow-hidden">
+              <div
+                className="bg-light-primary h-full transition-all duration-200"
+                style={{ width: `${progress}%` }}
+              />
+            </div>
+          )}
+
           {/* Primary Submit Button */}
           <button
             type="button"
+            disabled={!selectedMedia || uploading}
             onClick={handleSubmit}
-            className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+            className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
           >
             <Icon name="publish" size={20} />
-            <span>タイムラインに投稿</span>
+            <span>{uploading ? `アップロード中... ${progress}%` : 'タイムラインに投稿'}</span>
           </button>
         </div>
       </div>

@@ -35,6 +35,7 @@ export interface MomentItem {
   title: string;
   caption: string;
   imageUrl: string;
+  mediaUrl?: string;
   shareLink: string;
   createdAt: number;
 }
@@ -57,6 +58,8 @@ export interface SubscriberDevice {
   roleLabel: string;
   avatar: string;
   enabled: boolean;
+  notifyLine?: boolean;
+  notifyNtfy?: boolean;
 }
 
 export interface ShareSheetPayload {

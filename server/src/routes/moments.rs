@@ -1,0 +1,623 @@
+use std::collections::HashMap;
+
+use axum::{
+    Json,
+    body::Bytes,
+    extract::{Path, Query, State},
+};
+use chrono::{Datelike, Utc};
+use serde::{Deserialize, Serialize};
+use uuid::Uuid;
+
+use crate::{
+    auth::session::AuthMember,
+    db::{self, MomentRow, UploadRow},
+    error::AppError,
+    notify::{MomentCreatedEvent, NotifyTargets},
+    state::AppState,
+    storage::{UploadHint, UploadTarget},
+};
+
+#[derive(Debug, Serialize)]
+pub struct MemberDto {
+    pub id: String,
+    pub short_name: String,
+    pub full_name: String,
+    pub email: String,
+    pub avatar: String,
+    pub cover_image: String,
+    pub album_link: String,
+    pub photo_count: i64,
+    pub video_count: i64,
+    pub can_login: bool,
+    pub subscribed: bool,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FamilyResponse {
+    pub family_name: String,
+    pub storage_backend: String,
+    pub members: Vec<MemberDto>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct MomentDto {
+    pub id: String,
+    pub author_id: String,
+    pub author_name: String,
+    pub author_avatar: String,
+    pub people: Vec<String>,
+    #[serde(rename = "type")]
+    pub media_type: String,
+    pub duration_sec: Option<i64>,
+    pub title: String,
+    pub caption: String,
+    pub image_url: String,
+    pub media_url: String,
+    pub captured_at: i64,
+    pub created_at: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct ListMomentsQuery {
+    pub person: Option<String>,
+    #[serde(rename = "type")]
+    pub media_type: Option<String>,
+    pub limit: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct InitUploadRequest {
+    pub mime_type: String,
+    pub thumb_mime_type: Option<String>,
+    pub media_type: String,
+    pub size_bytes: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct InitUploadResponse {
+    pub upload_id: String,
+    pub backend: String,
+    pub media: UploadTarget,
+    pub thumb: Option<UploadTarget>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CommitMomentRequest {
+    pub upload_id: String,
+    pub duration_sec: Option<i64>,
+    pub people: Vec<String>,
+    pub caption: String,
+    pub notify_subscribers: bool,
+    pub captured_at: Option<i64>,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SubscriptionToggleRequest {
+    pub enabled: bool,
+}
+
+pub async fn get_family(
+    State(state): State<AppState>,
+    auth: AuthMember,
+) -> Result<Json<FamilyResponse>, AppError> {
+    let members = db::list_members(&state.db).await?;
+
+    let counts: Vec<(String, String, i64)> = sqlx::query_as(
+        "SELECT mp.member_id, m.media_type, COUNT(*)
+         FROM moment_people mp
+         JOIN moments m ON m.id = mp.moment_id
+         GROUP BY mp.member_id, m.media_type",
+    )
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut photo_counts: HashMap<String, i64> = HashMap::new();
+    let mut video_counts: HashMap<String, i64> = HashMap::new();
+    for (member_id, media_type, count) in counts {
+        if media_type == "video" {
+            *video_counts.entry(member_id).or_default() += count;
+        } else {
+            *photo_counts.entry(member_id).or_default() += count;
+        }
+    }
+
+    let subs: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT album_member_id, enabled FROM album_subscriptions WHERE subscriber_member_id = ?",
+    )
+    .bind(&auth.member.id)
+    .fetch_all(&state.db)
+    .await?;
+    let sub_map: HashMap<String, bool> = subs
+        .into_iter()
+        .map(|(k, v)| (k, v != 0))
+        .collect();
+
+    let member_dtos = members
+        .into_iter()
+        .map(|m| {
+            let subscribed = sub_map.get(&m.id).copied().unwrap_or(true);
+            let album_link = format!("{}/?album={}", state.config.frontend_origin, m.id);
+            MemberDto {
+                photo_count: photo_counts.get(&m.id).copied().unwrap_or(0),
+                video_count: video_counts.get(&m.id).copied().unwrap_or(0),
+                subscribed,
+                album_link,
+                avatar: m.avatar_url.clone(),
+                cover_image: if m.cover_url.is_empty() {
+                    m.avatar_url
+                } else {
+                    m.cover_url
+                },
+                can_login: m.can_login != 0,
+                id: m.id,
+                short_name: m.short_name,
+                full_name: m.full_name,
+                email: m.email,
+            }
+        })
+        .collect();
+
+    Ok(Json(FamilyResponse {
+        family_name: state.config.family_name.clone(),
+        storage_backend: state.config.storage_backend.as_str().to_string(),
+        members: member_dtos,
+    }))
+}
+
+pub async fn list_moments(
+    State(state): State<AppState>,
+    _auth: AuthMember,
+    Query(query): Query<ListMomentsQuery>,
+) -> Result<Json<Vec<MomentDto>>, AppError> {
+    let limit = query.limit.unwrap_or(100).clamp(1, 200);
+    let rows = sqlx::query_as::<_, MomentRow>(
+        "SELECT * FROM moments ORDER BY created_at DESC LIMIT ?",
+    )
+    .bind(limit)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut dtos = hydrate_moments(&state, rows).await?;
+
+    if let Some(person) = query.person.as_deref()
+        && !person.is_empty()
+    {
+        dtos.retain(|m| m.people.iter().any(|p| p == person));
+    }
+    if let Some(mt) = query.media_type.as_deref()
+        && (mt == "photo" || mt == "video")
+    {
+        dtos.retain(|m| m.media_type == mt);
+    }
+
+    Ok(Json(dtos))
+}
+
+pub async fn get_album(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Path(member_id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let _member = db::get_member_by_id(&state.db, &member_id)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Album member not found".into()))?;
+
+    let rows = sqlx::query_as::<_, MomentRow>(
+        "SELECT m.* FROM moments m
+         JOIN moment_people mp ON mp.moment_id = m.id
+         WHERE mp.member_id = ?
+         ORDER BY m.created_at DESC",
+    )
+    .bind(&member_id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let sub: Option<(i64,)> = sqlx::query_as(
+        "SELECT enabled FROM album_subscriptions WHERE subscriber_member_id = ? AND album_member_id = ?",
+    )
+    .bind(&auth.member.id)
+    .bind(&member_id)
+    .fetch_optional(&state.db)
+    .await?;
+
+    let moments = hydrate_moments(&state, rows).await?;
+    Ok(Json(serde_json::json!({
+        "member_id": member_id,
+        "subscribed": sub.map(|(e,)| e != 0).unwrap_or(true),
+        "moments": moments,
+    })))
+}
+
+pub async fn toggle_album_subscription(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Path(member_id): Path<String>,
+    Json(req): Json<SubscriptionToggleRequest>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    sqlx::query(
+        "INSERT INTO album_subscriptions (subscriber_member_id, album_member_id, enabled)
+         VALUES (?, ?, ?)
+         ON CONFLICT(subscriber_member_id, album_member_id)
+         DO UPDATE SET enabled = excluded.enabled",
+    )
+    .bind(&auth.member.id)
+    .bind(&member_id)
+    .bind(if req.enabled { 1i64 } else { 0i64 })
+    .execute(&state.db)
+    .await?;
+
+    Ok(Json(serde_json::json!({ "ok": true, "enabled": req.enabled })))
+}
+
+pub async fn init_upload(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Json(req): Json<InitUploadRequest>,
+) -> Result<Json<InitUploadResponse>, AppError> {
+    if req.media_type != "photo" && req.media_type != "video" {
+        return Err(AppError::BadRequest("media_type must be 'photo' or 'video'".into()));
+    }
+
+    let upload_id = format!("u-{}", Uuid::new_v4().simple());
+    let now = Utc::now();
+    let ext = ext_from_mime(&req.mime_type);
+    let object_key = format!("{:04}-{:02}/{upload_id}.{ext}", now.year(), now.month());
+
+    let (thumb_key, thumb_mime) = if let Some(tm) = req.thumb_mime_type.as_deref() {
+        let t_ext = ext_from_mime(tm);
+        (
+            Some(format!("{:04}-{:02}/thumbs/{upload_id}.{t_ext}", now.year(), now.month())),
+            Some(tm.to_string()),
+        )
+    } else {
+        (None, None)
+    };
+
+    let backend = state.storage.backend_kind();
+    let media_target = state
+        .storage
+        .prepare_upload(&upload_id, &object_key, &req.mime_type, false)
+        .await?;
+    let thumb_target = match (&thumb_key, &thumb_mime) {
+        (Some(k), Some(m)) => Some(state.storage.prepare_upload(&upload_id, k, m, true).await?),
+        _ => None,
+    };
+
+    sqlx::query(
+        "INSERT INTO uploads (id, member_id, backend, object_key, thumb_object_key, mime_type, thumb_mime_type, size_bytes, media_type, status, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?)",
+    )
+    .bind(&upload_id)
+    .bind(&auth.member.id)
+    .bind(backend.as_str())
+    .bind(&object_key)
+    .bind(&thumb_key)
+    .bind(&req.mime_type)
+    .bind(&thumb_mime)
+    .bind(req.size_bytes.unwrap_or(0))
+    .bind(&req.media_type)
+    .bind(now.timestamp())
+    .execute(&state.db)
+    .await?;
+
+    Ok(Json(InitUploadResponse {
+        upload_id,
+        backend: backend.as_str().to_string(),
+        media: media_target,
+        thumb: thumb_target,
+    }))
+}
+
+pub async fn upload_proxy_content(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Path(upload_id): Path<String>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let upload = load_owned_upload(&state, &upload_id, &auth.member.id).await?;
+    let stored_key = state
+        .storage
+        .put_object_bytes(
+            &UploadHint {
+                object_key: upload.object_key,
+                mime_type: upload.mime_type,
+            },
+            body,
+        )
+        .await?;
+
+    sqlx::query("UPDATE uploads SET object_key = ?, status = 'uploaded' WHERE id = ?")
+        .bind(&stored_key)
+        .bind(&upload_id)
+        .execute(&state.db)
+        .await?;
+
+    Ok(Json(serde_json::json!({ "ok": true, "object_key": stored_key })))
+}
+
+pub async fn upload_proxy_thumb(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Path(upload_id): Path<String>,
+    body: Bytes,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let upload = load_owned_upload(&state, &upload_id, &auth.member.id).await?;
+    let thumb_key = upload
+        .thumb_object_key
+        .ok_or_else(|| AppError::BadRequest("No thumbnail reserved for this upload".into()))?;
+    let thumb_mime = upload
+        .thumb_mime_type
+        .unwrap_or_else(|| "image/webp".to_string());
+
+    let stored_key = state
+        .storage
+        .put_object_bytes(
+            &UploadHint {
+                object_key: thumb_key,
+                mime_type: thumb_mime,
+            },
+            body,
+        )
+        .await?;
+
+    sqlx::query("UPDATE uploads SET thumb_object_key = ? WHERE id = ?")
+        .bind(&stored_key)
+        .bind(&upload_id)
+        .execute(&state.db)
+        .await?;
+
+    Ok(Json(serde_json::json!({ "ok": true, "thumb_object_key": stored_key })))
+}
+
+pub async fn commit_moment(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Json(req): Json<CommitMomentRequest>,
+) -> Result<Json<MomentDto>, AppError> {
+    let upload = load_owned_upload(&state, &req.upload_id, &auth.member.id).await?;
+    if upload.status == "committed" {
+        return Err(AppError::BadRequest("Upload already committed".into()));
+    }
+
+    let now = Utc::now().timestamp();
+    let moment_id = format!("m-{}", Uuid::new_v4().simple());
+    let caption = req.caption.trim().to_string();
+    let title: String = if caption.is_empty() {
+        "新しい思い出".to_string()
+    } else {
+        caption.chars().take(18).collect()
+    };
+
+    let people: Vec<String> = if req.people.is_empty() {
+        vec![auth.member.id.clone()]
+    } else {
+        req.people
+    };
+
+    sqlx::query(
+        "INSERT INTO moments (id, author_id, media_type, duration_sec, title, caption, storage_backend, object_key, thumb_object_key, mime_type, captured_at, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&moment_id)
+    .bind(&auth.member.id)
+    .bind(&upload.media_type)
+    .bind(req.duration_sec)
+    .bind(&title)
+    .bind(&caption)
+    .bind(&upload.backend)
+    .bind(&upload.object_key)
+    .bind(&upload.thumb_object_key)
+    .bind(&upload.mime_type)
+    .bind(req.captured_at.unwrap_or(now))
+    .bind(now)
+    .execute(&state.db)
+    .await?;
+
+    for person_id in &people {
+        sqlx::query(
+            "INSERT OR IGNORE INTO moment_people (moment_id, member_id) VALUES (?, ?)",
+        )
+        .bind(&moment_id)
+        .bind(person_id)
+        .execute(&state.db)
+        .await?;
+    }
+
+    sqlx::query("UPDATE uploads SET status = 'committed' WHERE id = ?")
+        .bind(&upload.id)
+        .execute(&state.db)
+        .await?;
+
+    if req.notify_subscribers {
+        create_and_dispatch_notifications(&state, &auth, &moment_id, &upload.media_type, req.duration_sec, &people, &caption).await?;
+    }
+
+    let row = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
+        .bind(&moment_id)
+        .fetch_one(&state.db)
+        .await?;
+    let mut hydrated = hydrate_moments(&state, vec![row]).await?;
+    Ok(Json(hydrated.pop().unwrap()))
+}
+
+pub async fn delete_moment(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Path(moment_id): Path<String>,
+) -> Result<Json<serde_json::Value>, AppError> {
+    let moment = sqlx::query_as::<_, MomentRow>("SELECT * FROM moments WHERE id = ?")
+        .bind(&moment_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Moment not found".into()))?;
+
+    if moment.author_id != auth.member.id && auth.member.role != "owner" {
+        return Err(AppError::Forbidden("Only author or owner can delete".into()));
+    }
+
+    let _ = state.storage.delete_object(&moment.object_key).await;
+    if let Some(thumb) = &moment.thumb_object_key {
+        let _ = state.storage.delete_object(thumb).await;
+    }
+
+    sqlx::query("DELETE FROM moments WHERE id = ?")
+        .bind(&moment_id)
+        .execute(&state.db)
+        .await?;
+
+    Ok(Json(serde_json::json!({ "ok": true })))
+}
+
+async fn create_and_dispatch_notifications(
+    state: &AppState,
+    auth: &AuthMember,
+    moment_id: &str,
+    media_type: &str,
+    duration_sec: Option<i64>,
+    people: &[String],
+    caption: &str,
+) -> Result<(), AppError> {
+    let members = db::list_members(&state.db).await?;
+    let name_map: HashMap<&str, &str> = members
+        .iter()
+        .map(|m| (m.id.as_str(), m.short_name.as_str()))
+        .collect();
+
+    let target_label = people
+        .iter()
+        .filter_map(|id| name_map.get(id.as_str()).copied())
+        .collect::<Vec<_>>()
+        .join("と");
+    let media_label = if media_type == "video" {
+        let secs = duration_sec.unwrap_or(0).max(0);
+        format!("動画（{}:{:02}）", secs / 60, secs % 60)
+    } else {
+        "写真".to_string()
+    };
+
+    let notif_id = format!("n-{}", Uuid::new_v4().simple());
+    let thumb_url = format!("{}/api/media/{moment_id}?variant=thumb", state.config.api_base_url);
+    sqlx::query(
+        "INSERT INTO notifications (id, moment_id, author_id, target_label, media_label, thumbnail_url, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&notif_id)
+    .bind(moment_id)
+    .bind(&auth.member.id)
+    .bind(&target_label)
+    .bind(&media_label)
+    .bind(&thumb_url)
+    .bind(Utc::now().timestamp())
+    .execute(&state.db)
+    .await?;
+
+    // Collect subscribed LINE recipients and whether ntfy is desired.
+    let settings: Vec<(Option<String>, i64, i64, i64)> = sqlx::query_as(
+        "SELECT m.line_user_id, s.enabled, s.notify_line, s.notify_ntfy
+         FROM subscriber_settings s
+         JOIN members m ON m.id = s.member_id
+         WHERE s.enabled = 1 AND m.id != ?",
+    )
+    .bind(&auth.member.id)
+    .fetch_all(&state.db)
+    .await?;
+
+    let mut line_user_ids = Vec::new();
+    let mut send_ntfy = false;
+    for (line_id, enabled, notify_line, notify_ntfy) in settings {
+        if enabled != 0 && notify_line != 0
+            && let Some(uid) = line_id
+        {
+            line_user_ids.push(uid);
+        }
+        if enabled != 0 && notify_ntfy != 0 {
+            send_ntfy = true;
+        }
+    }
+
+    let event = MomentCreatedEvent {
+        moment_id: moment_id.to_string(),
+        author_name: auth.member.full_name.clone(),
+        target_label,
+        media_label,
+        is_video: media_type == "video",
+        caption: caption.to_string(),
+        deep_link: format!("{}/?moment={moment_id}", state.config.frontend_origin),
+    };
+
+    state.notifier.spawn_send(
+        event,
+        NotifyTargets {
+            line_user_ids,
+            send_ntfy,
+        },
+    );
+
+    Ok(())
+}
+
+async fn load_owned_upload(
+    state: &AppState,
+    upload_id: &str,
+    member_id: &str,
+) -> Result<UploadRow, AppError> {
+    let upload = sqlx::query_as::<_, UploadRow>("SELECT * FROM uploads WHERE id = ?")
+        .bind(upload_id)
+        .fetch_optional(&state.db)
+        .await?
+        .ok_or_else(|| AppError::NotFound("Upload not found".into()))?;
+    if upload.member_id != member_id {
+        return Err(AppError::Forbidden("Upload belongs to another member".into()));
+    }
+    Ok(upload)
+}
+
+pub async fn hydrate_moments(state: &AppState, rows: Vec<MomentRow>) -> Result<Vec<MomentDto>, AppError> {
+    if rows.is_empty() {
+        return Ok(Vec::new());
+    }
+    let members = db::list_members(&state.db).await?;
+    let member_map: HashMap<String, _> = members.into_iter().map(|m| (m.id.clone(), m)).collect();
+
+    let mut result = Vec::with_capacity(rows.len());
+    for row in rows {
+        let people: Vec<(String,)> =
+            sqlx::query_as("SELECT member_id FROM moment_people WHERE moment_id = ?")
+                .bind(&row.id)
+                .fetch_all(&state.db)
+                .await?;
+        let author = member_map.get(&row.author_id);
+        let api = &state.config.api_base_url;
+        result.push(MomentDto {
+            id: row.id.clone(),
+            author_id: row.author_id,
+            author_name: author.map(|m| m.full_name.clone()).unwrap_or_default(),
+            author_avatar: author.map(|m| m.avatar_url.clone()).unwrap_or_default(),
+            people: people.into_iter().map(|(id,)| id).collect(),
+            media_type: row.media_type,
+            duration_sec: row.duration_sec,
+            title: row.title,
+            caption: row.caption,
+            image_url: format!("{api}/api/media/{}?variant=thumb", row.id),
+            media_url: format!("{api}/api/media/{}", row.id),
+            captured_at: row.captured_at,
+            created_at: row.created_at,
+        });
+    }
+    Ok(result)
+}
+
+fn ext_from_mime(mime: &str) -> &'static str {
+    match mime.trim().to_ascii_lowercase().as_str() {
+        "image/jpeg" | "image/jpg" => "jpg",
+        "image/png" => "png",
+        "image/webp" => "webp",
+        "image/heic" => "heic",
+        "image/gif" => "gif",
+        "video/mp4" => "mp4",
+        "video/quicktime" => "mov",
+        "video/webm" => "webm",
+        _ => "bin",
+    }
+}

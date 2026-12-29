@@ -116,13 +116,24 @@ export function MediaLightboxModal({
 
       {/* Center Media Stage */}
       <div className="relative flex-1 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
-        <SafeImage
-          src={activeItem.imageUrl}
-          alt={activeItem.title}
-          className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md"
-        />
+        {activeItem.type === 'video' && activeItem.mediaUrl ? (
+          <video
+            key={activeItem.id}
+            src={activeItem.mediaUrl}
+            poster={activeItem.imageUrl}
+            controls
+            playsInline
+            className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md bg-black"
+          />
+        ) : (
+          <SafeImage
+            src={activeItem.mediaUrl ?? activeItem.imageUrl}
+            alt={activeItem.title}
+            className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md"
+          />
+        )}
 
-        {activeItem.type === 'video' && (
+        {activeItem.type === 'video' && !activeItem.mediaUrl && (
           <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
             <button
               type="button"
