@@ -51,9 +51,9 @@ export function ShareSheetModal({ payload, onClose }: ShareSheetModalProps) {
             type="button"
             onClick={onClose}
             aria-label="共有シートを閉じる"
-            className="inline-flex items-center justify-center w-9 h-9 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            className="inline-flex items-center justify-center w-11 h-11 rounded-full bg-light-surface-container-low text-light-on-surface-variant hover:text-light-on-surface hover:bg-light-surface-container transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
           >
-            <Icon name="close" size={18} />
+            <Icon name="close" size={22} />
           </button>
         </div>
 
@@ -101,9 +101,9 @@ export function ShareSheetModal({ payload, onClose }: ShareSheetModalProps) {
             <button
               type="button"
               onClick={() => void handleCopy(link)}
-              className="shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md hover:border-light-primary transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              className="shrink-0 inline-flex items-center gap-gutter-xs h-11 px-gutter-lg rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md hover:border-light-primary transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
             >
-              <Icon name={copied === true ? 'check' : 'content_copy'} size={16} />
+              <Icon name={copied === true ? 'check' : 'content_copy'} size={18} />
               <span>{copied === true ? 'コピーしました' : 'コピー'}</span>
             </button>
           </div>

@@ -4,6 +4,7 @@ import type { MemberId } from '../types';
 import { countLabel, notificationLabel, sendProgress } from '../upload/labels';
 import { MAX_BATCH, type UploadItem, type UploadQueue } from '../upload/queue';
 import { useQueueState } from '../upload/useUploadQueue';
+import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
 import { PersonChip } from './PersonChip';
 import { SkippedFiles } from './SkippedFiles';
@@ -17,7 +18,7 @@ interface UploadMediaScreenProps {
 }
 
 const textButton =
-  'inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-sm rounded-full font-label text-label-md whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
+  'inline-flex items-center gap-gutter-xs h-11 px-gutter-md rounded-full font-label text-label-md whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary';
 
 export function UploadMediaScreen({
   queue,
@@ -105,7 +106,7 @@ export function UploadMediaScreen({
             <button
               type="button"
               onClick={onViewTimeline}
-              className="font-label text-label-md text-light-inverse-primary hover:underline whitespace-nowrap"
+              className="font-label text-label-md tap text-light-inverse-primary hover:underline whitespace-nowrap"
             >
               見る
             </button>
@@ -113,7 +114,7 @@ export function UploadMediaScreen({
               type="button"
               onClick={() => queue.dismissResult()}
               aria-label="通知を閉じる"
-              className="inline-flex items-center justify-center w-8 h-8 rounded-full hover:bg-light-inverse-on-surface/15 text-light-inverse-on-surface shrink-0 transition-colors"
+              className="tap inline-flex items-center justify-center w-8 h-8 rounded-full hover:bg-light-inverse-on-surface/15 text-light-inverse-on-surface shrink-0 transition-colors"
             >
               <Icon name="close" size={18} />
             </button>
@@ -127,7 +128,7 @@ export function UploadMediaScreen({
         </h2>
         <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
           {items.length === 0
-            ? `${familyName}のタイムラインに共有する動画や写真を選びましょう。一度に${MAX_BATCH}件まで選べます。`
+            ? `${familyName}のみんなに見せたい動画や写真を選びましょう。まとめて${MAX_BATCH}件まで選べます。`
             : '選んだものは、すぐに送り始めます。その間に、写っている人を選びましょう。'}
         </p>
       </section>
@@ -156,11 +157,13 @@ export function UploadMediaScreen({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          className="w-full aspect-[4/3] lg:aspect-[3/1] rounded-md border border-dashed border-light-outline bg-light-surface-container-lowest hover:bg-light-surface-container-low flex flex-col items-center justify-center gap-gutter-sm text-light-on-surface-variant transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+          className="group w-full py-section rounded-lg bg-light-surface-container-lowest shadow-sm flex flex-col items-center justify-center gap-gutter-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
         >
-          <Icon name="add_photo_alternate" size={40} className="text-light-primary" />
-          <span className="font-label text-label-lg">動画や写真を選ぶ</span>
-          <span className="font-body text-body-sm">まとめて選べます</span>
+          <FamilyPrints arrangement="trio" className="w-60" />
+          <span className="inline-flex items-center gap-gutter-sm h-14 px-gutter-xl rounded-full bg-light-primary text-light-on-primary font-label text-[17px] font-bold group-hover:bg-light-primary-container transition-colors">
+            <Icon name="add_photo_alternate" size={24} />
+            動画や写真を選ぶ
+          </span>
         </button>
       ) : (
         <>
@@ -189,22 +192,22 @@ export function UploadMediaScreen({
                   filled={notify}
                   className={notify ? 'text-light-primary' : 'text-light-outline'}
                 />
-                登録済みの家族に、まとめて1回だけ通知
+                家族に1回だけ知らせる
               </span>
               <button
                 type="button"
                 role="switch"
                 aria-checked={notify}
-                aria-label="登録済みの家族に通知する"
+                aria-label="家族に1回だけ知らせる"
                 disabled={posting}
                 onClick={() => queue.setNotify(!notify)}
-                className={`w-11 h-6 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+                className={`tap w-12 h-7 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 disabled:opacity-60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
                   notify
                     ? 'bg-light-primary justify-end'
                     : 'bg-light-outline-variant justify-start'
                 }`}
               >
-                <span className="w-4 h-4 rounded-full bg-light-on-primary block" />
+                <span className="w-5 h-5 rounded-full bg-light-on-primary block" />
               </button>
             </div>
           </section>
@@ -276,7 +279,7 @@ export function UploadMediaScreen({
                             !allTagged,
                           )
                         }
-                        className={`${textButton} shrink-0 py-gutter-xs border border-light-primary text-light-primary hover:bg-light-surface-container-low`}
+                        className={`${textButton} shrink-0 border border-light-primary text-light-primary hover:bg-light-surface-container-low`}
                       >
                         {allTagged ? '全部はずす' : '全部に付ける'}
                       </button>
@@ -324,7 +327,7 @@ export function UploadMediaScreen({
                 <button
                   type="button"
                   onClick={() => queue.retry()}
-                  className={`${textButton} shrink-0 py-gutter-xs border border-light-error text-light-error`}
+                  className={`${textButton} shrink-0 border border-light-error text-light-error`}
                 >
                   もう一度送る
                 </button>
@@ -390,9 +393,9 @@ export function UploadMediaScreen({
                   setOpenId(null);
                   queue.post();
                 }}
-                className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+                className="w-full inline-flex items-center justify-center gap-gutter-sm h-14 px-gutter-xl rounded-full bg-light-primary text-light-on-primary font-label text-[17px] font-bold hover:bg-light-primary-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
               >
-                <Icon name="publish" size={20} />
+                <Icon name="publish" size={22} />
                 <span>{total}を投稿</span>
               </button>
             )}

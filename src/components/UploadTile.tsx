@@ -67,7 +67,7 @@ export const UploadTile = memo(function UploadTile({
       )}
 
       {item.takenAt && (
-        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-light-inverse-surface/75 text-light-inverse-on-surface font-mono text-[10px] leading-tight tabular-nums">
+        <span className="absolute top-1 left-1 px-1.5 py-0.5 rounded-full bg-light-inverse-surface/85 text-light-inverse-on-surface font-mono text-[11px] leading-tight tabular-nums">
           {shortDate(item.takenAt)}
         </span>
       )}
@@ -84,7 +84,7 @@ export const UploadTile = memo(function UploadTile({
         </span>
       )}
       {!tagging && item.status !== 'failed' && similarPost(item) && (
-        <span className="absolute top-6 left-1 px-1.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-[11px] leading-tight">
+        <span className="absolute top-7 left-1 px-1.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-label-sm">
           もうある？
         </span>
       )}
@@ -107,18 +107,18 @@ export const UploadTile = memo(function UploadTile({
               />
             ))}
             {people.length > 4 && (
-              <span className="w-6 h-6 rounded-full bg-light-inverse-surface text-light-inverse-on-surface text-[10px] flex items-center justify-center">
+              <span className="w-6 h-6 rounded-full bg-light-inverse-surface text-light-inverse-on-surface text-[11px] flex items-center justify-center">
                 +{people.length - 4}
               </span>
             )}
           </span>
         ) : (
-          <span className="px-1.5 py-0.5 rounded-full border border-dashed border-light-primary bg-light-surface-container-lowest/90 text-light-primary font-label text-[11px] leading-tight">
+          <span className="px-1.5 py-0.5 rounded-full border border-dashed border-light-primary bg-light-surface-container-lowest/90 text-light-primary font-label text-label-sm">
             だれ？
           </span>
         )}
         {isVideo && (
-          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-light-inverse-surface/85 text-light-inverse-on-surface font-mono text-[10px] leading-tight tabular-nums">
+          <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded-full bg-light-inverse-surface/85 text-light-inverse-on-surface font-mono text-[11px] leading-tight tabular-nums">
             <Icon name="play_arrow" size={12} filled />
             {item.durationSec !== undefined && durationLabel(item.durationSec)}
           </span>
