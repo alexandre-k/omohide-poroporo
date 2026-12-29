@@ -174,12 +174,12 @@ async fn strangers_and_share_links_get_nothing() {
     )
     .await;
     let token = share["token"].as_str().unwrap();
-    let shared = call(
-        &album.app,
-        request("GET", &format!("/api/s/{token}"), &stranger),
-        Body::empty(),
-    )
-    .await;
+    let open = async |cookie: &str| {
+        let req = request("GET", &format!("/api/s/{token}"), cookie);
+        call(&album.app, req, Body::empty()).await
+    };
+    assert_eq!(open(&stranger).await.status(), StatusCode::FORBIDDEN);
+    let shared = open(&album.taro).await;
     assert_eq!(shared.status(), StatusCode::OK);
     let shared = text_of(shared).await;
     assert!(shared.contains("m-1"));
@@ -214,7 +214,7 @@ async fn only_the_poster_gets_news_and_it_goes_with_the_comment() {
     assert_eq!(news.len(), 1);
     assert_eq!(news[0]["kind"], "comment");
     assert_eq!(news[0]["comment"], "きれい");
-    assert_eq!(news[0]["author_name"], "見本 花子");
+    assert_eq!(news[0]["author_name"], "はなこ");
     assert_eq!(news[0]["media_label"], "動画");
     assert_eq!(news[0]["moment_id"], "m-2");
     assert_eq!(news[0]["unread"], true);
@@ -246,13 +246,13 @@ async fn the_hearts_of_one_photo_share_one_piece_of_news() {
     let news = album.news(&album.taro).await;
     assert_eq!(news.len(), 1);
     assert_eq!(news[0]["kind"], "hearts");
-    assert_eq!(news[0]["author_name"], "見本 次郎");
+    assert_eq!(news[0]["author_name"], "じろう");
     assert_eq!(news[0]["other_hearts"], 1);
     assert_eq!(news[0]["unread"], true);
 
     album.send("DELETE", heart, &jiro).await;
     let news = album.news(&album.taro).await;
-    assert_eq!(news[0]["author_name"], "見本 花子");
+    assert_eq!(news[0]["author_name"], "はなこ");
     assert_eq!(news[0]["other_hearts"], 0);
     album.send("DELETE", heart, &album.hanako).await;
     assert!(album.news(&album.taro).await.is_empty());

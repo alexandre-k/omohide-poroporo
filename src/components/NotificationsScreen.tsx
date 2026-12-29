@@ -224,13 +224,13 @@ export function NotificationsScreen({
             <div className="flex items-center gap-gutter-sm min-w-0">
               <SafeImage
                 src={currentUser.avatar}
-                alt={currentUser.fullName}
+                alt={currentUser.shortName}
                 fallbackLabel={currentUser.shortName.slice(0, 1)}
                 className="w-10 h-10 rounded-full object-cover border border-light-outline-variant shrink-0"
               />
               <div className="min-w-0">
                 <p className="font-title text-title-sm text-light-on-surface truncate">
-                  {currentUser.fullName}
+                  {currentUser.shortName}
                 </p>
               </div>
             </div>

@@ -13,7 +13,9 @@ use crate::family::FamilyMember;
 pub struct MemberRow {
     pub id: String,
     pub line_user_id: Option<String>,
+    /// What the album calls them everywhere.
     pub short_name: String,
+    /// Empty when nobody gave one.
     pub full_name: String,
     pub role: String,
     pub avatar_url: String,
@@ -27,6 +29,14 @@ impl MemberRow {
     /// Whether this person may edit or delete what `made_by` made.
     pub fn can_change(&self, made_by: &str) -> bool {
         self.id == made_by || self.role == "owner"
+    }
+
+    pub fn full_or_short_name(&self) -> &str {
+        if self.full_name.is_empty() {
+            &self.short_name
+        } else {
+            &self.full_name
+        }
     }
 }
 

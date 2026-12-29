@@ -382,7 +382,6 @@ export function mapMemberDto(dto: MemberDto): FamilyMember {
   return {
     id: dto.id,
     shortName: dto.short_name,
-    fullName: dto.full_name,
     avatar: dto.avatar,
     coverImage: dto.cover_image,
     albumLink: dto.album_link,

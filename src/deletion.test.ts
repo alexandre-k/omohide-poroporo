@@ -19,7 +19,7 @@ function answer(...statuses: number[]): string[] {
 }
 
 const moment = (id: string, type: 'photo' | 'video' = 'photo') => ({ id, type }) as MomentItem;
-const sora = { id: 'sora', shortName: 'そら', fullName: '見本 そら' } as FamilyMember;
+const sora = { id: 'sora', shortName: 'そら' } as FamilyMember;
 
 test('asking deletes nothing, and says what goes', () => {
   const asked = answer();

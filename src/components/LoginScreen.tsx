@@ -201,9 +201,16 @@ export function LoginScreen({
                               fallbackLabel={option.short_name.slice(0, 1)}
                               className="w-10 h-10 rounded-full object-cover shrink-0"
                             />
-                            <p className="font-title text-title-md text-light-on-surface truncate">
-                              {option.full_name}
-                            </p>
+                            <div className="min-w-0">
+                              <p className="font-title text-title-md text-light-on-surface truncate">
+                                {option.short_name}
+                              </p>
+                              {option.full_name !== option.short_name && (
+                                <p className="font-body text-body-sm text-light-on-surface-variant truncate">
+                                  {option.full_name}
+                                </p>
+                              )}
+                            </div>
                           </div>
                           {option.taken ? (
                             <span className="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">

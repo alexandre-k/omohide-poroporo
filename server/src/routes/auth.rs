@@ -257,9 +257,9 @@ pub async fn me(
 
     let needs_onboarding = ctx.member.is_none();
     let member = ctx.member.map(|m| MemberSummaryDto {
+        full_name: m.full_or_short_name().to_string(),
         id: m.id,
         short_name: m.short_name,
-        full_name: m.full_name,
         role: m.role,
         avatar_url: if m.avatar_url.is_empty() {
             ctx.session.line_picture_url.clone()
@@ -315,12 +315,12 @@ pub async fn join_options(
         .into_iter()
         .filter(|m| m.can_login)
         .map(|m| JoinOptionDto {
+            full_name: m.full_or_short_name().to_string(),
             taken: m
                 .line_user_id
                 .is_some_and(|id| id != ctx.session.line_user_id),
             id: m.id,
             short_name: m.short_name,
-            full_name: m.full_name,
         })
         .collect();
     Ok(Json(JoinOptionsResponse {

@@ -95,7 +95,7 @@ pub async fn list_shares(
 ) -> Result<Json<Vec<ShareDto>>, AppError> {
     type Row = (String, String, String, String, i64, i64);
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT s.token, s.scope, s.target_ids_json, m.full_name, s.created_at, s.expires_at
+        "SELECT s.token, s.scope, s.target_ids_json, m.short_name, s.created_at, s.expires_at
          FROM share_links s
          JOIN members m ON m.id = s.created_by
          WHERE s.revoked_at IS NULL AND s.expires_at > ?
@@ -111,7 +111,7 @@ pub async fn list_shares(
     let names: HashMap<String, String> = db::list_members_with_retired(&state.db)
         .await?
         .into_iter()
-        .map(|m| (m.id, m.full_name))
+        .map(|m| (m.id, m.short_name))
         .collect();
     let moments: HashSet<String> = sqlx::query_scalar("SELECT id FROM moments")
         .fetch_all(&state.db)
@@ -142,8 +142,8 @@ pub async fn list_shares(
     Ok(Json(shares))
 }
 
-/// What a visitor gets to know. A list of its own, so that nothing added to a moment later on
-/// (names, captions, hearts, comments) reaches a visitor by itself.
+/// What a link tells. A list of its own, so that nothing added to a moment later on (names,
+/// captions, hearts, comments) gets onto the page of a link by itself.
 #[derive(Debug, Serialize)]
 pub struct SharedMoment {
     #[serde(rename = "type")]
@@ -200,8 +200,9 @@ pub struct ShareLink {
 }
 
 impl ShareLink {
-    /// Opens for whoever is logged in with LINE, in the family or not. The messages are shown to
-    /// the visitor; a link that has ended says so before it asks anyone to log in.
+    /// Opens only for people who joined the album. The page tells its visitor what to do by the
+    /// status: log in (401), join (403), or read that the link has ended (404, 410). An ended link
+    /// says so before it asks anyone to log in.
     pub async fn open(state: &AppState, jar: &CookieJar, token: &str) -> Result<Self, AppError> {
         let row: ShareRow = sqlx::query_as("SELECT * FROM share_links WHERE token = ?")
             .bind(token)
@@ -209,16 +210,17 @@ impl ShareLink {
             .await?
             .ok_or_else(|| AppError::NotFound("このリンクは見つかりません。".into()))?;
         if row.revoked_at.is_some() {
-            return Err(AppError::Forbidden(
-                "このリンクの共有は終わりました。".into(),
-            ));
+            return Err(AppError::Gone("このリンクの共有は終わりました。".into()));
         }
         if row.expires_at < Utc::now().timestamp() {
-            return Err(AppError::Forbidden("このリンクの期限が切れました。".into()));
+            return Err(AppError::Gone("このリンクの期限が切れました。".into()));
         }
-        if load_session_from_jar(state, jar).await?.is_none() {
-            return Err(AppError::Unauthorized(
-                "LINEでログインしてください。".into(),
+        let session = load_session_from_jar(state, jar)
+            .await?
+            .ok_or_else(|| AppError::Unauthorized("LINEでログインしてください。".into()))?;
+        if session.member.is_none() {
+            return Err(AppError::Forbidden(
+                "この写真は、アルバムに参加している家族だけが見られます。".into(),
             ));
         }
         Ok(Self {

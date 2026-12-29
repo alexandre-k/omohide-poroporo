@@ -159,12 +159,12 @@ export function MemberAlbumsScreen({
               <div className="relative w-full aspect-square rounded bg-light-surface-container overflow-hidden">
                 <SafeImage
                   src={member.coverImage}
-                  alt={`${member.fullName}のアルバムカバー`}
+                  alt={`${member.shortName}のアルバムカバー`}
                   className="w-full h-full object-cover"
                 />
                 <SafeImage
                   src={member.avatar}
-                  alt={member.fullName}
+                  alt={member.shortName}
                   fallbackLabel={member.shortName.slice(0, 1)}
                   className="absolute bottom-gutter-xs left-gutter-xs w-8 h-8 rounded-full object-cover border-2 border-light-surface-container-lowest"
                 />
@@ -174,7 +174,7 @@ export function MemberAlbumsScreen({
                     e.stopPropagation();
                     onShareAlbum(member);
                   }}
-                  aria-label={`${member.fullName}のアルバムリンクを共有`}
+                  aria-label={`${member.shortName}のアルバムリンクを共有`}
                   className="tap absolute top-gutter-xs right-gutter-xs w-9 h-9 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
                 >
                   <Icon name="ios_share" size={18} />
@@ -182,7 +182,7 @@ export function MemberAlbumsScreen({
               </div>
               <div className="px-gutter-xs pb-gutter-xs flex flex-col gap-gutter-xs">
                 <h3 className="font-title text-title-md text-light-on-surface truncate">
-                  {member.fullName}
+                  {member.shortName}
                 </h3>
                 <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
                   写真 {member.photoCount} · 動画 {member.videoCount}
@@ -250,7 +250,7 @@ export function MemberAlbumsScreen({
         <div className="flex items-center gap-gutter-md min-w-0">
           <SafeImage
             src={activeMember.avatar}
-            alt={activeMember.fullName}
+            alt={activeMember.shortName}
             fallbackLabel={activeMember.shortName.slice(0, 1)}
             className="w-16 h-16 rounded-full object-cover border border-light-outline-variant shrink-0"
           />
@@ -259,7 +259,7 @@ export function MemberAlbumsScreen({
               id="detail-member-name"
               className="font-headline text-headline-md text-light-on-surface"
             >
-              {activeMember.fullName}
+              {activeMember.shortName}
             </h2>
             <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
               写真 {activeMember.photoCount}枚 · 動画 {activeMember.videoCount}本
@@ -315,7 +315,7 @@ export function MemberAlbumsScreen({
                       if (selectMode) {
                         togglePhotoSelection(item.id);
                       } else {
-                        onOpenLightbox(item, activeMember.fullName);
+                        onOpenLightbox(item, activeMember.shortName);
                       }
                     }}
                     aria-label={item.type === 'video' ? '動画を全画面で開く' : '写真を全画面で開く'}

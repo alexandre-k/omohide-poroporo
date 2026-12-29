@@ -110,9 +110,10 @@ impl Config {
             .context("SESSION_TTL_DAYS must be an integer")?;
 
         let family_name = env_or("FAMILY_NAME", "わが家");
-        let family_members = parse_members(&opt_env("FAMILY_MEMBERS").context(
-            "FAMILY_MEMBERS is required (one person per line: id, role, short name, full name)",
-        )?)?;
+        let family_members =
+            parse_members(&opt_env("FAMILY_MEMBERS").context(
+                "FAMILY_MEMBERS is required (one person per line: id, role, short name)",
+            )?)?;
         let family_invite_code_hash = resolve_invite_code_hash(
             opt_env("FAMILY_INVITE_CODE_HASH"),
             opt_env("FAMILY_INVITE_CODE"),

@@ -15,7 +15,7 @@ async function shareSheet(
     const until = `${lastDayLabel(expires_at)}まで`;
     return {
       title: words.title,
-      subtitle: `リンクを知っている人は、LINEでログインすると${until}見られます。${words.hint}`,
+      subtitle: `アルバムに参加している家族だけが、LINEでログインして${until}見られます。${words.hint}`,
       link: url,
       message: `${words.what}を共有します（${until}見られます）`,
       thumbnails,
@@ -35,10 +35,10 @@ export function albumShareSheet(member: FamilyMember): Promise<ShareSheetPayload
   return shareSheet(
     { scope: 'album', target_ids: [member.id] },
     {
-      title: `${member.fullName} のアルバムを共有`,
-      // Goes to someone outside the family, so without the name.
+      title: `${member.shortName} のアルバムを共有`,
+      // Stands in a chat that others may read, so without the name.
       what: 'アルバム',
-      hint: 'これから追加する写真も見られます。名前やコメントは相手に見えません。',
+      hint: 'これから追加する写真も見られます。リンクのページに名前やコメントは出ません。',
     },
     [],
   );
@@ -48,7 +48,7 @@ export function momentShareSheet(items: MomentItem[]): Promise<ShareSheetPayload
   const what = itemsLabel(items);
   return shareSheet(
     { scope: items.length === 1 ? 'moment' : 'bundle', target_ids: items.map((i) => i.id) },
-    { title: `${what}を共有`, what, hint: '名前やコメントは相手に見えません。' },
+    { title: `${what}を共有`, what, hint: 'リンクのページに名前やコメントは出ません。' },
     items.map((item) => ({ url: item.imageUrl, alt: item.title, type: item.type })),
   );
 }

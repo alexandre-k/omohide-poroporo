@@ -8,6 +8,7 @@ import {
 } from './api/client';
 import { AppShell } from './components/AppShell';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
+import { ConnectionNotice } from './components/ConnectionNotice';
 import { MomentDetailsModal } from './components/MomentDetailsModal';
 import { EditMomentModal } from './components/EditMomentModal';
 import { Icon } from './components/Icon';
@@ -469,6 +470,13 @@ export default function App() {
           ) : undefined
         }
       >
+        {screen !== 'upload' && (
+          // Under the bar for what is selected, which takes the same place.
+          <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md z-20 pointer-events-none">
+            <ConnectionNotice queue={uploadQueue} />
+          </div>
+        )}
+
         {screen === 'timeline' && <NotifyInvitation notify={notify} />}
 
         {screen === 'timeline' && !isNarrowed(timelineView) && !timelineView.jump && (
