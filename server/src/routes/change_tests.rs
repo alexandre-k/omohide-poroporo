@@ -393,6 +393,10 @@ async fn a_photo_with_someone_who_left_the_family_list_is_kept() {
 async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     let mut album = Album::new().await;
     let m = post_as(&mut album, TARO_MEMBER, &["sora"]).await;
+    // Visitors get only what is really a picture.
+    for node in album.drive.lock().nodes.values_mut() {
+        node.content = b"\xFF\xD8\xFF\xD9"[..].into();
+    }
     let taro = cookie_of(&album, TARO_MEMBER).await;
     let of_owner = share(&album, &album.cookie, "moment", &[&m.id]).await;
     let of_taro = share(&album, &taro, "album", &["sora"]).await;
@@ -423,7 +427,9 @@ async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     assert_eq!(open_link(&album, &of_taro).await, StatusCode::FORBIDDEN);
     assert_eq!(play(&of_taro).await, StatusCode::FORBIDDEN);
     assert_eq!(play(&of_owner).await, StatusCode::OK);
-    assert!(album.plays(&m).await);
+    let own = request("GET", &format!("/api/media/{}", m.id), &taro);
+    let own = call(&album.app, own, Body::empty()).await;
+    assert_eq!(own.status(), StatusCode::OK);
 
     // A link to a photo that is gone opens nothing, so it is not listed.
     album.delete(&m).await;
