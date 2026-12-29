@@ -3,6 +3,7 @@ import { changeError, type MomentChange } from '../api/client';
 import { useFamily } from '../family';
 import type { MemberId, MomentItem } from '../types';
 import { Dialog } from './Dialog';
+import { PersonChip } from './PersonChip';
 import { SafeImage } from './SafeImage';
 
 interface EditMomentModalProps {
@@ -54,8 +55,8 @@ export function EditMomentModal({ moment, onSave, onClose }: EditMomentModalProp
   };
 
   const fieldClass =
-    'w-full rounded-md bg-light-surface-container-low border border-light-outline-variant px-gutter-md py-gutter-sm font-body text-body-lg text-light-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary';
-  const labelClass = 'font-label text-label-md text-light-on-surface-variant';
+    'w-full rounded-md bg-light-surface-container-lowest border border-light-outline-variant px-gutter-md py-gutter-sm font-body text-body-lg text-light-on-surface focus:outline-none focus:ring-2 focus:ring-light-primary';
+  const labelClass = 'font-title text-title-sm text-light-on-surface';
 
   return (
     <Dialog titleId="edit-moment-title" busy={busy} onClose={onClose}>
@@ -90,19 +91,12 @@ export function EditMomentModal({ moment, onSave, onClose }: EditMomentModalProp
             {members.map((member) => {
               const active = people.includes(member.id);
               return (
-                <button
+                <PersonChip
                   key={member.id}
-                  type="button"
-                  aria-pressed={active}
+                  member={member}
+                  active={active}
                   onClick={() => togglePerson(member.id)}
-                  className={`px-gutter-lg py-gutter-sm rounded-full border font-label text-label-lg transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-                    active
-                      ? 'bg-light-primary text-light-on-primary border-light-primary'
-                      : 'bg-light-surface-container-low text-light-on-surface-variant border-light-outline-variant hover:border-light-primary'
-                  }`}
-                >
-                  {member.shortName}
-                </button>
+                />
               );
             })}
           </div>

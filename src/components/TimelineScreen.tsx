@@ -19,6 +19,8 @@ import { LoadMore } from './LoadMore';
 import { MomentMenu } from './MomentMenu';
 import { ReactionButtons } from './ReactionButtons';
 import { SafeImage } from './SafeImage';
+import { SegmentedControl } from './SegmentedControl';
+import { SelectToggle } from './SelectToggle';
 import { TimelineSearch } from './TimelineSearch';
 
 interface TimelineFilterStripProps {
@@ -287,27 +289,12 @@ export function TimelineScreen({
 
       {!(empty && everything) && (
         <div className="-mb-gutter-md flex flex-wrap items-center justify-between gap-gutter-sm">
-          <div
-            role="group"
-            aria-label="並び順"
-            className="inline-flex items-center h-11 p-gutter-xs rounded-full bg-light-surface-container"
-          >
-            {ORDERS.map((option) => (
-              <button
-                key={option.id}
-                type="button"
-                aria-pressed={order === option.id}
-                onClick={() => onViewChange(inOrder(view, option.id))}
-                className={`tap h-full px-gutter-md rounded-full font-label text-label-md transition-colors whitespace-nowrap ${FOCUS} ${
-                  order === option.id
-                    ? 'bg-light-surface-container-lowest text-light-primary shadow-sm'
-                    : 'text-light-on-surface-variant hover:text-light-primary'
-                }`}
-              >
-                {option.label}
-              </button>
-            ))}
-          </div>
+          <SegmentedControl
+            label="並び順"
+            options={ORDERS}
+            value={order}
+            onChange={(id) => onViewChange(inOrder(view, id))}
+          />
           <button
             type="button"
             aria-expanded={searching}
@@ -430,19 +417,7 @@ export function TimelineScreen({
               </div>
 
               {groupIdx === 0 && (
-                <button
-                  type="button"
-                  aria-pressed={selectMode}
-                  onClick={toggleSelectMode}
-                  className={
-                    selectMode
-                      ? `${PILL} ${PILL_ON}`
-                      : `inline-flex items-center gap-gutter-xs h-11 px-gutter-md -mr-gutter-md rounded-full font-label text-label-md text-light-primary hover:bg-light-surface-container-low transition-colors whitespace-nowrap ${FOCUS}`
-                  }
-                >
-                  <Icon name="check_circle" size={20} filled={selectMode} />
-                  <span>{selectMode ? '完了' : '選択'}</span>
-                </button>
+                <SelectToggle active={selectMode} onToggle={toggleSelectMode} />
               )}
             </div>
 

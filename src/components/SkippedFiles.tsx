@@ -22,7 +22,7 @@ export function SkippedFiles({ queue, skipped }: SkippedFilesProps) {
           type="button"
           onClick={() => queue.dismissSkipped()}
           aria-label="この案内を閉じる"
-          className="inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant hover:bg-light-surface-container shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+          className="tap inline-flex items-center justify-center w-8 h-8 rounded-full text-light-on-surface-variant hover:bg-light-surface-container shrink-0 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
         >
           <Icon name="close" size={18} />
         </button>
@@ -41,7 +41,7 @@ export function SkippedFiles({ queue, skipped }: SkippedFilesProps) {
             <button
               type="button"
               onClick={() => queue.addAnyway(item.id)}
-              className="px-gutter-sm py-gutter-sm rounded-full border border-light-outline-variant bg-light-surface-container-lowest text-light-primary font-label text-label-md hover:border-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+              className="h-11 px-gutter-sm rounded-full border border-light-outline-variant bg-light-surface-container-lowest text-light-primary font-label text-label-md hover:border-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
             >
               それでも追加
             </button>

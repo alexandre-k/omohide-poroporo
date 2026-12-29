@@ -172,7 +172,9 @@
 
 /* A finger needs 44px. This widens what can be tapped and leaves the look as it is. */
 @utility tap {
-  position: relative;
+  &:not(.absolute) {
+    position: relative;
+  }
 
   &::after {
     content: "";
