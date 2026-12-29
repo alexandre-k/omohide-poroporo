@@ -37,7 +37,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
 - **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
-- **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
+- **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. Whoever has the link needs no login ([what they can see](#share-links)).
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
 ---
@@ -314,12 +314,25 @@ https://app.example.com/?memories=2026-12-29
 | | |
 |---|---|
 | **When** | From 09:00 Japanese time, at most once a day. If the server was down then, later that day until 20:00. Restarts never send it again. |
-| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. |
+| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. Neither does a date taken only from the file (`date_is_guess`), until someone corrects it. |
 | **LINE's monthly limit** | LINE counts every recipient. The server asks LINE for the limit and what is used. Memories take at most a quarter of the month's messages, spread over the month, and pause when new photos have used more than their even pace. If LINE does not answer, nothing is sent. |
 | **Turning it off** | Each person has a switch under 通知. |
 | **The pictures** | Not in the message: LINE could only show them from an address that is open to everyone. The message links to the album, which asks for the login. |
 
 The log has a line per day: `kubectl -n omohide-poroporo logs deploy/omohide-poroporo | grep "on this day"`.
+
+---
+
+## Share Links
+
+A link opens a page of its own (`/?share=<token>`), in Japanese, for anyone who has it.
+
+- **Shown:** the shared photos and videos, and the last day the link works.
+- **Not shown:** names, comments, dates, who posted, and everything else in the album. The server sends visitors only the kind and the address of each photo.
+- **An album link follows the album:** photos tagged with that person later on are in it, too, also when others are in the picture.
+- **How long:** until the end of the 30th day (Japan time). Whoever has the link can pass it on until then.
+- **Position and device are taken out:** an original file says where, when and with what it was taken. Visitors get JPEG, PNG and WebP photos with only the picture (and how the phone was held), and MP4 and MOV videos with those parts overwritten. Of any other photo, like HEIC, they get the preview; any other video does not play.
+- **Kept to those who have it:** every page asks search engines to stay away, and other sites are not told the address.
 
 ---
 

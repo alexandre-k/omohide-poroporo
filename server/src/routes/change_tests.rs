@@ -393,6 +393,10 @@ async fn a_photo_with_someone_who_left_the_family_list_is_kept() {
 async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     let mut album = Album::new().await;
     let m = post_as(&mut album, TARO_MEMBER, &["sora"]).await;
+    // Visitors get only what is really a picture.
+    for node in album.drive.lock().nodes.values_mut() {
+        node.content = b"\xFF\xD8\xFF\xD9"[..].into();
+    }
     let taro = cookie_of(&album, TARO_MEMBER).await;
     let of_owner = share(&album, &album.cookie, "moment", &[&m.id]).await;
     let of_taro = share(&album, &taro, "album", &["sora"]).await;
@@ -423,7 +427,9 @@ async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     assert_eq!(open_link(&album, &of_taro).await, StatusCode::FORBIDDEN);
     assert_eq!(play(&of_taro).await, StatusCode::FORBIDDEN);
     assert_eq!(play(&of_owner).await, StatusCode::OK);
-    assert!(album.plays(&m).await);
+    let own = request("GET", &format!("/api/media/{}", m.id), &taro);
+    let own = call(&album.app, own, Body::empty()).await;
+    assert_eq!(own.status(), StatusCode::OK);
 
     // A link to a photo that is gone opens nothing, so it is not listed.
     album.delete(&m).await;
@@ -546,11 +552,25 @@ async fn an_edit_changes_what_it_names_and_the_file_follows() {
     assert_eq!(edited["people"].as_array().unwrap().len(), 2);
     album.assert_settled().await;
 
+    let guessed = async || -> bool {
+        sqlx::query_scalar("SELECT date_is_guess FROM moments")
+            .fetch_one(&album.state.db)
+            .await
+            .unwrap()
+    };
+    sqlx::query("UPDATE moments SET date_is_guess = 1")
+        .execute(&album.state.db)
+        .await
+        .unwrap();
+    edit(&album, &m, json!({ "caption": "運動会" })).await;
+    assert!(guessed().await);
+
     // 2 May 2019, 10:00 in Japan.
     let changed = json!({ "people": ["hanako", "nobody"], "captured_at": 1_556_758_800 });
     let edited = edit(&album, &m, changed).await;
     assert_eq!(edited["people"], json!(["hanako"]));
     assert_eq!(edited["captured_at"], 1_556_758_800);
+    assert!(!guessed().await);
     assert_eq!(edited["caption"], "運動会");
     album.sync().await;
     let file = format!(
