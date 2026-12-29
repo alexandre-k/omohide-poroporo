@@ -325,8 +325,8 @@ export function TimelineScreen({
         >
           <span className="font-body text-body-sm text-light-on-surface-variant">
             {jump.missed
-              ? `${dayLabel(jump.missed)}の思い出はありません。いちばん近い${dayLabel(jump.shown)}から表示しています。`
-              : `${dayLabel(jump.shown)}から前の思い出を表示しています。`}
+              ? `${dayLabel(jump.missed)}の思い出はありません。いちばん近い日（${dayLabel(jump.shown)}）から表示しています。`
+              : `${dayLabel(jump.shown)}以前の思い出を表示しています。`}
           </span>
           <button
             type="button"
