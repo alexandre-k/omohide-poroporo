@@ -24,6 +24,7 @@ import { FamilyProvider } from './family';
 import { countLabel, notificationLabel } from './upload/labels';
 import type { BatchResult } from './upload/queue';
 import { useUploadQueue } from './upload/useUploadQueue';
+import { albumShareSheet, momentShareSheet } from './utils/shareSheet';
 import type {
   DeleteRequest,
   Family,
@@ -194,58 +195,11 @@ export default function App() {
     }
   };
 
-  const handleShareAlbum = async (member: FamilyMember) => {
-    let link = member.albumLink;
-    try {
-      const created = await api.createShare({ scope: 'album', target_ids: [member.id] });
-      link = created.url;
-    } catch {
-      // Fallback to canonical album link if share creation fails
-    }
-    setSharePayload({
-      mode: 'album',
-      title: `${member.fullName} のアルバムを共有`,
-      subtitle: 'リンクのみ — 受け取った人はこのアルバムの更新を閲覧できます。',
-      link,
-      confirmLabel: 'アルバムリンクを共有',
-      confirmDoneText: 'アルバムリンクの共有準備ができました。',
-      thumbnails: [],
-    });
-  };
+  const handleShareAlbum = async (member: FamilyMember) =>
+    setSharePayload(await albumShareSheet(member));
 
   const handleShareMoments = async (items: MomentItem[]) => {
-    if (items.length === 0) return;
-    const count = items.length;
-    let link = items[0].shareLink;
-    try {
-      const created = await api.createShare({
-        scope: count === 1 ? 'moment' : 'bundle',
-        target_ids: items.map((i) => i.id),
-      });
-      link = created.url;
-    } catch {
-      // Fallback to existing share link
-    }
-    setSharePayload({
-      mode: 'media',
-      title: count === 1 ? '写真を1枚共有' : `写真を${count}枚共有`,
-      subtitle:
-        count === 1
-          ? '共有リンクと写真ファイルが含まれます。'
-          : `共有リンクと${count}枚の写真ファイル（1〜5枚）が含まれます。`,
-      link,
-      confirmLabel:
-        count === 1 ? 'リンクと写真を共有' : `リンクと${count}枚の写真を共有`,
-      confirmDoneText:
-        count === 1
-          ? 'リンクと写真ファイルの共有準備ができました。'
-          : `リンクと${count}枚の写真ファイルの共有準備ができました。`,
-      thumbnails: items.map((item) => ({
-        url: item.imageUrl,
-        alt: item.title,
-        type: item.type,
-      })),
-    });
+    if (items.length > 0) setSharePayload(await momentShareSheet(items));
   };
 
   const handleMomentCreated = () => {

@@ -1,0 +1,327 @@
+//! What someone outside the family gets from a share link.
+
+use axum::{
+    Router,
+    body::{Body, to_bytes},
+    http::{StatusCode, header},
+    response::Response,
+};
+use chrono::{DateTime, Utc};
+use serde_json::{Value, json};
+
+use crate::{state::AppState, without_metadata::video::sample::film};
+
+use super::{
+    build_router,
+    test_app::{call, json_of, request, session_cookie, test_state, text_of},
+    test_drive::{Drive, start_fake_drive},
+};
+
+struct Album {
+    app: Router,
+    state: AppState,
+    drive: Drive,
+    cookie: String,
+}
+
+async fn album() -> Album {
+    let (base, drive) = start_fake_drive().await;
+    let state = test_state(&base, None).await;
+    let cookie = session_cookie(&state, Some("hanako"), "U1").await;
+    Album {
+        app: build_router(state.clone()),
+        state,
+        drive,
+        cookie,
+    }
+}
+
+impl Album {
+    fn file(&self, content: &[u8]) -> String {
+        let mut drive = self.drive.lock();
+        let id = drive.add("file", "image/jpeg", "root");
+        drive.nodes.get_mut(&id).unwrap().content = content.to_vec().into();
+        id
+    }
+
+    async fn post(&self, id: &str, kind: &str, person: &str, file: &[u8], preview: Option<&[u8]>) {
+        let file = self.file(file);
+        let preview = preview.map(|p| self.file(p));
+        sqlx::query(
+            "INSERT INTO moments (id, author_id, media_type, title, caption, storage_backend,
+                object_key, thumb_object_key, mime_type, captured_at, created_at)
+             VALUES (?, 'hanako', ?, 'たろうと海', 'たろうと海', 'gdrive', ?, ?, 'x/y', 1, 1)",
+        )
+        .bind(id)
+        .bind(kind)
+        .bind(file)
+        .bind(preview)
+        .execute(&self.state.db)
+        .await
+        .unwrap();
+        sqlx::query("INSERT INTO moment_people VALUES (?, ?)")
+            .bind(id)
+            .bind(person)
+            .execute(&self.state.db)
+            .await
+            .unwrap();
+    }
+
+    async fn share(&self, scope: &str, targets: &[&str]) -> Value {
+        let body = json!({ "scope": scope, "target_ids": targets }).to_string();
+        let req = request("POST", "/api/shares", &self.cookie);
+        json_of(call(&self.app, req, Body::from(body)).await).await
+    }
+
+    async fn visit(&self, uri: &str) -> Response {
+        call(&self.app, request("GET", uri, ""), Body::empty()).await
+    }
+
+    async fn open(&self, link: &Value) -> Response {
+        let token = link["token"].as_str().unwrap();
+        self.visit(&format!("/api/s/{token}")).await
+    }
+
+    async fn urls(&self, link: &Value, which: &str) -> Vec<String> {
+        let shared = json_of(self.open(link).await).await;
+        let urls = shared["moments"].as_array().unwrap().iter();
+        urls.map(|m| m[which].as_str().unwrap().replace("https://album.test", ""))
+            .collect()
+    }
+}
+
+async fn bytes_of(res: Response) -> Vec<u8> {
+    to_bytes(res.into_body(), usize::MAX).await.unwrap().into()
+}
+
+fn jpeg(picture: &str) -> Vec<u8> {
+    let exif = b"\xFF\xE1\0\x0EExif\0\0SECRET";
+    let scan = b"\xFF\xDA\0\x02";
+    [
+        &b"\xFF\xD8"[..],
+        exif,
+        scan,
+        picture.as_bytes(),
+        b"\xFF\xD9",
+    ]
+    .concat()
+}
+
+fn clean_jpeg(picture: &str) -> Vec<u8> {
+    [
+        &b"\xFF\xD8\xFF\xDA\0\x02"[..],
+        picture.as_bytes(),
+        b"\xFF\xD9",
+    ]
+    .concat()
+}
+
+#[tokio::test]
+async fn a_link_tells_nothing_but_the_photos() {
+    let a = album().await;
+    a.post("m-1", "photo", "taro", b"", None).await;
+    let link = a.share("moment", &["m-1"]).await;
+    let shared = json_of(a.open(&link).await).await;
+
+    let token = link["token"].as_str().unwrap();
+    assert_eq!(link["url"], format!("https://album.test/?share={token}"));
+    let media = format!("https://album.test/api/media/m-1?share={token}");
+    assert_eq!(
+        shared,
+        json!({
+            "expires_at": link["expires_at"],
+            "moments": [{
+                "type": "photo", "media_url": media, "image_url": format!("{media}&variant=thumb"),
+            }],
+        })
+    );
+}
+
+#[tokio::test]
+async fn a_link_opens_only_what_it_was_made_for() {
+    let a = album().await;
+    for (id, person) in [("m-1", "taro"), ("m-2", "taro"), ("m-3", "sora")] {
+        a.post(id, "photo", person, &jpeg(id), None).await;
+    }
+    let one = a.share("moment", &["m-1"]).await;
+    let some = a.share("bundle", &["m-3", "m-1"]).await;
+    let all_of_taro = a.share("album", &["taro"]).await;
+    // Deleted since it was shared.
+    let gone = a.share("moment", &["m-0"]).await;
+    // Added since the album was shared.
+    a.post("m-4", "photo", "taro", &jpeg("m-4"), None).await;
+
+    for (link, expected) in [
+        (&one, vec!["m-1"]),
+        (&some, vec!["m-3", "m-1"]),
+        (&all_of_taro, vec!["m-1", "m-2", "m-4"]),
+        (&gone, vec![]),
+    ] {
+        let mut shown = Vec::new();
+        for uri in a.urls(link, "media_url").await {
+            shown.push(bytes_of(a.visit(&uri).await).await);
+        }
+        let mut pictures: Vec<_> = expected.iter().map(|id| clean_jpeg(id)).collect();
+        if link == &all_of_taro {
+            shown.sort();
+            pictures.sort();
+        }
+        assert_eq!(shown, pictures);
+
+        let token = link["token"].as_str().unwrap();
+        for id in ["m-0", "m-1", "m-2", "m-3", "m-4"] {
+            let res = a.visit(&format!("/api/media/{id}?share={token}")).await;
+            assert_eq!(res.status() == StatusCode::OK, expected.contains(&id));
+        }
+        // Nor does it open the door to anything else.
+        for uri in ["/api/moments", "/api/family", "/api/media/m-1"] {
+            let res = a.visit(&format!("{uri}?token={token}")).await;
+            assert_eq!(res.status(), StatusCode::UNAUTHORIZED, "{uri}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_link_lives_thirty_days_and_says_in_japanese_why_it_ended() {
+    let a = album().await;
+    a.post("m-1", "photo", "taro", &jpeg("m-1"), None).await;
+    let link = a.share("moment", &["m-1"]).await;
+    let token = link["token"].as_str().unwrap();
+    let media = a.urls(&link, "media_url").await.remove(0);
+
+    let end = DateTime::from_timestamp(link["expires_at"].as_i64().unwrap(), 0).unwrap();
+    assert_eq!((end - Utc::now()).num_days(), 30);
+    assert_eq!(end.format("%H:%M:%S").to_string(), "14:59:59"); // midnight in Japan
+
+    let set = |change: &'static str| {
+        let sql = format!("UPDATE share_links SET {change}");
+        let db = a.state.db.clone();
+        async move { sqlx::raw_sql(&sql).execute(&db).await.unwrap() }
+    };
+    let ended = |message: &'static str| {
+        let uris = [format!("/api/s/{token}"), media.clone()];
+        let a = &a;
+        async move {
+            for uri in uris {
+                let res = a.visit(&uri).await;
+                assert_eq!(res.status(), StatusCode::FORBIDDEN);
+                assert!(text_of(res).await.contains(message));
+            }
+        }
+    };
+    set("expires_at = unixepoch() - 1").await;
+    ended("このリンクの期限が切れました。").await;
+    set("expires_at = unixepoch() + 60, revoked_at = 1").await;
+    ended("このリンクの共有は終わりました。").await;
+
+    let unknown = a.visit("/api/s/unknown").await;
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    assert!(
+        text_of(unknown)
+            .await
+            .contains("このリンクは見つかりません。")
+    );
+}
+
+#[tokio::test]
+async fn photos_lose_where_they_were_taken() {
+    let a = album().await;
+    let heic = b"\0\0\0\x18ftypheic SECRET";
+    a.post("m-1", "photo", "taro", &jpeg("whole"), Some(&jpeg("small")))
+        .await;
+    a.post("m-2", "photo", "taro", heic, Some(&jpeg("small")))
+        .await;
+    a.post("m-3", "photo", "taro", heic, None).await;
+    let link = a.share("bundle", &["m-1", "m-2", "m-3"]).await;
+
+    let whole = a.urls(&link, "media_url").await;
+    let small = a.urls(&link, "image_url").await;
+    for (uri, picture) in [
+        (&whole[0], Some("whole")),
+        (&small[0], Some("small")),
+        (&whole[1], Some("small")),
+        (&small[1], Some("small")),
+        (&whole[2], None),
+        (&small[2], None),
+    ] {
+        let res = a.visit(uri).await;
+        let Some(picture) = picture else {
+            assert_eq!(res.status(), StatusCode::NOT_FOUND);
+            continue;
+        };
+        assert_eq!(res.headers()[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(res.headers()["x-robots-tag"], "noindex, nofollow");
+        let clean = clean_jpeg(picture);
+        assert_eq!(
+            res.headers()[header::CONTENT_LENGTH],
+            clean.len().to_string()
+        );
+        assert_eq!(bytes_of(res).await, clean);
+    }
+    // The family still gets the original.
+    let own = call(
+        &a.app,
+        request("GET", "/api/media/m-1", &a.cookie),
+        Body::empty(),
+    )
+    .await;
+    assert_eq!(bytes_of(own).await, jpeg("whole"));
+}
+
+#[tokio::test]
+async fn videos_lose_where_they_were_taken_and_can_still_be_wound() {
+    let a = album().await;
+    let film = film();
+    a.post("m-1", "video", "taro", &film, None).await;
+    a.post(
+        "m-2",
+        "video",
+        "taro",
+        b"\x1A\x45\xDF\xA3 webm SECRET",
+        None,
+    )
+    .await;
+    let link = a.share("bundle", &["m-1", "m-2"]).await;
+    let uris = a.urls(&link, "media_url").await;
+
+    let whole = bytes_of(a.visit(&uris[0]).await).await;
+    assert_eq!(whole.len(), film.len());
+    let text = String::from_utf8_lossy(&whole);
+    assert!(
+        text.contains("PICTURE1") && !text.contains("SECRET"),
+        "{text}"
+    );
+
+    let total = film.len();
+    for (range, start, end) in [
+        ("bytes=0-1".to_string(), 0, 2),
+        ("bytes=30-59".to_string(), 30, 60),
+        (format!("bytes={}-", total - 25), total - 25, total),
+    ] {
+        let req = request("GET", &uris[0], "").header(header::RANGE, &range);
+        let res = call(&a.app, req, Body::empty()).await;
+        assert_eq!(res.status(), StatusCode::PARTIAL_CONTENT);
+        assert_eq!(
+            res.headers()[header::CONTENT_RANGE],
+            format!("bytes {start}-{}/{total}", end - 1)
+        );
+        assert_eq!(bytes_of(res).await, whole[start..end], "{range}");
+    }
+
+    assert_eq!(a.visit(&uris[1]).await.status(), StatusCode::NOT_FOUND);
+    // No preview: the film itself is not sent in its place.
+    let preview = a.urls(&link, "image_url").await.remove(0);
+    assert_eq!(a.visit(&preview).await.status(), StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn a_failing_drive_tells_a_visitor_no_details() {
+    let a = album().await;
+    a.post("m-1", "photo", "taro", &jpeg("m-1"), None).await;
+    let link = a.share("moment", &["m-1"]).await;
+    let uri = a.urls(&link, "media_url").await.remove(0);
+    a.drive.lock().nodes.clear();
+    let res = a.visit(&uri).await;
+    assert_eq!(res.status(), StatusCode::INTERNAL_SERVER_ERROR);
+    assert_eq!(text_of(res).await, r#"{"error":"Internal server error"}"#);
+}

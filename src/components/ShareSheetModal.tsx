@@ -10,38 +10,26 @@ interface ShareSheetModalProps {
 }
 
 export function ShareSheetModal({ payload, onClose }: ShareSheetModalProps) {
-  const [copied, setCopied] = useState(false);
-  const [confirmed, setConfirmed] = useState(false);
+  const [copied, setCopied] = useState<boolean | 'failed'>(false);
 
-  useEffect(() => {
-    setCopied(false);
-    setConfirmed(false);
-  }, [payload]);
+  useEffect(() => setCopied(false), [payload]);
 
   if (!payload) return null;
+  const { link } = payload;
 
-  const handleCopy = async () => {
+  const handleCopy = async (text: string) => {
     try {
-      await navigator.clipboard.writeText(payload.link);
+      await navigator.clipboard.writeText(text);
+      setCopied(true);
     } catch {
-      // Clipboard API may be blocked in restricted iframes; still confirm visually
+      // Some in-app browsers refuse. The link itself can still be selected.
+      setCopied('failed');
     }
-    setCopied(true);
   };
 
-  const handleConfirmShare = async () => {
-    if (navigator.share) {
-      try {
-        await navigator.share({
-          title: payload.title,
-          text: payload.subtitle,
-          url: payload.link,
-        });
-      } catch {
-        // User cancelled or iframe blocked native share sheet
-      }
-    }
-    setConfirmed(true);
+  const handleSend = (url: string) => {
+    // Rejects when the person closes the phone's share menu.
+    navigator.share({ text: payload.message, url }).catch(() => undefined);
   };
 
   return (
@@ -91,41 +79,45 @@ export function ShareSheetModal({ payload, onClose }: ShareSheetModalProps) {
           </div>
         )}
 
-        <div className="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex items-center justify-between gap-gutter-sm">
-          <div className="min-w-0 flex-1">
-            <span className="font-label text-label-sm text-light-on-surface-variant block">
-              共有リンク
-            </span>
-            <p className="font-mono text-mono-sm text-light-on-surface truncate">
-              {payload.link}
-            </p>
+        {link && (
+          <div className="bg-light-surface-container-low border border-light-outline-variant rounded-md p-gutter-md flex items-center justify-between gap-gutter-sm">
+            <div className="min-w-0 flex-1">
+              <span className="font-label text-label-sm text-light-on-surface-variant block">
+                共有リンク
+              </span>
+              <p
+                className={`font-mono text-mono-sm text-light-on-surface select-all ${
+                  copied === 'failed' ? 'break-all' : 'truncate'
+                }`}
+              >
+                {link}
+              </p>
+              {copied === 'failed' && (
+                <p role="status" className="mt-gutter-xs font-body text-body-sm text-light-error">
+                  コピーできませんでした。リンクを長押ししてコピーしてください。
+                </p>
+              )}
+            </div>
+            <button
+              type="button"
+              onClick={() => void handleCopy(link)}
+              className="shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md hover:border-light-primary transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            >
+              <Icon name={copied === true ? 'check' : 'content_copy'} size={16} />
+              <span>{copied === true ? 'コピーしました' : 'コピー'}</span>
+            </button>
           </div>
+        )}
+
+        {link && 'share' in navigator && (
           <button
             type="button"
-            onClick={handleCopy}
-            className="shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-lowest border border-light-outline-variant text-light-primary font-label text-label-md hover:border-light-primary transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            onClick={() => handleSend(link)}
+            className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
           >
-            <Icon name={copied ? 'check' : 'content_copy'} size={16} />
-            <span>{copied ? 'コピーしました' : 'コピー'}</span>
+            <Icon name="send" size={20} />
+            <span>リンクを送る</span>
           </button>
-        </div>
-
-        <button
-          type="button"
-          onClick={handleConfirmShare}
-          className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
-        >
-          <Icon name="send" size={20} />
-          <span>{payload.confirmLabel}</span>
-        </button>
-
-        {confirmed && (
-          <p
-            role="status"
-            className="font-body text-body-sm text-light-tertiary text-center"
-          >
-            {payload.confirmDoneText}
-          </p>
         )}
       </div>
     </TopDialog>
