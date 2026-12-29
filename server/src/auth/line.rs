@@ -5,6 +5,7 @@ use rand::RngCore;
 use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
+use super::browser::Browser;
 use crate::{config::LineConfig, error::AppError};
 
 type HmacSha256 = Hmac<Sha256>;
@@ -37,8 +38,12 @@ pub struct LineIdTokenClaims {
     pub picture: Option<String>,
 }
 
-pub fn generate_pkce() -> PkceChallenge {
-    let state = random_url_safe(24);
+/// The state starts with the name of the browser, if there is a way back to it.
+pub fn generate_pkce(browser: Option<Browser>) -> PkceChallenge {
+    let mut state = random_url_safe(24);
+    if let Some(browser) = browser {
+        state = format!("{}-{state}", browser.name());
+    }
     let nonce = random_url_safe(24);
     let code_verifier = random_url_safe(32);
     let digest = Sha256::digest(code_verifier.as_bytes());
