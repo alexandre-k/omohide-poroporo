@@ -10,6 +10,7 @@ import type {
   Reactions,
   SubscriberDevice,
 } from '../types';
+import { mapSlideshowItem, type SlideshowItemDto } from '../slideshow/items';
 import { formatMomentDates } from '../utils/dates';
 import type { Direction, MomentPage, MomentQuery } from '../utils/momentPages';
 
@@ -521,6 +522,10 @@ export const api = {
       await requestJson<OnThisDayDto>(
         `/api/on-this-day${day ? `?day=${encodeURIComponent(day)}` : ''}`,
       ),
+    ),
+  getSlideshow: async () =>
+    (await requestJson<SlideshowItemDto[]>('/api/slideshow')).map((dto) =>
+      mapSlideshowItem(dto, apiUrl),
     ),
   initUpload: (payload: {
     mime_type: string;
