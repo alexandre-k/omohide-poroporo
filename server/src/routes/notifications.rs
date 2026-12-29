@@ -11,6 +11,7 @@ use crate::{auth::session::AuthMember, error::AppError, state::AppState};
 pub struct NotificationDto {
     pub id: String,
     pub moment_id: Option<String>,
+    pub author_id: String,
     pub author_name: String,
     pub author_avatar: String,
     pub target_label: String,
@@ -38,10 +39,11 @@ pub struct UpdateSubscriberRequest {
     pub notify_ntfy: Option<bool>,
 }
 
-/// id, moment id, author name, author avatar, target, media, thumbnail, created at, read at
+/// id, moment id, author id, author name, author avatar, target, media, thumbnail, created at, read at
 type NotificationRow = (
     String,
     Option<String>,
+    String,
     String,
     String,
     String,
@@ -57,7 +59,7 @@ pub async fn list_notifications(
 ) -> Result<Json<Vec<NotificationDto>>, AppError> {
     let rows: Vec<NotificationRow> =
         sqlx::query_as(
-            "SELECT n.id, n.moment_id, m.full_name, m.avatar_url, n.target_label, n.media_label, n.thumbnail_url, n.created_at, nr.read_at
+            "SELECT n.id, n.moment_id, n.author_id, m.full_name, m.avatar_url, n.target_label, n.media_label, n.thumbnail_url, n.created_at, nr.read_at
              FROM notifications n
              JOIN members m ON m.id = n.author_id
              LEFT JOIN notification_reads nr ON nr.notification_id = n.id AND nr.member_id = ?
@@ -74,6 +76,7 @@ pub async fn list_notifications(
             |(
                 id,
                 moment_id,
+                author_id,
                 author_name,
                 author_avatar,
                 target_label,
@@ -85,6 +88,7 @@ pub async fn list_notifications(
                 NotificationDto {
                     id,
                     moment_id,
+                    author_id,
                     author_name,
                     author_avatar,
                     target_label,

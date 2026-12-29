@@ -280,6 +280,18 @@ impl GDriveStorage {
         Ok(())
     }
 
+    /// Moves a file to Drive's trash. Its owner can get it back there for 30 days.
+    pub(super) async fn trash_file(&self, id: &str) -> Result<(), AppError> {
+        let req = self
+            .http
+            .patch(format!("{}/{id}", self.files_url()))
+            .query(&[("fields", "id")])
+            .json(&serde_json::json!({ "trashed": true }));
+        // None: it is not there, so there is nothing to do.
+        self.request("move to the trash", req).await?;
+        Ok(())
+    }
+
     /// The Drive id for an upload, and whether it was given out before.
     pub(super) async fn id_for_upload(&self, object_key: &str) -> Result<(String, bool), AppError> {
         let known: Option<String> =

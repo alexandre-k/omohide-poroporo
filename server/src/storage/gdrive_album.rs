@@ -247,12 +247,33 @@ impl GDriveStorage {
             pass.count(placed)?;
         }
 
-        let pending: Vec<String> = sqlx::query_scalar("SELECT drive_id FROM drive_pending_deletes")
-            .fetch_all(&self.db)
-            .await?;
-        for id in pending {
-            let deleted = self.delete_object(&id).await;
-            pass.count(deleted)?;
+        // The files of deleted moments. A photo can be got back from the trash; a thumbnail there
+        // would only be in the way.
+        let pending: Vec<(String, bool)> = sqlx::query_as(
+            "SELECT p.drive_id, COALESCE(f.folder_key = ?, 0)
+             FROM drive_pending_deletes p LEFT JOIN drive_files f ON f.drive_id = p.drive_id",
+        )
+        .bind(Folder::Thumbs.key())
+        .fetch_all(&self.db)
+        .await?;
+        for (id, is_thumb) in pending {
+            let removed = if is_thumb {
+                self.delete_object(&id).await
+            } else {
+                self.trash(&id).await
+            };
+            pass.count(removed)?;
+        }
+        Ok(())
+    }
+
+    async fn trash(&self, id: &str) -> Result<(), AppError> {
+        self.trash_file(id).await?;
+        for sql in [
+            "DELETE FROM drive_files WHERE drive_id = ?",
+            "DELETE FROM drive_pending_deletes WHERE drive_id = ?",
+        ] {
+            sqlx::query(sql).bind(id).execute(&self.db).await?;
         }
         Ok(())
     }

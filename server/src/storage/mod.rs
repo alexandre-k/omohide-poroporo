@@ -10,12 +10,13 @@ use anyhow::Result;
 use async_trait::async_trait;
 use axum::{body::Body, response::Response};
 use serde::Serialize;
-use sqlx::SqlitePool;
+use sqlx::{SqliteConnection, SqlitePool};
 use tokio::sync::Notify;
 
 use crate::{
     backup::BackupStore,
     config::{Config, StorageBackendKind},
+    db::MomentRow,
     error::AppError,
 };
 
@@ -109,6 +110,7 @@ pub trait StorageProvider: Send + Sync {
         range_header: Option<&str>,
     ) -> Result<Response, AppError>;
 
+    /// For good, without a trash to get it back from.
     async fn delete_object(&self, object_key: &str) -> Result<(), AppError>;
 
     /// Brings the folders a person can browse in line with the database. Only Google Drive has
@@ -142,6 +144,47 @@ pub fn spawn_album_sync(storage: Arc<dyn StorageProvider>, wake: Arc<Notify>) {
             tokio::select! {
                 _ = wake.notified() => {}
                 _ = tokio::time::sleep(SYNC_RETRY) => {}
+            }
+        }
+    });
+}
+
+/// Notes down a deleted moment's files, in the transaction that deletes it. `sync_album` then
+/// moves the photo to Drive's trash and deletes the thumbnail, and tries again what fails.
+pub async fn queue_drive_removal(
+    tx: &mut SqliteConnection,
+    moment: &MomentRow,
+) -> Result<(), sqlx::Error> {
+    if moment.storage_backend != StorageBackendKind::GDrive.as_str() {
+        return Ok(());
+    }
+    for key in [Some(&moment.object_key), moment.thumb_object_key.as_ref()] {
+        // A key with a slash was reserved but never uploaded.
+        if let Some(key) = key.filter(|k| !k.contains('/')) {
+            sqlx::query("INSERT OR IGNORE INTO drive_pending_deletes (drive_id) VALUES (?)")
+                .bind(key)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+/// S3 has no trash and no second try: what fails is logged and stays in the bucket.
+pub fn spawn_s3_removal(storage: Arc<dyn StorageProvider>, moments: &[MomentRow]) {
+    if storage.backend_kind() != StorageBackendKind::S3 {
+        return;
+    }
+    let keys: Vec<String> = moments
+        .iter()
+        .filter(|m| m.storage_backend == StorageBackendKind::S3.as_str())
+        .flat_map(|m| [Some(m.object_key.clone()), m.thumb_object_key.clone()])
+        .flatten()
+        .collect();
+    tokio::spawn(async move {
+        for key in keys {
+            if let Err(e) = storage.delete_object(&key).await {
+                tracing::warn!(error = %e, key, "a deleted photo is still in the bucket");
             }
         }
     });

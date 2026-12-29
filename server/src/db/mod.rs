@@ -23,6 +23,13 @@ pub struct MemberRow {
     pub created_at: i64,
 }
 
+impl MemberRow {
+    /// Whether this person may edit or delete what `made_by` made.
+    pub fn can_change(&self, made_by: &str) -> bool {
+        self.id == made_by || self.role == "owner"
+    }
+}
+
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SessionRow {
     pub member_id: Option<String>,
@@ -53,6 +60,7 @@ pub struct MomentRow {
     pub duration_sec: Option<i64>,
     pub title: String,
     pub caption: String,
+    pub storage_backend: String,
     pub object_key: String,
     pub thumb_object_key: Option<String>,
     pub mime_type: String,

@@ -1,6 +1,7 @@
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import type { LightboxPayload, MomentItem } from '../types';
 import { Icon } from './Icon';
+import { MomentMenu } from './MomentMenu';
 import { SafeImage } from './SafeImage';
 
 interface MediaLightboxModalProps {
@@ -8,6 +9,10 @@ interface MediaLightboxModalProps {
   onClose: () => void;
   onIndexChange: (nextIndex: number) => void;
   onShareMoment: (moment: MomentItem) => void;
+  onEditMoment: (moment: MomentItem) => void;
+  onDeleteMoment: (moment: MomentItem) => void;
+  /** Another dialog is open on top: it gets the keys, and a playing video pauses. */
+  covered: boolean;
 }
 
 export function MediaLightboxModal({
@@ -15,13 +20,17 @@ export function MediaLightboxModal({
   onClose,
   onIndexChange,
   onShareMoment,
+  onEditMoment,
+  onDeleteMoment,
+  covered,
 }: MediaLightboxModalProps) {
   const items = payload?.items ?? [];
   const currentIndex = payload?.index ?? 0;
   const activeItem = items[currentIndex] ?? null;
+  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    if (!payload || items.length === 0) return;
+    if (!payload || items.length === 0 || covered) return;
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         onClose();
@@ -33,7 +42,11 @@ export function MediaLightboxModal({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [payload, items.length, currentIndex, onClose, onIndexChange]);
+  }, [payload, items.length, currentIndex, onClose, onIndexChange, covered]);
+
+  useEffect(() => {
+    if (covered) videoRef.current?.pause();
+  }, [covered]);
 
   if (!payload || !activeItem) return null;
 
@@ -53,7 +66,7 @@ export function MediaLightboxModal({
       className="fixed inset-0 z-50 bg-light-inverse-surface text-light-inverse-on-surface flex flex-col justify-between"
     >
       {/* Top Bar */}
-      <header className="flex items-center justify-between gap-gutter-md px-page-margin py-gutter-md bg-light-inverse-surface/95 border-b border-light-inverse-on-surface/15">
+      <header className="relative z-10 flex items-center justify-between gap-gutter-md px-page-margin py-gutter-md bg-light-inverse-surface/95 border-b border-light-inverse-on-surface/15">
         <button
           type="button"
           onClick={onClose}
@@ -75,14 +88,24 @@ export function MediaLightboxModal({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onShareMoment(activeItem)}
-          aria-label="この思い出を共有"
-          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
-        >
-          <Icon name="ios_share" size={20} />
-        </button>
+        <div className="flex items-center gap-gutter-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => onShareMoment(activeItem)}
+            aria-label="この思い出を共有"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+          >
+            <Icon name="ios_share" size={20} />
+          </button>
+          <MomentMenu
+            key={activeItem.id}
+            moment={activeItem}
+            onEdit={() => onEditMoment(activeItem)}
+            onDelete={() => onDeleteMoment(activeItem)}
+            buttonClassName="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+            iconSize={22}
+          />
+        </div>
       </header>
 
       {/* Center Media Stage */}
@@ -90,6 +113,7 @@ export function MediaLightboxModal({
         {activeItem.type === 'video' ? (
           <video
             key={activeItem.id}
+            ref={videoRef}
             src={activeItem.mediaUrl}
             poster={activeItem.imageUrl}
             controls

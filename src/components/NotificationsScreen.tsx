@@ -1,8 +1,10 @@
 import { useState } from 'react';
+import { notificationDeletion } from '../deletion';
 import { useFamily } from '../family';
-import type { FamilyMember, NotificationItem, SubscriberDevice } from '../types';
+import type { DeleteRequest, FamilyMember, NotificationItem, SubscriberDevice } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
+import { ShareLinksSection } from './ShareLinksSection';
 
 interface NotificationsScreenProps {
   currentUser: FamilyMember;
@@ -12,6 +14,8 @@ interface NotificationsScreenProps {
   onMarkAllRead: () => void;
   onOpenNotification: (notification: NotificationItem) => void;
   onToggleSubscriber: (subscriberId: string) => void;
+  onRequestDelete: (request: DeleteRequest) => void;
+  onNotificationDeleted: (id: string) => void;
   onLogout: () => void;
 }
 
@@ -23,9 +27,11 @@ export function NotificationsScreen({
   onMarkAllRead,
   onOpenNotification,
   onToggleSubscriber,
+  onRequestDelete,
+  onNotificationDeleted,
   onLogout,
 }: NotificationsScreenProps) {
-  const { name: familyName } = useFamily();
+  const { name: familyName, canChange } = useFamily();
   const [showPopupPreview, setShowPopupPreview] = useState(true);
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -95,43 +101,61 @@ export function NotificationsScreen({
               </p>
             )}
             {notifications.map((item) => (
-              <button
+              <div
                 key={item.id}
-                type="button"
-                onClick={() => onOpenNotification(item)}
-                className={`w-full text-left bg-light-surface-container-lowest border rounded-md p-gutter-md shadow-sm flex items-center gap-gutter-md hover:border-light-primary transition-colors ${
+                className={`bg-light-surface-container-lowest border rounded-md shadow-sm flex items-center hover:border-light-primary transition-colors ${
                   item.unread ? 'border-light-primary/40' : 'border-light-outline-variant'
                 }`}
               >
-                <div className="relative shrink-0">
+                <button
+                  type="button"
+                  onClick={() => onOpenNotification(item)}
+                  className="flex-1 min-w-0 text-left p-gutter-md flex items-center gap-gutter-md"
+                >
+                  <div className="relative shrink-0">
+                    <SafeImage
+                      src={item.authorAvatar}
+                      alt={item.authorName}
+                      fallbackLabel={item.authorName.slice(0, 1)}
+                      className="w-11 h-11 rounded-full object-cover border border-light-outline-variant"
+                    />
+                    {item.unread && (
+                      <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-light-primary border-2 border-light-surface-container-lowest" />
+                    )}
+                  </div>
+
+                  <div className="flex-1 min-w-0 flex flex-col gap-gutter-xs">
+                    <p className="font-body text-body-md text-light-on-surface text-pretty">
+                      <strong className="font-semibold">{item.authorName}</strong>が
+                      <strong className="font-semibold">{item.targetLabel}</strong>の
+                      {item.mediaLabel}を追加しました
+                    </p>
+                    <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
+                      {item.timestampLabel}
+                    </span>
+                  </div>
+
                   <SafeImage
-                    src={item.authorAvatar}
-                    alt={item.authorName}
-                    fallbackLabel={item.authorName.slice(0, 1)}
-                    className="w-11 h-11 rounded-full object-cover border border-light-outline-variant"
+                    src={item.thumbnailUrl}
+                    alt="サムネイル"
+                    className="w-12 h-12 rounded object-cover shrink-0 border border-light-outline-variant"
                   />
-                  {item.unread && (
-                    <span className="absolute -top-0.5 -right-0.5 w-3 h-3 rounded-full bg-light-primary border-2 border-light-surface-container-lowest" />
-                  )}
-                </div>
-
-                <div className="flex-1 min-w-0 flex flex-col gap-gutter-xs">
-                  <p className="font-body text-body-md text-light-on-surface text-pretty">
-                    <strong className="font-semibold">{item.authorName}</strong>が
-                    <strong className="font-semibold">{item.targetLabel}</strong>の
-                    {item.mediaLabel}を追加しました
-                  </p>
-                  <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
-                    {item.timestampLabel}
-                  </span>
-                </div>
-
-                <SafeImage
-                  src={item.thumbnailUrl}
-                  alt="サムネイル"
-                  className="w-12 h-12 rounded object-cover shrink-0 border border-light-outline-variant"
-                />
-              </button>
+                </button>
+                {canChange(item.authorId) && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onRequestDelete(
+                        notificationDeletion(item, () => onNotificationDeleted(item.id)),
+                      )
+                    }
+                    aria-label="このお知らせを削除"
+                    className="shrink-0 mr-gutter-sm inline-flex items-center justify-center w-10 h-10 rounded-full text-light-on-surface-variant hover:text-light-error hover:bg-light-error-container transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
+                  >
+                    <Icon name="delete" size={20} />
+                  </button>
+                )}
+              </div>
             ))}
           </div>
         </section>
@@ -213,6 +237,8 @@ export function NotificationsScreen({
               ))}
             </div>
           </section>
+
+          <ShareLinksSection onRequestDelete={onRequestDelete} />
 
           {/* Signed-in Account Switcher (gives mobile users direct path to Login OAuth screen) */}
           <section className="lg:hidden bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md">
