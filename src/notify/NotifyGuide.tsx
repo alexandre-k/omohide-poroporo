@@ -93,14 +93,17 @@ function SaveStep({ via, onNumber }: { via: SaveVia; onNumber: () => void }) {
     <>
       <Heading>上から順に押してください</Heading>
       <ol className="flex flex-col gap-gutter-md">
-        {saveSteps(via).map(({ picture, text }, index) => (
-          <li key={text} className="flex items-center gap-gutter-md">
+        {saveSteps(via).map(({ picture, text, hint }, index) => (
+          <li key={index} className="flex items-center gap-gutter-md">
             <span className="shrink-0 w-8 h-8 rounded-full bg-light-primary text-light-on-primary text-[18px] font-semibold inline-flex items-center justify-center">
               {index + 1}
             </span>
-            <span className="flex items-center flex-wrap gap-x-gutter-sm gap-y-gutter-xs text-[17px] leading-6 text-light-on-surface">
-              {picture}
-              <span>{text}</span>
+            <span className="min-w-0 flex-1 text-[17px] leading-6 text-light-on-surface">
+              <span className="flex items-center gap-gutter-sm">
+                <span className="shrink-0">{picture}</span>
+                <span className="min-w-0 text-pretty">{text}</span>
+              </span>
+              {hint && <span className="text-[15px]">{hint}</span>}
             </span>
           </li>
         ))}

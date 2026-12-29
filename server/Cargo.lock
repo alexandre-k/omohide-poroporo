@@ -1912,6 +1912,7 @@ dependencies = [
  "hex",
  "hkdf 0.12.4",
  "hmac 0.12.1",
+ "libc",
  "p256",
  "rand 0.9.5",
  "reqwest",

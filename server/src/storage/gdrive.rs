@@ -23,7 +23,7 @@ use crate::{
 };
 
 use super::{
-    DirectUploads, StorageProvider, UploadHint, UploadTarget, gdrive_album::Folder,
+    DirectUploads, StorageCheck, StorageProvider, UploadHint, UploadTarget, gdrive_album::Folder,
     gdrive_direct::Sessions,
 };
 
@@ -122,6 +122,10 @@ impl GDriveStorage {
 
     pub(super) fn files_url(&self) -> String {
         format!("{}/drive/v3/files", self.api_url)
+    }
+
+    pub(super) fn about_url(&self) -> String {
+        format!("{}/drive/v3/about", self.api_url)
     }
 
     fn upload_url(&self) -> String {
@@ -277,6 +281,18 @@ impl GDriveStorage {
         self.request("update", req)
             .await?
             .ok_or_else(|| AppError::Storage("Drive update: the file is gone".into()))?;
+        Ok(())
+    }
+
+    /// Moves a file to Drive's trash. Its owner can get it back there for 30 days.
+    pub(super) async fn trash_file(&self, id: &str) -> Result<(), AppError> {
+        let req = self
+            .http
+            .patch(format!("{}/{id}", self.files_url()))
+            .query(&[("fields", "id")])
+            .json(&serde_json::json!({ "trashed": true }));
+        // None: it is not there, so there is nothing to do.
+        self.request("move to the trash", req).await?;
         Ok(())
     }
 
@@ -451,6 +467,7 @@ impl StorageProvider for GDriveStorage {
         object_key: &str,
         mime_type: &str,
         range_header: Option<&str>,
+        save_as: Option<&str>,
     ) -> Result<Response, AppError> {
         let token = self.access_token().await?;
         let url = format!("{}/{object_key}?alt=media", self.files_url());
@@ -486,6 +503,10 @@ impl StorageProvider for GDriveStorage {
         builder = builder.header(header::CONTENT_TYPE, content_type);
         builder = builder.header(header::ACCEPT_RANGES, "bytes");
         builder = builder.header(header::CACHE_CONTROL, "private, max-age=86400");
+
+        if let Some(name) = save_as {
+            builder = builder.header(header::CONTENT_DISPOSITION, super::attachment(name));
+        }
 
         for hdr in [header::CONTENT_LENGTH, header::CONTENT_RANGE, header::ETAG] {
             if let Some(val) = upstream.headers().get(&hdr) {
@@ -530,6 +551,10 @@ impl StorageProvider for GDriveStorage {
 
     fn backup_store(&self) -> Option<&dyn BackupStore> {
         Some(self)
+    }
+
+    async fn check(&self) -> Option<StorageCheck> {
+        Some(self.check_drive().await)
     }
 }
 

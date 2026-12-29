@@ -1,22 +1,27 @@
-import { useMemo, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useFamily } from '../family';
 import type { FamilyMember, MemberId, MomentItem } from '../types';
+import type { MomentPager } from '../utils/momentPages';
+import { useMomentPages } from '../utils/useMomentPages';
 import { Icon } from './Icon';
+import { LoadMore } from './LoadMore';
 import { SafeImage } from './SafeImage';
 
 interface MemberAlbumsScreenProps {
-  moments: MomentItem[];
+  pager: MomentPager;
   activeMemberId: MemberId | null;
   subscribedAlbumIds: MemberId[];
   onSelectMember: (memberId: MemberId | null) => void;
   onToggleAlbumSubscription: (memberId: MemberId) => void;
   onShareAlbum: (member: FamilyMember) => void;
   onShareMoments: (items: MomentItem[]) => void;
-  onOpenLightbox: (items: MomentItem[], index: number, titleOverride?: string) => void;
+  onOpenLightbox: (moment: MomentItem, titleOverride?: string) => void;
+  onDeleteMoments: (items: MomentItem[]) => void;
+  onDeleteAlbum: (member: FamilyMember) => Promise<void>;
 }
 
 export function MemberAlbumsScreen({
-  moments,
+  pager,
   activeMemberId,
   subscribedAlbumIds,
   onSelectMember,
@@ -24,28 +29,38 @@ export function MemberAlbumsScreen({
   onShareAlbum,
   onShareMoments,
   onOpenLightbox,
+  onDeleteMoments,
+  onDeleteAlbum,
 }: MemberAlbumsScreenProps) {
-  const { name: familyName, members, momentCount, byId } = useFamily();
+  const { name: familyName, members, momentCount, byId, me, canChange } = useFamily();
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
   const [selectMode, setSelectMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [chosenIds, setSelectedIds] = useState<string[]>([]);
+  const [askingForAlbum, setAskingForAlbum] = useState(false);
+  const [albumError, setAlbumError] = useState(false);
 
   const activeMember = activeMemberId ? byId.get(activeMemberId) : undefined;
 
-  const memberMoments = useMemo(() => {
-    if (!activeMemberId) return [];
-    return moments.filter((m) => m.people.includes(activeMemberId));
-  }, [moments, activeMemberId]);
+  const pages = useMomentPages(pager);
+  const { moments, hasMore } = pages;
+  // What was deleted meanwhile is not selected any more.
+  const selectedIds = chosenIds.filter((id) => moments.some((m) => m.id === id));
 
-  const visibleMemberMoments = useMemo(() => {
-    if (mediaFilter === 'all') return memberMoments;
-    return memberMoments.filter((m) => m.type === mediaFilter);
-  }, [memberMoments, mediaFilter]);
+  // Before the browser paints, so that another person's photos never flash up.
+  useLayoutEffect(() => {
+    if (!activeMemberId) return;
+    pager.show({
+      people: [activeMemberId],
+      type: mediaFilter === 'all' ? undefined : mediaFilter,
+      order: 'captured',
+    });
+  }, [pager, activeMemberId, mediaFilter]);
 
   const handleBack = () => {
     setMediaFilter('all');
     setSelectMode(false);
     setSelectedIds([]);
+    setAlbumError(false);
     onSelectMember(null);
   };
 
@@ -59,14 +74,30 @@ export function MemberAlbumsScreen({
   const togglePhotoSelection = (id: string) => {
     setSelectedIds((prev) => {
       if (prev.includes(id)) return prev.filter((item) => item !== id);
-      if (prev.length >= 5) return prev;
+      if (selectedIds.length >= 5) return prev;
       return [...prev, id];
     });
   };
 
   const handleShareSelected = () => {
-    const items = visibleMemberMoments.filter((m) => selectedIds.includes(m.id));
+    const items = moments.filter((m) => selectedIds.includes(m.id));
     if (items.length > 0) onShareMoments(items);
+  };
+
+  const selectedItems = moments.filter((m) => selectedIds.includes(m.id));
+  const canDeleteSelected = selectedItems.some((m) => canChange(m.authorId));
+  const handleDeleteSelected = () => onDeleteMoments(selectedItems);
+
+  const handleDeleteAlbum = async (member: FamilyMember) => {
+    setAskingForAlbum(true);
+    setAlbumError(false);
+    try {
+      await onDeleteAlbum(member);
+    } catch {
+      setAlbumError(true);
+    } finally {
+      setAskingForAlbum(false);
+    }
   };
 
   if (!activeMember) {
@@ -89,57 +120,54 @@ export function MemberAlbumsScreen({
 
         {/* 2-Column Mobile / 4-Column Desktop Member Album Grid */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-gutter-md items-stretch">
-          {members.map((member) => {
-            const latest = moments.find((m) => m.people.includes(member.id));
-            return (
-              <div
-                key={member.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onSelectMember(member.id)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    onSelectMember(member.id);
-                  }
-                }}
-                className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-sm shadow-sm hover:border-light-primary transition-colors flex flex-col gap-gutter-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-              >
-                <div className="relative w-full aspect-square rounded bg-light-surface-container overflow-hidden">
-                  <SafeImage
-                    src={latest?.imageUrl ?? member.coverImage}
-                    alt={`${member.fullName}のアルバムカバー`}
-                    className="w-full h-full object-cover"
-                  />
-                  <SafeImage
-                    src={member.avatar}
-                    alt={member.fullName}
-                    fallbackLabel={member.shortName.slice(0, 1)}
-                    className="absolute bottom-gutter-xs left-gutter-xs w-8 h-8 rounded-full object-cover border-2 border-light-surface-container-lowest"
-                  />
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      onShareAlbum(member);
-                    }}
-                    aria-label={`${member.fullName}のアルバムリンクを共有`}
-                    className="absolute top-gutter-xs right-gutter-xs w-8 h-8 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface border border-light-outline-variant flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
-                  >
-                    <Icon name="ios_share" size={16} />
-                  </button>
-                </div>
-                <div className="px-gutter-xs pb-gutter-xs flex flex-col gap-gutter-xs">
-                  <h3 className="font-title text-title-md text-light-on-surface truncate">
-                    {member.fullName}
-                  </h3>
-                  <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
-                    写真 {member.photoCount} · 動画 {member.videoCount}
-                  </p>
-                </div>
+          {members.map((member) => (
+            <div
+              key={member.id}
+              role="button"
+              tabIndex={0}
+              onClick={() => onSelectMember(member.id)}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' || e.key === ' ') {
+                  e.preventDefault();
+                  onSelectMember(member.id);
+                }
+              }}
+              className="h-full bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-sm shadow-sm hover:border-light-primary transition-colors flex flex-col gap-gutter-sm cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+            >
+              <div className="relative w-full aspect-square rounded bg-light-surface-container overflow-hidden">
+                <SafeImage
+                  src={member.coverImage}
+                  alt={`${member.fullName}のアルバムカバー`}
+                  className="w-full h-full object-cover"
+                />
+                <SafeImage
+                  src={member.avatar}
+                  alt={member.fullName}
+                  fallbackLabel={member.shortName.slice(0, 1)}
+                  className="absolute bottom-gutter-xs left-gutter-xs w-8 h-8 rounded-full object-cover border-2 border-light-surface-container-lowest"
+                />
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onShareAlbum(member);
+                  }}
+                  aria-label={`${member.fullName}のアルバムリンクを共有`}
+                  className="absolute top-gutter-xs right-gutter-xs w-8 h-8 rounded-full bg-light-surface-container-lowest/90 text-light-on-surface border border-light-outline-variant flex items-center justify-center hover:border-light-primary hover:text-light-primary transition-colors"
+                >
+                  <Icon name="ios_share" size={16} />
+                </button>
               </div>
-            );
-          })}
+              <div className="px-gutter-xs pb-gutter-xs flex flex-col gap-gutter-xs">
+                <h3 className="font-title text-title-md text-light-on-surface truncate">
+                  {member.fullName}
+                </h3>
+                <p className="font-body text-body-sm text-light-on-surface-variant tabular-nums">
+                  写真 {member.photoCount} · 動画 {member.videoCount}
+                </p>
+              </div>
+            </div>
+          ))}
         </div>
 
         {/* Shared Account Summary Strip */}
@@ -273,17 +301,17 @@ export function MemberAlbumsScreen({
       </div>
 
       {/* Member Moments Grid */}
-      {visibleMemberMoments.length === 0 ? (
+      {moments.length === 0 && !hasMore ? (
         <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center">
           <p className="font-body text-body-md text-light-on-surface-variant">
-            {memberMoments.length === 0
+            {mediaFilter === 'all'
               ? 'このアルバムにはまだ写真・動画がありません。'
               : 'このフィルターに一致する写真・動画はまだありません。'}
           </p>
         </div>
       ) : (
         <div className="grid grid-cols-2 lg:grid-cols-3 gap-gutter-md">
-          {visibleMemberMoments.map((item, idx) => {
+          {moments.map((item) => {
             const isSelected = selectedIds.includes(item.id);
             return (
               <article
@@ -299,7 +327,7 @@ export function MemberAlbumsScreen({
                       if (selectMode) {
                         togglePhotoSelection(item.id);
                       } else {
-                        onOpenLightbox(visibleMemberMoments, idx, activeMember.fullName);
+                        onOpenLightbox(item, activeMember.fullName);
                       }
                     }}
                     aria-label={item.type === 'video' ? '動画を全画面で開く' : '写真を全画面で開く'}
@@ -361,20 +389,54 @@ export function MemberAlbumsScreen({
         </div>
       )}
 
+      <LoadMore pages={pages} onLoadMore={pager.loadMore} />
+
+      {/* At the end of the page, away from everyday taps */}
+      {me.isOwner && activeMember.photoCount + activeMember.videoCount > 0 && (
+        <div className="flex flex-col items-center gap-gutter-sm pt-gutter-lg border-t border-light-outline-variant">
+          <button
+            type="button"
+            disabled={askingForAlbum}
+            onClick={() => void handleDeleteAlbum(activeMember)}
+            className="inline-flex items-center gap-gutter-xs px-gutter-lg py-gutter-sm rounded-full text-light-error border border-light-outline-variant font-label text-label-md hover:border-light-error disabled:opacity-45 transition-colors whitespace-nowrap focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-error"
+          >
+            <Icon name="delete" size={16} />
+            <span>このアルバムを削除</span>
+          </button>
+          {albumError && (
+            <p role="alert" className="font-body text-body-sm text-light-error">
+              アルバムの内容を確認できませんでした。もう一度お試しください。
+            </p>
+          )}
+        </div>
+      )}
+
       {/* Floating Multi-Select Share Bar */}
       {selectMode && selectedIds.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full px-gutter-lg py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
           <span className="font-label text-label-md tabular-nums whitespace-nowrap">
-            {selectedIds.length}枚選択中（最大5枚）
+            {selectedIds.length}/5件を選択中
           </span>
-          <button
-            type="button"
-            onClick={handleShareSelected}
-            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
-          >
-            <Icon name="ios_share" size={16} />
-            <span>共有</span>
-          </button>
+          <div className="flex items-center gap-gutter-sm">
+            {canDeleteSelected && (
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 transition-colors whitespace-nowrap"
+              >
+                <Icon name="delete" size={16} />
+                <span>削除</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleShareSelected}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
+            >
+              <Icon name="ios_share" size={16} />
+              <span>共有</span>
+            </button>
+          </div>
         </div>
       )}
     </section>

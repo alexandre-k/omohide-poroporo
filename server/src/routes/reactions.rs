@@ -188,7 +188,7 @@ pub async fn delete_comment(
             .fetch_optional(&state.db)
             .await?
             .ok_or_else(|| AppError::NotFound("Comment not found".into()))?;
-    if !may_delete(&auth.member, &author_id) {
+    if !auth.member.can_change(&author_id) {
         return Err(AppError::Forbidden(
             "Only its author or an owner can delete a comment".into(),
         ));
@@ -200,10 +200,6 @@ pub async fn delete_comment(
         .await?;
 
     reactions_to(&state, &auth, &moment_id).await
-}
-
-fn may_delete(member: &MemberRow, comment_author_id: &str) -> bool {
-    member.id == comment_author_id || member.role == "owner"
 }
 
 async fn poster_of(state: &AppState, moment_id: &str) -> Result<String, AppError> {
@@ -303,7 +299,7 @@ async fn load_reactions(
     .fetch_all(&state.db)
     .await?;
     for row in comments {
-        let can_delete = may_delete(me, &row.member_id);
+        let can_delete = me.can_change(&row.member_id);
         found
             .entry(row.moment_id)
             .or_default()

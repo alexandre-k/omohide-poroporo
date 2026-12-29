@@ -23,14 +23,19 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 
 - **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
+- **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
+- **Add Up to 100 at Once** — Files start sending as soon as they are picked. Meanwhile, pick a name and tap everything that person is in. Each file keeps the date it was taken, and the family gets one notification for the whole batch.
+- **Edit & Delete** — Correct a caption, the people in a photo or its date, and delete photos, albums, share links and news entries, always after a confirmation ([details](#editing-and-deleting)).
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
 - **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
+- **Alerts for Owners** — When the backup, Google Drive or the server's disk stays broken, owners hear of it [once on LINE](#when-something-breaks), and again when it works.
+- **The Album's Own Notifications** — Free and without a monthly limit, on iPhone, Android and computers. A picture guide in Japanese leads the way, and whoever does nothing [keeps getting LINE messages](#the-albums-own-notifications).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
-- **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
+- **On This Day** — A message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
 - **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
@@ -117,7 +122,7 @@ sora, album, そら, 見本 そら
 
 | Role | Logs in with LINE | Has an album, can be tagged |
 |---|---|---|
-| `owner` | yes, and can delete anyone's posts (at least one is needed) | yes |
+| `owner` | yes, and can [edit and delete](#editing-and-deleting) what anyone made (at least one is needed) | yes |
 | `member` | yes | yes |
 | `album` | no (a small child, for example) | yes |
 
@@ -165,7 +170,26 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 - Folder names are the short names in `FAMILY_MEMBERS` and follow a change there. Dates and times are Japanese time.
 - Filing happens in the background after the post. The server files whatever is not in place yet when it starts, after every post or delete, and every 10 minutes, so photos from an older version move in by themselves and a Drive error only delays it.
 - Files keep their Drive id, so you can rename or move files and folders in Drive yourself; the app still plays them and does not move them back. Moving a file to the trash removes it from the app too, once Drive empties the trash.
+- A photo deleted in the app goes to Drive's trash, where the owner of the Drive can get it back for 30 days.
 - The server never deletes a folder: with `drive.file` it cannot see what else is in there. Month folders that an older version left at the top of the Drive stay behind without the app's files, for you to delete.
+
+#### Editing and deleting
+
+The "…" on a photo or video saves the original, edits its caption, the people in it and its date, or deletes it. The picture itself cannot be changed. An edit notifies nobody.
+
+| What | Who can delete it | What goes | What stays |
+|---|---|---|---|
+| Photo, video | whoever posted it, an `owner` | the post with its hearts and comments, for everyone | the file, in Drive's trash for 30 days |
+| Album | an `owner` | photos of only that person, and the album's share links | photos with someone else in them, without this person's tag; the person, with an empty album |
+| Share link | whoever made it, an `owner` | access through the link | the photos |
+| News of a new photo | whoever posted, an `owner` | the entry, for everyone | the photo |
+| News of a heart or comment | whoever it is for | the entry | the photo, the heart or comment |
+
+- 「保存」 in the same menu gives anyone in the family the original in full quality, named by its date. On an iPhone or iPad it goes through the share sheet into Photos; a file over 50 MB goes to the Files app instead, so that it never has to fit in memory. A share link shows photos but does not offer the original as a download.
+- Editing follows the same rule as deleting a photo. The server enforces both.
+- A person disappears from the album list only when `FAMILY_MEMBERS` no longer lists them.
+- Taking a file out of Drive's trash does not put it back in the app. Post it again.
+- With `STORAGE_BACKEND=s3` there is no trash, and a deleted file is gone at once.
 
 ### 3. Run the Rust API server
 
@@ -234,6 +258,44 @@ App credentials (LINE, Google Drive) and the family's names live in `homelab-git
 
 ---
 
+## When Something Breaks
+
+Every ten minutes the server looks for problems that nobody would notice. Owners who have joined with LINE get one message when a problem lasts, and one when it is solved. While it is there, owners also see it at the top of the album, with the same explanation. Other members see and hear nothing.
+
+| Problem | Told after | What to do |
+|---|---|---|
+| Google does not accept the token | 15 minutes | [Make a new token](#a-new-google-token) |
+| Google Drive does not answer | 3 hours | Wait if Google has an outage; otherwise look at the server's network and log |
+| Less than 5 GB left in Google Drive | 1 hour | Free some space, also in Gmail and the trash, or get more |
+| Today's [backup](#database-backup) is not in Drive | 6 hours, so 09:00 | Look for `database backup FAILED` in the log. The next try is within an hour |
+| Less than 1 GB (or a tenth) left on the disk with the database | 15 minutes | Free some space on the server |
+| LINE does not accept the access token | 15 minutes, album only | Issue a new channel access token in LINE Developers and replace `LINE_MESSAGING_CHANNEL_ACCESS_TOKEN` |
+| LINE does not answer | 3 hours, album only | Wait, or look at the server's network and log |
+| The month's LINE messages do not reach for one more post | at once, album only | Wait for the next month, or change the plan |
+| An owner has not added the album's LINE account as a friend, or blocked it | 1 hour, album only | Add it. If that does not help, the Messaging API channel and the LINE Login channel are not under the same provider |
+
+- LINE messages go out between 08:00 and 21:00 Japanese time. What is solved during the night is not mentioned. Each one counts once per owner towards the month's messages.
+- The switches under 通知 are for new photos and do not turn these messages off.
+- If LINE does not take a message, the server tries again every ten minutes without sending it twice. Restarts repeat nothing.
+- With `s3`, only the disk and LINE are checked.
+- **Not covered:** a server that is off or has no internet cannot tell anyone. That takes a check from outside, such as an uptime monitor that opens `/healthz`. The server also does not check whether every single photo is still in Drive.
+
+### A new Google token
+
+1. Make one, signed in with the Google account that holds the album:
+
+   ```bash
+   cd server
+   GDRIVE_CLIENT_ID=... GDRIVE_CLIENT_SECRET=... cargo run -- gdrive-auth
+   ```
+
+2. Put it in as `GDRIVE_REFRESH_TOKEN`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml` in `homelab-gitops`, and push.
+3. The server reads it when it starts. If the pod does not restart by itself: `kubectl -n omohide-poroporo rollout restart deploy/omohide-poroporo`.
+
+If this happens every week, the OAuth consent screen is still in *Testing*. Switch it to *In production* first.
+
+---
+
 ## On This Day
 
 When there are photos or videos from the same date in past years, the family gets one LINE message, and the timeline shows them at the top all day.
@@ -259,6 +321,29 @@ https://app.example.com/?memories=2026-12-29
 The log has a line per day: `kubectl -n omohide-poroporo logs deploy/omohide-poroporo | grep "on this day"`.
 
 ---
+
+## The Album's Own Notifications
+
+A phone can show the album's notifications like those of any app. LINE counts every message; these are free. There is nothing to set up on the server.
+
+**Who gets what.** Somebody whose phone has shown and confirmed a notification gets no LINE message for the same photo. Everybody else gets LINE as before. LINE also takes over by itself when the push service refuses a notification, when the album is removed from the phone, after a logout, and when a phone has not confirmed anything for a day (for example because notifications were turned off in its settings, which the push service does not report). The switches under 通知 count for both ways.
+
+**On an iPhone or iPad** (iOS 16.4 or later) Apple allows this only for a site on the home screen. The guide shows the next step for wherever the album is open:
+
+| Open in | Step |
+|---|---|
+| LINE's own browser | Open the album in the phone's browser, with LINE's `openExternalBrowser=1`, and log in there |
+| Safari or Chrome | Save the album to the home screen. The order matters: iOS copies the login only when the album is saved, so people log in first |
+| The album on the home screen | Tap お知らせを受け取る, then 許可 |
+
+LINE's login always comes back to the phone's browser, never to the album on the home screen. If that one is not logged in, it asks for a six-digit number, which Safari shows (通知 → 番号を出す). A number works once and for ten minutes.
+
+An album that somebody saved before this version opens in Safari. Remove it and save it again.
+
+- **Keys:** the server derives its key pair from `SESSION_SECRET`, so nothing is stored, and the database copies in Drive hold no key. With a new `SESSION_SECRET`, each phone subscribes again the next time the album is opened there, and gets LINE messages until then.
+- **Logins:** whoever keeps visiting stays logged in (`SESSION_TTL_DAYS` counts from the last visit). A phone with notifications stays logged in for 180 days after each visit.
+- **On a locked screen:** who posted, and whether it was a photo or a video. No captions and no children's names.
+- **Outgoing connections:** `*.push.apple.com`, `fcm.googleapis.com`, `*.push.services.mozilla.com` and `*.notify.windows.com`, port 443.
 
 ## Database Backup
 
@@ -307,7 +392,7 @@ The keys are not in the copy. They come from the encrypted secrets in `homelab-g
    kubectl -n omohide-poroporo scale deploy/omohide-poroporo --replicas=1
    ```
 
-Everyone logs in with LINE again, without the invite code. Photos open as before, because the database points to them by Drive id, which stays the same. Photos posted after the copy was made are still in Drive but not in the album, so post them again. Photos deleted after it show up without a picture. Once all is well, delete the `before-restore` folder.
+Everyone logs in with LINE again, without the invite code. Photos open as before, because the database points to them by Drive id, which stays the same. Photos posted after the copy was made are still in Drive but not in the album, so post them again. Photos deleted after it are listed again, without a picture once Drive has emptied its trash. Once all is well, delete the `before-restore` folder.
 
 ---
 
@@ -323,10 +408,12 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │   ├── migrations/       # Single-family SQLite schema
 │   └── src/
 │       ├── backup.rs     # Daily copy of the database
+│       ├── problems/     # Tells owners when something stays broken
 │       ├── on_this_day.rs # Daily LINE message with photos from past years
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
 │       ├── family.rs     # FAMILY_MEMBERS parser
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher
+│       ├── push/         # The album's own notifications (Web Push)
 │       ├── routes/       # REST API endpoints + Range media streaming
 │       └── storage/      # StorageProvider trait (Google Drive + AWS S3), folders in Drive
 ├── deploy/k3s/           # Standalone Kustomize manifests

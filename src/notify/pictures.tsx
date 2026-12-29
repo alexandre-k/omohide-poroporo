@@ -87,12 +87,13 @@ function MenuLine({ glyph, label }: { glyph: ReactNode; label: string }) {
 export interface SaveStep {
   picture: ReactNode;
   text: string;
+  hint?: string;
 }
 
 /** What to press, in order. Everything is on one screen, because the iPhone's menu covers the rest. */
 export function saveSteps(via: SaveVia): SaveStep[] {
   const { glyph, where } = FIRST_BUTTON[via];
-  const steps = [
+  const steps: SaveStep[] = [
     { picture: <RoundButton>{glyph}</RoundButton>, text: `${where}、このボタンを押す` },
   ];
   if (via === 'page-menu' || via === 'more') {
@@ -101,7 +102,8 @@ export function saveSteps(via: SaveVia): SaveStep[] {
   steps.push(
     {
       picture: <MenuLine glyph={<AddGlyph />} label="ホーム画面に追加" />,
-      text: 'を押す。見えないときは、下へ動かす',
+      text: 'を押す',
+      hint: '見えないときは、下へ動かします',
     },
     {
       picture: (
@@ -109,7 +111,7 @@ export function saveSteps(via: SaveVia): SaveStep[] {
           追加
         </span>
       ),
-      text: '右上に出たら、押す',
+      text: 'を押す（右上にあります）',
     },
   );
   return steps;
