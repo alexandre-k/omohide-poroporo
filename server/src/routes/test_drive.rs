@@ -28,6 +28,12 @@ pub struct Node {
     pub trashed: bool,
     pub target: String,
     pub content: Bytes,
+    /// The app's own marks, seen by no one else.
+    pub app_properties: Value,
+    /// Opened to other people.
+    pub shared: bool,
+    /// Does not pass on who a folder above is shared with.
+    pub limited: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -51,6 +57,10 @@ pub struct FakeDrive {
     pub broken: Vec<String>,
     /// The bytes arrive, but the answer gets lost.
     pub lose_upload_answer: bool,
+    /// Damages what is uploaded.
+    pub spoil_uploads: bool,
+    /// Does not know about folders with limited access.
+    pub cannot_limit: bool,
     sessions: HashMap<String, Value>,
 }
 
@@ -80,6 +90,32 @@ impl FakeDrive {
         self.nodes
             .get(id)
             .is_some_and(|n| n.trashed || self.is_trashed(&n.parent))
+    }
+
+    /// Whether people other than the owner can open it.
+    pub fn is_open_to_others(&self, id: &str) -> bool {
+        self.nodes
+            .get(id)
+            .is_some_and(|n| n.shared || (!n.limited && self.is_open_to_others(&n.parent)))
+    }
+
+    /// Answers the one kind of search the server makes: marked files in a folder.
+    fn search(&self, q: &str) -> Value {
+        let (folder, rest) = q[1..]
+            .split_once("' in parents and trashed = false and ")
+            .unwrap();
+        let (key, value) = rest
+            .strip_prefix("appProperties has { key='")
+            .and_then(|r| r.strip_suffix("' }"))
+            .and_then(|r| r.split_once("' and value='"))
+            .unwrap();
+        self.nodes
+            .iter()
+            .filter(|(id, n)| {
+                n.parent == folder && !self.is_trashed(id) && n.app_properties[key] == value
+            })
+            .map(|(id, n)| json!({ "id": id, "name": n.name }))
+            .collect()
     }
 
     pub fn path(&self, id: &str) -> String {
@@ -137,6 +173,7 @@ impl FakeDrive {
             mime: text(&meta["mimeType"]),
             parent,
             target: text(&meta["shortcutDetails"]["targetId"]),
+            app_properties: meta["appProperties"].clone(),
             ..Node::default()
         };
         self.nodes.insert(id.clone(), node);
@@ -158,6 +195,9 @@ impl FakeDrive {
         }
         if let Some(name) = meta["name"].as_str() {
             node.name = name.to_string();
+        }
+        if let Some(limited) = meta["inheritedPermissionsDisabled"].as_bool() {
+            node.limited = limited && !self.cannot_limit;
         }
         StatusCode::OK
     }
@@ -228,7 +268,7 @@ pub async fn start_fake_drive() -> (String, Drive) {
         )
         .route(
             "/drive/v3/files",
-            post(
+            get(list).post(
                 |State(s): State<Drive>, Json(meta): Json<Value>| async move {
                     s.change("POST".into(), "", |d| created(d.create(&meta)))
                 },
@@ -255,7 +295,8 @@ pub async fn start_fake_drive() -> (String, Drive) {
                     let meta = drive.sessions[&session].clone();
                     let result = drive.create(&meta);
                     if let Ok(id) = &result {
-                        drive.nodes.get_mut(id).unwrap().content = body;
+                        let spoiled = drive.spoil_uploads.then(|| body.slice(..body.len() - 1));
+                        drive.nodes.get_mut(id).unwrap().content = spoiled.unwrap_or(body);
                     }
                     if drive.lose_upload_answer {
                         return StatusCode::GATEWAY_TIMEOUT.into_response();
@@ -272,6 +313,22 @@ pub async fn start_fake_drive() -> (String, Drive) {
     shared.lock().base = base.clone();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (base, shared)
+}
+
+/// Two files to a page, so that the server has to ask for the next one.
+async fn list(State(s): State<Drive>, Query(q): Q) -> Response {
+    let drive = s.lock();
+    if drive.fault == Some(Fault::Refuse) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
+    }
+    let found = drive.search(&q["q"]);
+    let start: usize = q.get("pageToken").map_or(0, |t| t.parse().unwrap());
+    let rest = &found.as_array().unwrap()[start..];
+    let mut page = json!({ "files": rest[..rest.len().min(2)] });
+    if rest.len() > 2 {
+        page["nextPageToken"] = (start + 2).to_string().into();
+    }
+    Json(page).into_response()
 }
 
 async fn read(
@@ -293,8 +350,11 @@ async fn read(
     };
     if !media {
         let trashed = drive.is_trashed(&id);
-        return Json(json!({ "name": node.name, "parents": [node.parent], "trashed": trashed }))
-            .into_response();
+        return Json(json!({
+            "name": node.name, "parents": [node.parent], "trashed": trashed,
+            "shared": drive.is_open_to_others(&id), "inheritedPermissionsDisabled": node.limited,
+        }))
+        .into_response();
     }
     let data = node.content.clone();
     if headers.get(header::RANGE).is_some_and(|r| r == "bytes=0-9") {
@@ -317,7 +377,10 @@ async fn patch(
 ) -> Response {
     s.change(format!("PATCH {id}"), &id, |d| {
         match d.update(&id, &q, &meta) {
-            StatusCode::OK => Json(json!({ "id": id })).into_response(),
+            StatusCode::OK => {
+                let limited = d.nodes[&id].limited;
+                Json(json!({ "id": id, "inheritedPermissionsDisabled": limited })).into_response()
+            }
             status => status.into_response(),
         }
     })

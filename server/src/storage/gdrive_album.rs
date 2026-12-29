@@ -4,7 +4,7 @@
 //! おもひでぽろぽろ/
 //!   はなこ/2026-12/2026-12-29 2232 3f9a1c.jpg
 //!   たろう/2026-12/2026-12-29 2232 3f9a1c.jpg   (shortcut, when both are in the photo)
-//!   アプリ用データ/サムネイル, 投稿前
+//!   アプリ用データ/サムネイル, 投稿前, データベースのバックアップ
 //! ```
 //!
 //! An upload waits in 投稿前 until it is posted. `sync` then compares what the database says with
@@ -37,6 +37,8 @@ pub(super) enum Folder {
     Thumbs,
     /// Uploaded, not posted yet.
     Unposted,
+    /// See `gdrive_backup`.
+    Backups,
     Person {
         id: String,
         name: String,
@@ -66,6 +68,10 @@ impl Folder {
                 step("app", "アプリ用データ"),
                 step("app/unposted", "投稿前"),
             ]),
+            Folder::Backups => path.extend([
+                step("app", "アプリ用データ"),
+                step("app/backups", "データベースのバックアップ"),
+            ]),
             Folder::Person { id, name, month } => {
                 path.extend([step(&person_key(id), name), step(&self.key(), month)])
             }
@@ -77,6 +83,7 @@ impl Folder {
         match self {
             Folder::Thumbs => "app/thumbs".into(),
             Folder::Unposted => "app/unposted".into(),
+            Folder::Backups => "app/backups".into(),
             Folder::Person { id, month, .. } => format!("{}/{month}", person_key(id)),
         }
     }

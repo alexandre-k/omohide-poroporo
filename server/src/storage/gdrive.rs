@@ -17,6 +17,7 @@ use sqlx::SqlitePool;
 use tokio::sync::Mutex;
 
 use crate::{
+    backup::BackupStore,
     config::{GDriveConfig, StorageBackendKind},
     error::AppError,
 };
@@ -67,7 +68,7 @@ pub(super) struct DriveMetadata {
 pub struct GDriveStorage {
     pub(super) cfg: GDriveConfig,
     pub(super) db: SqlitePool,
-    http: reqwest::Client,
+    pub(super) http: reqwest::Client,
     token_url: String,
     api_url: String,
     token_cache: Arc<Mutex<Option<CachedToken>>>,
@@ -100,7 +101,7 @@ impl GDriveStorage {
         self
     }
 
-    fn files_url(&self) -> String {
+    pub(super) fn files_url(&self) -> String {
         format!("{}/drive/v3/files", self.api_url)
     }
 
@@ -111,7 +112,7 @@ impl GDriveStorage {
         )
     }
 
-    async fn access_token(&self) -> Result<String, AppError> {
+    pub(super) async fn access_token(&self) -> Result<String, AppError> {
         let mut cache = self.token_cache.lock().await;
         let now = Utc::now().timestamp();
         if let Some(tok) = cache.as_ref()
@@ -158,7 +159,7 @@ impl GDriveStorage {
     }
 
     /// Sends a metadata request and returns the answer, or None for a 404.
-    async fn request(
+    pub(super) async fn request(
         &self,
         what: &str,
         req: reqwest::RequestBuilder,
@@ -278,7 +279,76 @@ impl GDriveStorage {
         Ok((id, false))
     }
 
-    async fn delete_file(&self, id: &str) -> Result<(), AppError> {
+    /// Streams a new file to Drive and returns its id.
+    pub(super) async fn upload(
+        &self,
+        metadata: serde_json::Value,
+        mime_type: &str,
+        body: impl Into<reqwest::Body>,
+        content_length: Option<u64>,
+    ) -> Result<String, AppError> {
+        let token = self.access_token().await?;
+        let mut init_req = self
+            .http
+            .post(self.upload_url())
+            .bearer_auth(&token)
+            .header("X-Upload-Content-Type", mime_type);
+        if let Some(len) = content_length {
+            init_req = init_req.header("X-Upload-Content-Length", len);
+        }
+        let init_resp = init_req
+            .json(&metadata)
+            .send()
+            .await
+            .map_err(|e| AppError::Storage(format!("Drive resumable init failed: {e}")))?;
+
+        if !init_resp.status().is_success() {
+            let status = init_resp.status();
+            let body = init_resp.text().await.unwrap_or_default();
+            return Err(AppError::Storage(format!(
+                "Drive resumable init HTTP {status}: {body}"
+            )));
+        }
+
+        let session_uri = init_resp
+            .headers()
+            .get(header::LOCATION)
+            .and_then(|v| v.to_str().ok())
+            .ok_or_else(|| {
+                AppError::Storage("Drive did not return resumable Location header".into())
+            })?
+            .to_string();
+
+        let mut put_req = self
+            .http
+            .put(session_uri)
+            .header(header::CONTENT_TYPE, mime_type);
+        if let Some(len) = content_length {
+            put_req = put_req.header(header::CONTENT_LENGTH, len);
+        }
+        let put_resp = put_req
+            .body(body)
+            .send()
+            .await
+            .map_err(|e| AppError::Storage(format!("Drive resumable upload failed: {e}")))?;
+
+        if !put_resp.status().is_success() {
+            let status = put_resp.status();
+            let body = put_resp.text().await.unwrap_or_default();
+            return Err(AppError::Storage(format!(
+                "Drive resumable upload HTTP {status}: {body}"
+            )));
+        }
+
+        let meta: DriveFileMeta = put_resp
+            .json()
+            .await
+            .map_err(|e| AppError::Storage(format!("Invalid Drive file metadata response: {e}")))?;
+
+        Ok(meta.id)
+    }
+
+    pub(super) async fn delete_file(&self, id: &str) -> Result<(), AppError> {
         let req = self.http.delete(format!("{}/{id}", self.files_url()));
         self.request("delete", req).await?;
         Ok(())
@@ -327,73 +397,18 @@ impl StorageProvider for GDriveStorage {
         }
         let parent_id = self.folder(&folder, &mut HashMap::new()).await?;
         let filename = hint.object_key.rsplit('/').next().unwrap_or_default();
-        let token = self.access_token().await?;
-
         let metadata = serde_json::json!({
             "id": id,
             "name": filename,
             "parents": [parent_id],
         });
+        let body = reqwest::Body::wrap_stream(body.into_data_stream());
+        let id = self
+            .upload(metadata, &hint.mime_type, body, content_length)
+            .await?;
 
-        let mut init_req = self
-            .http
-            .post(self.upload_url())
-            .bearer_auth(&token)
-            .header("X-Upload-Content-Type", &hint.mime_type);
-        if let Some(len) = content_length {
-            init_req = init_req.header("X-Upload-Content-Length", len);
-        }
-        let init_resp = init_req
-            .json(&metadata)
-            .send()
-            .await
-            .map_err(|e| AppError::Storage(format!("Drive resumable init failed: {e}")))?;
-
-        if !init_resp.status().is_success() {
-            let status = init_resp.status();
-            let body = init_resp.text().await.unwrap_or_default();
-            return Err(AppError::Storage(format!(
-                "Drive resumable init HTTP {status}: {body}"
-            )));
-        }
-
-        let session_uri = init_resp
-            .headers()
-            .get(header::LOCATION)
-            .and_then(|v| v.to_str().ok())
-            .ok_or_else(|| {
-                AppError::Storage("Drive did not return resumable Location header".into())
-            })?
-            .to_string();
-
-        let mut put_req = self
-            .http
-            .put(session_uri)
-            .header(header::CONTENT_TYPE, &hint.mime_type);
-        if let Some(len) = content_length {
-            put_req = put_req.header(header::CONTENT_LENGTH, len);
-        }
-        let put_resp = put_req
-            .body(reqwest::Body::wrap_stream(body.into_data_stream()))
-            .send()
-            .await
-            .map_err(|e| AppError::Storage(format!("Drive resumable upload failed: {e}")))?;
-
-        if !put_resp.status().is_success() {
-            let status = put_resp.status();
-            let body = put_resp.text().await.unwrap_or_default();
-            return Err(AppError::Storage(format!(
-                "Drive resumable upload HTTP {status}: {body}"
-            )));
-        }
-
-        let meta: DriveFileMeta = put_resp
-            .json()
-            .await
-            .map_err(|e| AppError::Storage(format!("Invalid Drive file metadata response: {e}")))?;
-
-        self.remember_filed(&meta.id, &folder.key(), None).await?;
-        Ok(meta.id)
+        self.remember_filed(&id, &folder.key(), None).await?;
+        Ok(id)
     }
 
     async fn read_object_response(
@@ -471,6 +486,10 @@ impl StorageProvider for GDriveStorage {
 
     async fn sync_album(&self) -> Result<(), AppError> {
         self.sync().await
+    }
+
+    fn backup_store(&self) -> Option<&dyn BackupStore> {
+        Some(self)
     }
 }
 

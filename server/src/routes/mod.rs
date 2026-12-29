@@ -7,6 +7,8 @@ pub mod shares;
 #[cfg(test)]
 mod album_folder_tests;
 #[cfg(test)]
+mod backup_tests;
+#[cfg(test)]
 mod drive_tests;
 #[cfg(test)]
 mod family_tests;

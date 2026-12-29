@@ -27,6 +27,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), resumable uploads, and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
+- **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
@@ -145,7 +146,8 @@ The OAuth client is one from Google Cloud > Credentials (type **Desktop app**), 
 ├── たろう/
 │   └── 2026-12/
 │       └── 2026-12-30 0915 b07d42.mov
-└── アプリ用データ/                           (the app's own: thumbnails, uploads not posted yet)
+└── アプリ用データ/                           (the app's own: thumbnails, uploads not posted yet,
+                                              database backups)
 ```
 
 - A photo goes under the person tagged in it. With several people it is stored once, with the first of them in the family list, and the others get a shortcut. With no one tagged it goes under whoever uploaded it.
@@ -221,6 +223,57 @@ App credentials (LINE, Google Drive) and the family's names live in `homelab-git
 
 ---
 
+## Database Backup
+
+The photos are in Google Drive; who is in them, captions, albums and share links are only in the SQLite database on the server. With `STORAGE_BACKEND=gdrive` the server saves a copy of it every day. With `s3` there is no backup, and the log says so at the start.
+
+| | |
+|---|---|
+| **When** | From 03:00 Japanese time. If the server was down then, about a minute after its next start. Restarts never make a second copy for the same day. |
+| **Where** | `おもひでぽろぽろ/アプリ用データ/データベースのバックアップ/omohide-2026-12-29.db` in Google Drive |
+| **Kept** | The newest 30 copies, plus the first copy of each of the newest 12 months. Old ones are removed only after a new one is stored, so a stopped backup never uses up the good ones. |
+| **Checked** | SQLite's integrity check on the copy, then the stored file is downloaded again and compared. Until that is done its name ends in `.unchecked`. |
+
+- **Did it work?** Today's file is in that folder, and the log has a line for it: `kubectl -n omohide-poroporo logs deploy/omohide-poroporo | grep "database backup"`. A failure is logged as `database backup FAILED` with the reason and tried again every hour. The album keeps running either way.
+- **Who can see it:** the copy holds names, LINE user ids and share links, but no logins (sessions) and none of the server's keys. The app has no way to show it. The folder is set to *limited access*, so sharing the album folder in Drive does not share the copies. Don't share the backup folder itself.
+- To keep a copy for good, move it out of that folder or rename it.
+
+### Restoring
+
+The keys are not in the copy. They come from the encrypted secrets in `homelab-gitops`, so keep the age key that opens those somewhere other than the server as well.
+
+1. Download the copy from Drive, for example `omohide-2026-12-29.db`, to the server. After a disk failure take the newest one from **before** it: a server that starts with an empty disk begins a new, empty album and backs that up too.
+2. Stop the app:
+
+   ```bash
+   flux suspend kustomization omohide-poroporo
+   kubectl -n omohide-poroporo scale deploy/omohide-poroporo --replicas=0
+   kubectl -n omohide-poroporo wait --for=delete pod -l app.kubernetes.io/name=omohide-poroporo --timeout=90s
+   ```
+
+3. On the server, set the current database aside. All three files (`.db`, `.db-wal`, `.db-shm`) have to go, because a leftover `-wal` would damage the restored one:
+
+   ```bash
+   sudo sh -c 'cd /external/app-data/omohide-poroporo/data && mkdir before-restore && mv omohide.db* before-restore/'
+   ```
+
+4. Put the copy in its place, from the folder you downloaded it to:
+
+   ```bash
+   sudo install -o 10001 -g 10001 -m 600 omohide-2026-12-29.db /external/app-data/omohide-poroporo/data/omohide.db
+   ```
+
+5. Start the app:
+
+   ```bash
+   flux resume kustomization omohide-poroporo
+   kubectl -n omohide-poroporo scale deploy/omohide-poroporo --replicas=1
+   ```
+
+Everyone logs in with LINE again, without the invite code. Photos open as before, because the database points to them by Drive id, which stays the same. Photos posted after the copy was made are still in Drive but not in the album, so post them again. Photos deleted after it show up without a picture. Once all is well, delete the `before-restore` folder.
+
+---
+
 ## Project Layout
 
 ```text
@@ -232,6 +285,7 @@ App credentials (LINE, Google Drive) and the family's names live in `homelab-git
 ├── server/               # Rust (axum) backend
 │   ├── migrations/       # Single-family SQLite schema
 │   └── src/
+│       ├── backup.rs     # Daily copy of the database
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
 │       ├── family.rs     # FAMILY_MEMBERS parser
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher

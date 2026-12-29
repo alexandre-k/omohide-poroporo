@@ -1,4 +1,5 @@
 mod auth;
+mod backup;
 mod config;
 mod db;
 mod error;
@@ -62,6 +63,7 @@ async fn main() -> Result<()> {
         album_sync: Arc::default(),
     };
     spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());
+    backup::spawn(app_state.clone());
 
     let router = routes::build_router(app_state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;

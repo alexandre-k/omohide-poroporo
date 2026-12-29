@@ -1,5 +1,6 @@
 pub mod gdrive;
 mod gdrive_album;
+mod gdrive_backup;
 pub mod s3;
 
 use std::{sync::Arc, time::Duration};
@@ -12,6 +13,7 @@ use sqlx::SqlitePool;
 use tokio::sync::Notify;
 
 use crate::{
+    backup::BackupStore,
     config::{Config, StorageBackendKind},
     error::AppError,
 };
@@ -74,6 +76,11 @@ pub trait StorageProvider: Send + Sync {
     /// such folders. Safe to repeat, and to interrupt.
     async fn sync_album(&self) -> Result<(), AppError> {
         Ok(())
+    }
+
+    /// Where the daily copy of the database goes. None: this backend holds no copies.
+    fn backup_store(&self) -> Option<&dyn BackupStore> {
+        None
     }
 }
 
