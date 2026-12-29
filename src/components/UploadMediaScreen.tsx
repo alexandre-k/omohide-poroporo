@@ -4,6 +4,7 @@ import type { MemberId } from '../types';
 import { countLabel, notificationLabel, sendProgress } from '../upload/labels';
 import { MAX_BATCH, type UploadItem, type UploadQueue } from '../upload/queue';
 import { useQueueState } from '../upload/useUploadQueue';
+import { ConnectionNotice, useTrouble } from './ConnectionNotice';
 import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
 import { PersonChip } from './PersonChip';
@@ -38,7 +39,8 @@ export function UploadMediaScreen({
   const openItem = posting ? undefined : items.find((i) => i.id === openId);
   const failed = items.filter((i) => i.status === 'failed');
   const untagged = items.filter((i) => i.people.length === 0).length;
-  const progress = sendProgress(items);
+  const trouble = useTrouble();
+  const progress = sendProgress(items, trouble !== null);
 
   const counts = useMemo(() => {
     const byPerson = new Map<MemberId, number>();
@@ -313,6 +315,8 @@ export function UploadMediaScreen({
             aria-label="投稿"
             className="sticky bottom-[69px] lg:bottom-0 z-20 -mx-page-margin px-page-margin py-gutter-md bg-light-surface border-t border-light-outline-variant flex flex-col gap-gutter-sm"
           >
+            <ConnectionNotice queue={queue} />
+
             {failed.length > 0 && !posting && (
               <div role="alert" className="flex items-center justify-between gap-gutter-sm">
                 <p className="font-body text-body-sm text-light-error text-pretty">
@@ -369,7 +373,7 @@ export function UploadMediaScreen({
                   role="status"
                   className="font-label text-label-lg text-light-on-surface tabular-nums"
                 >
-                  投稿しています… {postedCount} / {postedCount + items.length}件
+                  {trouble ? '待っています…' : '投稿しています…'} {postedCount} / {postedCount + items.length}件
                 </p>
                 <button
                   type="button"

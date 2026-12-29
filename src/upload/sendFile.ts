@@ -1,41 +1,60 @@
 import { ApiError, api, uploadBlobWithProgress, type InitUploadResponse } from '../api/client';
+import { connection } from './connection';
 import { EncryptedFile } from './encrypt';
 
 /** Waits before the next try, while nothing gets through. */
 const RETRY_DELAYS_MS = [1_000, 3_000, 8_000, 20_000];
 /** Tries without a single byte arriving at Drive before the file goes through our server. */
 const TRIES_BEFORE_FALLBACK = 2;
+/** Our server passes a file on to Drive before it answers, and a video sent twice costs more. */
+const STALE_VIA_SERVER_MS = 60_000;
 
 /** Whether this browser ever got a file to Drive by itself. */
 let directWorks = false;
 
-/** Waits, and then for as long as the phone is locked or offline. */
-async function pause(ms: number, signal?: AbortSignal): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, ms));
-  while (!signal?.aborted && (document.hidden || !navigator.onLine)) {
-    await new Promise<void>((resolve) => {
-      const done = () => {
-        document.removeEventListener('visibilitychange', done);
-        window.removeEventListener('online', done);
-        signal?.removeEventListener('abort', done);
-        resolve();
-      };
-      document.addEventListener('visibilitychange', done);
-      window.addEventListener('online', done);
-      signal?.addEventListener('abort', done);
-    });
-  }
+/**
+ * After a failed try: waits until the next one makes sense. A try that was cut short by a lost
+ * connection or a locked phone does not count, so waiting for the network never uses them up.
+ * Says whether the try counted, and throws the error when no try is left.
+ */
+async function beforeNextTry(
+  err: unknown,
+  { failures, seen, signal }: { failures: number; seen: number; signal?: AbortSignal },
+  retries = RETRY_DELAYS_MS.length,
+): Promise<boolean> {
+  const counts =
+    !document.hidden && (await connection.works()) && connection.interruptions === seen;
+  if (signal?.aborted || (counts && failures >= retries)) throw err;
+  await connection.whenBack(signal);
+  if (signal?.aborted) throw err;
+  await new Promise((resolve) => setTimeout(resolve, RETRY_DELAYS_MS[counts ? failures : 0]));
+  if (signal?.aborted) throw err;
+  return counts;
 }
 
-/** Runs a request again while the connection or the server is in trouble. */
-export async function withRetries<T>(run: () => Promise<T>, signal?: AbortSignal): Promise<T> {
-  for (let failures = 0; ; failures++) {
+/** Nothing starts while it is known that nothing gets through. */
+async function clearRoad(signal?: AbortSignal): Promise<number> {
+  if (connection.getTrouble()) await connection.whenBack(signal);
+  if (signal?.aborted) throw new Error('中止しました。');
+  return connection.interruptions;
+}
+
+/**
+ * Runs a request again while the connection or the server is in trouble. `signal` ends the
+ * waiting; a request that is under way is still heard out unless it listens to its own signal.
+ */
+export async function withRetries<T>(
+  run: (signal?: AbortSignal) => Promise<T>,
+  signal?: AbortSignal,
+  retries?: number,
+): Promise<T> {
+  for (let failures = 0; ; ) {
+    const seen = await clearRoad(signal);
     try {
-      return await run();
+      return await connection.during((attempt) => run(attempt.signal), signal);
     } catch (err) {
-      if (signal?.aborted || isFinal(err) || failures >= RETRY_DELAYS_MS.length) throw err;
-      await pause(RETRY_DELAYS_MS[failures], signal);
-      if (signal?.aborted) throw err;
+      if (signal?.aborted || isFinal(err)) throw err;
+      if (await beforeNextTry(err, { failures, seen, signal }, retries)) failures += 1;
     }
   }
 }
@@ -72,10 +91,11 @@ export async function sendFile(
   let ask = again && direct;
 
   for (;;) {
+    const seen = await clearRoad(signal);
     try {
       if (ask) {
         // Drive does not tell other sites how far it got, so the server asks it.
-        const state = await api.resumeUpload(upload_id);
+        const state = await connection.during(() => api.resumeUpload(upload_id), signal);
         if (state.stored) return;
         if (state.received > confirmed) {
           failures = 0;
@@ -94,16 +114,25 @@ export async function sendFile(
         direct && sealed ? await sealed.part(received) : received ? file.slice(received) : file;
       const end = received + body.size;
       const partial = direct && end < size;
-      await uploadBlobWithProgress(
-        target,
-        body,
-        direct && sealed ? 'application/octet-stream' : mimeType,
-        (sent) => report(received + sent),
-        {
-          signal,
-          contentRange: direct ? `bytes ${received}-${end - 1}/${size}` : undefined,
-          partial,
-        },
+      const from = received;
+      await connection.during(
+        (attempt) =>
+          uploadBlobWithProgress(
+            target,
+            body,
+            direct && sealed ? 'application/octet-stream' : mimeType,
+            (sent) => {
+              attempt.alive();
+              report(from + sent);
+            },
+            {
+              signal: attempt.signal,
+              contentRange: direct ? `bytes ${from}-${end - 1}/${size}` : undefined,
+              partial,
+            },
+          ),
+        signal,
+        direct ? undefined : STALE_VIA_SERVER_MS,
       );
       directWorks ||= direct;
       if (!partial) return;
@@ -113,10 +142,7 @@ export async function sendFile(
       // An answer from Drive itself only says that this address is used up.
       const fromDrive = direct && !ask;
       if (signal?.aborted || (isFinal(err) && !fromDrive)) throw err;
-      if (failures >= RETRY_DELAYS_MS.length) throw err;
-      await pause(RETRY_DELAYS_MS[failures], signal);
-      if (signal?.aborted) throw err;
-      failures += 1;
+      if (await beforeNextTry(err, { failures, seen, signal })) failures += 1;
       ask = direct;
     }
   }

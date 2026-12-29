@@ -1,4 +1,4 @@
-//! What someone outside the family gets from a share link.
+//! What a share link gives to the family, and to nobody else.
 
 use axum::{
     Router,
@@ -22,7 +22,7 @@ struct Album {
     state: AppState,
     drive: Drive,
     cookie: String,
-    /// Logged in with LINE, but not in the family.
+    /// In the family, too: who opens the links.
     visitor: String,
 }
 
@@ -30,7 +30,7 @@ async fn album() -> Album {
     let (base, drive) = start_fake_drive().await;
     let state = test_state(&base, None).await;
     let cookie = session_cookie(&state, Some("hanako"), "U1").await;
-    let visitor = session_cookie(&state, None, "U-visitor").await;
+    let visitor = session_cookie(&state, Some("taro"), "U-taro").await;
     Album {
         app: build_router(state.clone()),
         state,
@@ -155,6 +155,8 @@ async fn a_link_opens_only_what_it_was_made_for() {
     // Added since the album was shared.
     a.post("m-4", "photo", "taro", &jpeg("m-4"), None).await;
 
+    let stranger = session_cookie(&a.state, None, "U-stranger").await;
+
     for (link, expected) in [
         (&one, vec!["m-1"]),
         (&some, vec!["m-3", "m-1"]),
@@ -177,9 +179,10 @@ async fn a_link_opens_only_what_it_was_made_for() {
             let res = a.visit(&format!("/api/media/{id}?share={token}")).await;
             assert_eq!(res.status() == StatusCode::OK, expected.contains(&id));
         }
-        // Nor does it open the door to anything else.
+        // Nor is it a way into the album without having joined.
         for uri in ["/api/moments", "/api/family", "/api/media/m-1"] {
-            let res = a.visit(&format!("{uri}?token={token}")).await;
+            let uri = format!("{uri}?share={token}&token={token}");
+            let res = call(&a.app, request("GET", &uri, &stranger), Body::empty()).await;
             assert!(!res.status().is_success(), "{uri}");
         }
     }
@@ -208,7 +211,7 @@ async fn a_link_lives_thirty_days_and_says_in_japanese_why_it_ended() {
         async move {
             for uri in uris {
                 let res = a.visit(&uri).await;
-                assert_eq!(res.status(), StatusCode::FORBIDDEN);
+                assert_eq!(res.status(), StatusCode::GONE);
                 assert!(text_of(res).await.contains(message));
             }
         }
@@ -331,13 +334,14 @@ async fn a_failing_drive_tells_a_visitor_no_details() {
 }
 
 #[tokio::test]
-async fn a_link_shows_nothing_without_a_login() {
+async fn a_link_opens_only_for_people_who_joined() {
     let a = album().await;
     a.post("m-1", "photo", "taro", &jpeg("m-1"), None).await;
     let link = a.share("moment", &["m-1"]).await;
     let page = format!("/api/s/{}", link["token"].as_str().unwrap());
     let media = a.urls(&link, "media_url").await.remove(0);
     let small = a.urls(&link, "image_url").await.remove(0);
+    let stranger = session_cookie(&a.state, None, "U-stranger").await;
     let open = |uri: String, cookie: String| {
         let app = a.app.clone();
         async move { call(&app, request("GET", &uri, &cookie), Body::empty()).await }
@@ -350,6 +354,10 @@ async fn a_link_shows_nothing_without_a_login() {
             let text = text_of(res).await;
             assert_eq!(text, r#"{"error":"LINEでログインしてください。"}"#);
         }
+        // Logged in with LINE, but never joined with the invite code.
+        let res = open(uri.clone(), stranger.clone()).await;
+        assert_eq!(res.status(), StatusCode::FORBIDDEN, "{uri}");
+        assert!(!text_of(res).await.contains("m-1"));
         for cookie in [&a.visitor, &a.cookie] {
             let res = open(uri.clone(), cookie.clone()).await;
             assert_eq!(res.status(), StatusCode::OK, "{uri}");
@@ -362,7 +370,7 @@ async fn a_link_shows_nothing_without_a_login() {
         .await
         .unwrap();
     let res = open(page, String::new()).await;
-    assert_eq!(res.status(), StatusCode::FORBIDDEN);
+    assert_eq!(res.status(), StatusCode::GONE);
 }
 
 #[tokio::test]

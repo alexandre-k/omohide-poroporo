@@ -70,9 +70,9 @@ async fn share(album: &Album, cookie: &str, scope: &str, targets: &[&str]) -> St
         .to_string()
 }
 
-/// What someone outside the family gets for a share link.
+/// What the family gets for a share link.
 async fn open_link(album: &Album, token: &str) -> StatusCode {
-    let visitor = session_cookie(&album.state, None, "U-visitor").await;
+    let visitor = session_cookie(&album.state, Some(TARO_MEMBER), "U-visitor").await;
     let req = request("GET", &format!("/api/s/{token}"), &visitor);
     call(&album.app, req, Body::empty()).await.status()
 }
@@ -308,7 +308,7 @@ async fn deleting_an_album_keeps_the_photos_other_people_are_in() {
     assert_eq!(get(&album, "/api/albums/sora").await["moments"], json!([]));
     let news = get(&album, "/api/notifications").await;
     assert_eq!(news[0]["target_label"], "たろう");
-    assert_eq!(open_link(&album, &link).await, StatusCode::FORBIDDEN);
+    assert_eq!(open_link(&album, &link).await, StatusCode::GONE);
     assert_eq!(open_link(&album, &other_link).await, StatusCode::OK);
 
     // The person is still there, and the next photo of them starts the album again.
@@ -394,7 +394,7 @@ async fn a_photo_with_someone_who_left_the_family_list_is_kept() {
 async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     let mut album = Album::new().await;
     let m = post_as(&mut album, TARO_MEMBER, &["sora"]).await;
-    // Visitors get only what is really a picture.
+    // A link gives only what is really a picture.
     for node in album.drive.lock().nodes.values_mut() {
         node.content = b"\xFF\xD8\xFF\xD9"[..].into();
     }
@@ -402,7 +402,7 @@ async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     let of_owner = share(&album, &album.cookie, "moment", &[&m.id]).await;
     let of_taro = share(&album, &taro, "album", &["sora"]).await;
     let media = |token: &str| format!("/api/media/{}?share={token}", m.id);
-    let visitor = session_cookie(&album.state, None, "U-visitor").await;
+    let visitor = session_cookie(&album.state, Some(TARO_MEMBER), "U-visitor").await;
     let play = async |token: &str| {
         let req = request("GET", &media(token), &visitor).header(header::ACCEPT, "*/*");
         call(&album.app, req, Body::empty()).await.status()
@@ -426,8 +426,8 @@ async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     let uri = format!("/api/shares/{of_taro}");
     assert_eq!(delete(&album, &album.cookie, &uri).await, StatusCode::OK);
 
-    assert_eq!(open_link(&album, &of_taro).await, StatusCode::FORBIDDEN);
-    assert_eq!(play(&of_taro).await, StatusCode::FORBIDDEN);
+    assert_eq!(open_link(&album, &of_taro).await, StatusCode::GONE);
+    assert_eq!(play(&of_taro).await, StatusCode::GONE);
     assert_eq!(play(&of_owner).await, StatusCode::OK);
     let own = request("GET", &format!("/api/media/{}", m.id), &taro);
     let own = call(&album.app, own, Body::empty()).await;

@@ -657,7 +657,7 @@ async fn a_share_link_plays_an_encrypted_video_without_its_position() {
     let link = json_of(album.post("/api/shares", share).await).await;
     let uri = format!("/api/s/{}", link["token"].as_str().unwrap());
     let visitor = Album {
-        cookie: session_cookie(&album.state, None, "U-visitor").await,
+        cookie: session_cookie(&album.state, Some("taro"), "U-visitor").await,
         ..album
     };
     let req = request("GET", &uri, &visitor.cookie);

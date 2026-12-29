@@ -465,3 +465,95 @@ test('an upload only ever sends the file it was started for', async () => {
   ]);
   assert.ok(![...world.saved.values()].some((v) => /u-\d/.test(v)));
 });
+
+/** A network that is gone until the test brings it back, as `withRetries` sees it. */
+function withoutNetwork(world: World): () => void {
+  let back: () => void = () => undefined;
+  const returns = new Promise<void>((resolve) => (back = resolve));
+  world.deps.withRetries = async (run, signal) => {
+    await Promise.race([
+      returns,
+      new Promise((_, reject) => {
+        const stop = () => reject(new Error('offline'));
+        if (signal?.aborted) stop();
+        signal?.addEventListener('abort', stop);
+      }),
+    ]);
+    return run();
+  };
+  return back;
+}
+
+test('files picked without a network are still looked up before they are sent', async () => {
+  const world = new World();
+  const [known, fresh] = photos(2);
+  world.matches = [
+    { same_size: [{ image_url: '/a', md5: `md5 of ${await known.text()}` }], same_time: [] },
+    { same_size: [], same_time: [] },
+  ];
+  const back = withoutNetwork(world);
+  const queue = world.queue();
+  queue.add([known, fresh]);
+  queue.tag(
+    queue.getState().items.map((i) => i.id),
+    'sora',
+    true,
+  );
+  queue.setCaption('運動会');
+  queue.post();
+  await settle();
+  assert.deepEqual(names(queue), ['0.jpg', '1.jpg']);
+  assert.equal(world.inits, 0);
+
+  back();
+  await settle();
+  assert.equal(world.commits.length, 1, 'the one the album has is left out');
+  assert.deepEqual(world.commits[0].people, ['sora']);
+  assert.equal(world.commits[0].caption, '運動会');
+});
+
+test('the rest can be stopped while it waits for the network, and posted later', async () => {
+  const world = new World();
+  const queue = world.queue();
+  queue.add(photos(2));
+  await settle();
+  queue.setCaption('運動会');
+  const back = withoutNetwork(world);
+  queue.post();
+  await settle();
+  assert.equal(queue.getState().posting, true);
+  queue.stopPosting();
+  await settle();
+  assert.equal(queue.getState().posting, false);
+  assert.deepEqual(
+    queue.getState().items.map((i) => i.status),
+    ['sent', 'sent'],
+  );
+
+  back();
+  queue.post();
+  await settle();
+  assert.deepEqual(
+    world.commits.map((c) => [c.upload_id, c.caption]),
+    [
+      ['u-0', '運動会'],
+      ['u-1', '運動会'],
+    ],
+  );
+});
+
+test('taking everything back ends the waiting, for whoever logs in next', async () => {
+  const world = new World();
+  const back = withoutNetwork(world);
+  const queue = world.queue();
+  queue.add(photos(3));
+  queue.post();
+  await settle();
+  queue.clear();
+  await settle();
+  back();
+  queue.add([photo(9)]);
+  await settle();
+  assert.deepEqual(names(queue), ['9.jpg']);
+  assert.equal(world.commits.length, 0);
+});
