@@ -1,5 +1,7 @@
 import type {
+  Family,
   FamilyMember,
+  JoinOption,
   MediaType,
   MemberId,
   MomentItem,
@@ -54,7 +56,6 @@ export interface NotificationChannels {
 export interface AuthMeResponse {
   authenticated: boolean;
   needs_onboarding: boolean;
-  family_name: string;
   storage_backend: string;
   notifications: NotificationChannels;
   line_profile: { display_name: string; picture_url: string } | null;
@@ -62,7 +63,6 @@ export interface AuthMeResponse {
     id: MemberId;
     short_name: string;
     full_name: string;
-    email: string;
     role: string;
     avatar_url: string;
   } | null;
@@ -72,25 +72,23 @@ interface MemberDto {
   id: MemberId;
   short_name: string;
   full_name: string;
-  email: string;
   avatar: string;
   cover_image: string;
   album_link: string;
   photo_count: number;
   video_count: number;
-  can_login: boolean;
   subscribed: boolean;
 }
 
 export interface FamilyResponse {
   family_name: string;
-  storage_backend: string;
+  moment_count: number;
   members: MemberDto[];
 }
 
 interface MomentDto {
   id: string;
-  author_id: Exclude<MemberId, 'milo'>;
+  author_id: MemberId;
   author_name: string;
   author_avatar: string;
   people: MemberId[];
@@ -196,13 +194,19 @@ export function mapMemberDto(dto: MemberDto): FamilyMember {
     id: dto.id,
     shortName: dto.short_name,
     fullName: dto.full_name,
-    email: dto.email,
     avatar: dto.avatar,
     coverImage: dto.cover_image,
     albumLink: dto.album_link,
-    basePhotoCount: dto.photo_count,
-    baseVideoCount: dto.video_count,
-    canLogin: dto.can_login,
+    photoCount: dto.photo_count,
+    videoCount: dto.video_count,
+  };
+}
+
+export function mapFamily(dto: FamilyResponse): Family {
+  return {
+    name: dto.family_name,
+    members: dto.members.map(mapMemberDto),
+    momentCount: dto.moment_count,
   };
 }
 
@@ -267,6 +271,11 @@ export function uploadBlobWithProgress(
 export const api = {
   lineLoginUrl: () => apiUrl('/api/auth/line/start'),
   getMe: () => requestJson<AuthMeResponse>('/api/auth/me'),
+  getJoinOptions: (invite_code: string) =>
+    requestJson<{ family_name: string; members: JoinOption[] }>('/api/auth/join/options', {
+      method: 'POST',
+      body: JSON.stringify({ invite_code }),
+    }),
   joinFamily: (invite_code: string, member_id: string) =>
     requestJson<{ ok: boolean; member_id: string }>('/api/auth/join', {
       method: 'POST',

@@ -1,5 +1,5 @@
 {
-  "name": "Keepsake — チェン家の家族アルバム",
+  "name": "おもひでぽろぽろ — 家族アルバム",
   "description": "家族の思い出を、ひとつのアルバムに。タイムライン、家族ごとのアルバム、写真・動画の共有と通知を備えたファミリーフォトブックアプリ。",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]

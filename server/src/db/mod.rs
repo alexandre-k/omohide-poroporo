@@ -7,23 +7,24 @@ use sqlx::{
 };
 use std::str::FromStr;
 
+use crate::family::FamilyMember;
+
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct MemberRow {
     pub id: String,
     pub line_user_id: Option<String>,
     pub short_name: String,
     pub full_name: String,
-    pub email: String,
     pub role: String,
     pub avatar_url: String,
     pub cover_url: String,
-    pub can_login: i64,
+    pub can_login: bool,
+    pub retired: bool,
     pub created_at: i64,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub struct SessionRow {
-    pub id_hash: String,
     pub member_id: Option<String>,
     pub line_user_id: String,
     pub line_display_name: String,
@@ -58,7 +59,7 @@ pub struct MomentRow {
     pub created_at: i64,
 }
 
-pub async fn init_pool(database_url: &str) -> Result<SqlitePool> {
+pub async fn init_pool(database_url: &str, family: &[FamilyMember]) -> Result<SqlitePool> {
     let options = SqliteConnectOptions::from_str(database_url)?
         .create_if_missing(true)
         .journal_mode(SqliteJournalMode::Wal)
@@ -70,100 +71,155 @@ pub async fn init_pool(database_url: &str) -> Result<SqlitePool> {
         .await?;
 
     sqlx::migrate!("./migrations").run(&pool).await?;
-    seed_default_members(&pool).await?;
+    sync_members(&pool, family).await?;
 
     Ok(pool)
 }
 
-async fn seed_default_members(pool: &SqlitePool) -> Result<()> {
-    let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM members")
-        .fetch_one(pool)
-        .await?;
-
-    if count > 0 {
-        return Ok(());
-    }
-
+/// Makes the members table match `FAMILY_MEMBERS`. Nobody's photos are deleted: a person who is
+/// no longer listed is only retired while anything still refers to them.
+pub async fn sync_members(pool: &SqlitePool, family: &[FamilyMember]) -> Result<()> {
+    let mut tx = pool.begin().await?;
     let now = Utc::now().timestamp();
-    let defaults = [
-        (
-            "milo",
-            "ミロ",
-            "ミロ・チェン",
-            "milo@chen.family",
-            "member",
-            0i64,
-        ),
-        (
-            "maya",
-            "マヤ",
-            "マヤ・チェン",
-            "maya@chen.family",
-            "owner",
-            1i64,
-        ),
-        (
-            "leo",
-            "レオ",
-            "レオ・チェン",
-            "leo@chen.family",
-            "member",
-            1i64,
-        ),
-        (
-            "lin",
-            "おばあちゃん",
-            "リンおばあちゃん",
-            "lin@chen.family",
-            "member",
-            1i64,
-        ),
-    ];
 
-    for (id, short_name, full_name, email, role, can_login) in defaults {
-        sqlx::query(
-            "INSERT INTO members (id, short_name, full_name, email, role, can_login, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(id)
-        .bind(short_name)
-        .bind(full_name)
-        .bind(email)
-        .bind(role)
-        .bind(can_login)
-        .bind(now)
-        .execute(pool)
+    sqlx::query("UPDATE members SET retired = 1")
+        .execute(&mut *tx)
         .await?;
 
-        let role_label = if role == "owner" {
-            "オーナー · 即時通知"
-        } else if can_login == 1 {
-            "メンバー · 即時通知"
-        } else {
-            "アルバム対象"
-        };
-
+    for (order, member) in family.iter().enumerate() {
         sqlx::query(
-            "INSERT OR IGNORE INTO subscriber_settings (member_id, enabled, notify_line, notify_ntfy, role_label)
-             VALUES (?, ?, ?, ?, ?)",
+            "INSERT INTO members (id, short_name, full_name, role, can_login, sort_order, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET
+                 short_name = excluded.short_name,
+                 full_name = excluded.full_name,
+                 role = excluded.role,
+                 can_login = excluded.can_login,
+                 sort_order = excluded.sort_order,
+                 retired = 0",
         )
-        .bind(id)
-        .bind(can_login)
-        .bind(can_login)
-        .bind(can_login)
-        .bind(role_label)
-        .execute(pool)
+        .bind(&member.id)
+        .bind(&member.short_name)
+        .bind(&member.full_name)
+        .bind(member.role.db_role())
+        .bind(member.role.can_login())
+        .bind(order as i64)
+        .bind(now)
+        .execute(&mut *tx)
+        .await?;
+
+        // The person's own on/off choice survives; only the label follows the role.
+        sqlx::query(
+            "INSERT INTO subscriber_settings (member_id, enabled, role_label) VALUES (?, ?, ?)
+             ON CONFLICT(member_id) DO UPDATE SET role_label = excluded.role_label",
+        )
+        .bind(&member.id)
+        .bind(member.role.can_login())
+        .bind(member.role.label())
+        .execute(&mut *tx)
         .await?;
     }
 
+    sqlx::query(
+        "DELETE FROM members
+         WHERE retired = 1
+           AND line_user_id IS NULL
+           AND id NOT IN (SELECT author_id FROM moments)
+           AND id NOT IN (SELECT member_id FROM uploads)
+           AND id NOT IN (SELECT member_id FROM moment_people)",
+    )
+    .execute(&mut *tx)
+    .await?;
+
+    tx.commit().await?;
     Ok(())
+}
+
+/// Links a LINE account to a member. Whatever that account uploaded under a retired member moves
+/// along. Returns false when another account already holds the member.
+pub async fn claim_member(
+    pool: &SqlitePool,
+    member_id: &str,
+    line_user_id: &str,
+    picture_url: &str,
+) -> Result<bool, sqlx::Error> {
+    let mut tx = pool.begin().await?;
+
+    let previous: Option<(String, bool)> =
+        sqlx::query_as("SELECT id, retired FROM members WHERE line_user_id = ? AND id != ?")
+            .bind(line_user_id)
+            .bind(member_id)
+            .fetch_optional(&mut *tx)
+            .await?;
+    if let Some((old_id, retired)) = previous {
+        sqlx::query("UPDATE members SET line_user_id = NULL WHERE id = ?")
+            .bind(&old_id)
+            .execute(&mut *tx)
+            .await?;
+        if retired {
+            // OR IGNORE leaves rows the new member already has; the DELETE below cascades to them.
+            for sql in [
+                "UPDATE moments SET author_id = ? WHERE author_id = ?",
+                "UPDATE uploads SET member_id = ? WHERE member_id = ?",
+                "UPDATE notifications SET author_id = ? WHERE author_id = ?",
+                "UPDATE share_links SET created_by = ? WHERE created_by = ?",
+                "UPDATE share_links SET target_ids_json = json_array(?)
+                 WHERE scope = 'album' AND target_ids_json = json_array(?)",
+                "UPDATE OR IGNORE moment_people SET member_id = ? WHERE member_id = ?",
+                "UPDATE OR IGNORE notification_reads SET member_id = ? WHERE member_id = ?",
+                "UPDATE OR IGNORE album_subscriptions SET subscriber_member_id = ?
+                 WHERE subscriber_member_id = ?",
+                "UPDATE OR IGNORE album_subscriptions SET album_member_id = ?
+                 WHERE album_member_id = ?",
+                "UPDATE sessions SET member_id = ? WHERE member_id = ?",
+            ] {
+                sqlx::query(sql)
+                    .bind(member_id)
+                    .bind(&old_id)
+                    .execute(&mut *tx)
+                    .await?;
+            }
+            sqlx::query("DELETE FROM members WHERE id = ?")
+                .bind(&old_id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+
+    let claimed = sqlx::query(
+        "UPDATE members
+         SET line_user_id = ?, avatar_url = CASE WHEN avatar_url = '' THEN ? ELSE avatar_url END
+         WHERE id = ? AND (line_user_id IS NULL OR line_user_id = ?)",
+    )
+    .bind(line_user_id)
+    .bind(picture_url)
+    .bind(member_id)
+    .bind(line_user_id)
+    .execute(&mut *tx)
+    .await?
+    .rows_affected()
+        == 1;
+    if !claimed {
+        tx.rollback().await?;
+        return Ok(false);
+    }
+
+    // Every device this LINE account is signed in on.
+    sqlx::query("UPDATE sessions SET member_id = ? WHERE line_user_id = ?")
+        .bind(member_id)
+        .bind(line_user_id)
+        .execute(&mut *tx)
+        .await?;
+
+    tx.commit().await?;
+    Ok(true)
 }
 
 pub async fn get_member_by_id(
     pool: &SqlitePool,
     id: &str,
 ) -> Result<Option<MemberRow>, sqlx::Error> {
-    sqlx::query_as::<_, MemberRow>("SELECT * FROM members WHERE id = ?")
+    sqlx::query_as::<_, MemberRow>("SELECT * FROM members WHERE id = ? AND retired = 0")
         .bind(id)
         .fetch_optional(pool)
         .await
@@ -173,14 +229,27 @@ pub async fn get_member_by_line_id(
     pool: &SqlitePool,
     line_user_id: &str,
 ) -> Result<Option<MemberRow>, sqlx::Error> {
-    sqlx::query_as::<_, MemberRow>("SELECT * FROM members WHERE line_user_id = ?")
-        .bind(line_user_id)
-        .fetch_optional(pool)
-        .await
+    sqlx::query_as::<_, MemberRow>(
+        "SELECT * FROM members WHERE line_user_id = ? AND retired = 0 AND can_login = 1",
+    )
+    .bind(line_user_id)
+    .fetch_optional(pool)
+    .await
 }
 
+/// The current family, in the order of `FAMILY_MEMBERS`.
 pub async fn list_members(pool: &SqlitePool) -> Result<Vec<MemberRow>, sqlx::Error> {
-    sqlx::query_as::<_, MemberRow>("SELECT * FROM members ORDER BY created_at ASC, id ASC")
+    let mut members = list_members_with_retired(pool).await?;
+    members.retain(|m| !m.retired);
+    Ok(members)
+}
+
+/// Also people who left the list but whose photos are still here.
+pub async fn list_members_with_retired(pool: &SqlitePool) -> Result<Vec<MemberRow>, sqlx::Error> {
+    sqlx::query_as::<_, MemberRow>("SELECT * FROM members ORDER BY sort_order ASC, id ASC")
         .fetch_all(pool)
         .await
 }
+
+#[cfg(test)]
+mod tests;

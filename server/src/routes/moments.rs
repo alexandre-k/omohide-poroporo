@@ -24,7 +24,6 @@ pub struct MemberDto {
     pub id: String,
     pub short_name: String,
     pub full_name: String,
-    pub email: String,
     pub avatar: String,
     pub cover_image: String,
     pub album_link: String,
@@ -38,6 +37,7 @@ pub struct MemberDto {
 pub struct FamilyResponse {
     pub family_name: String,
     pub storage_backend: String,
+    pub moment_count: i64,
     pub members: Vec<MemberDto>,
 }
 
@@ -147,18 +147,22 @@ pub async fn get_family(
                 } else {
                     m.cover_url
                 },
-                can_login: m.can_login != 0,
+                can_login: m.can_login,
                 id: m.id,
                 short_name: m.short_name,
                 full_name: m.full_name,
-                email: m.email,
             }
         })
         .collect();
 
+    let (moment_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM moments")
+        .fetch_one(&state.db)
+        .await?;
+
     Ok(Json(FamilyResponse {
         family_name: state.config.family_name.clone(),
         storage_backend: state.config.storage_backend.as_str().to_string(),
+        moment_count,
         members: member_dtos,
     }))
 }
@@ -402,11 +406,13 @@ pub async fn commit_moment(
         caption.chars().take(18).collect()
     };
 
-    let people: Vec<String> = if req.people.is_empty() {
-        vec![auth.member.id.clone()]
-    } else {
-        req.people
-    };
+    // A page left open while the family list changed can still send people who are gone.
+    let family = db::list_members(&state.db).await?;
+    let mut people = req.people;
+    people.retain(|id| family.iter().any(|m| &m.id == id));
+    if people.is_empty() {
+        people.push(auth.member.id.clone());
+    }
 
     sqlx::query(
         "INSERT INTO moments (id, author_id, media_type, duration_sec, title, caption, storage_backend, object_key, thumb_object_key, mime_type, captured_at, created_at)
@@ -542,7 +548,7 @@ async fn create_and_dispatch_notifications(
         "SELECT m.line_user_id, s.enabled, s.notify_line, s.notify_ntfy
          FROM subscriber_settings s
          JOIN members m ON m.id = s.member_id
-         WHERE s.enabled = 1 AND m.id != ?",
+         WHERE s.enabled = 1 AND m.retired = 0 AND m.id != ?",
     )
     .bind(&auth.member.id)
     .fetch_all(&state.db)
@@ -617,7 +623,7 @@ pub async fn hydrate_moments(
     if rows.is_empty() {
         return Ok(Vec::new());
     }
-    let members = db::list_members(&state.db).await?;
+    let members = db::list_members_with_retired(&state.db).await?;
     let member_map: HashMap<String, _> = members.into_iter().map(|m| (m.id.clone(), m)).collect();
 
     let mut result = Vec::with_capacity(rows.len());
@@ -634,7 +640,11 @@ pub async fn hydrate_moments(
             author_id: row.author_id,
             author_name: author.map(|m| m.full_name.clone()).unwrap_or_default(),
             author_avatar: author.map(|m| m.avatar_url.clone()).unwrap_or_default(),
-            people: people.into_iter().map(|(id,)| id).collect(),
+            people: people
+                .into_iter()
+                .map(|(id,)| id)
+                .filter(|id| member_map.get(id).is_some_and(|m| !m.retired))
+                .collect(),
             media_type: row.media_type,
             duration_sec: row.duration_sec,
             title: row.title,

@@ -82,8 +82,8 @@ mod tests {
     fn line_payload_contains_recipients_and_link() {
         let event = MomentCreatedEvent {
             moment_id: "m-1".into(),
-            author_name: "レオ・チェン".into(),
-            target_label: "ミロ".into(),
+            author_name: "見本 太郎".into(),
+            target_label: "そら".into(),
             media_label: "動画（0:24）".into(),
             is_video: true,
             caption: "うつぶせ遊び".into(),

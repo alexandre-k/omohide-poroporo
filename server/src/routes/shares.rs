@@ -131,6 +131,11 @@ pub async fn resolve_share(
     for m in &mut moments {
         m.image_url = format!("{}&share={token}", m.image_url);
         m.media_url = format!("{}?share={token}", m.media_url);
+        // The link shares photos, not who is in the family.
+        m.author_id.clear();
+        m.author_name.clear();
+        m.author_avatar.clear();
+        m.people.clear();
     }
 
     Ok(Json(serde_json::json!({

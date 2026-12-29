@@ -1,8 +1,4 @@
-import { useEffect, useState } from 'react';
-import {
-  formatDurationSeconds,
-  parseDurationToSeconds,
-} from '../data/keepsakeData';
+import { useEffect } from 'react';
 import type { LightboxPayload, MomentItem } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
@@ -20,32 +16,9 @@ export function MediaLightboxModal({
   onIndexChange,
   onShareMoment,
 }: MediaLightboxModalProps) {
-  const [isPlaying, setIsPlaying] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
-
   const items = payload?.items ?? [];
   const currentIndex = payload?.index ?? 0;
   const activeItem = items[currentIndex] ?? null;
-  const totalDurationSec = parseDurationToSeconds(activeItem?.duration);
-
-  useEffect(() => {
-    setIsPlaying(false);
-    setElapsed(0);
-  }, [currentIndex, activeItem?.id]);
-
-  useEffect(() => {
-    if (!isPlaying || !activeItem || activeItem.type !== 'video') return;
-    const timer = window.setInterval(() => {
-      setElapsed((prev) => {
-        if (prev + 1 >= totalDurationSec) {
-          setIsPlaying(false);
-          return 0;
-        }
-        return prev + 1;
-      });
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [isPlaying, activeItem, totalDurationSec]);
 
   useEffect(() => {
     if (!payload || items.length === 0) return;
@@ -63,8 +36,6 @@ export function MediaLightboxModal({
   }, [payload, items.length, currentIndex, onClose, onIndexChange]);
 
   if (!payload || !activeItem) return null;
-
-  const progressPct = Math.min(100, Math.round((elapsed / totalDurationSec) * 100));
 
   const handlePrev = () => {
     onIndexChange((currentIndex - 1 + items.length) % items.length);
@@ -116,7 +87,7 @@ export function MediaLightboxModal({
 
       {/* Center Media Stage */}
       <div className="relative flex-1 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
-        {activeItem.type === 'video' && activeItem.mediaUrl ? (
+        {activeItem.type === 'video' ? (
           <video
             key={activeItem.id}
             src={activeItem.mediaUrl}
@@ -127,44 +98,10 @@ export function MediaLightboxModal({
           />
         ) : (
           <SafeImage
-            src={activeItem.mediaUrl ?? activeItem.imageUrl}
+            src={activeItem.mediaUrl}
             alt={activeItem.title}
             className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md"
           />
-        )}
-
-        {activeItem.type === 'video' && !activeItem.mediaUrl && (
-          <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
-            <button
-              type="button"
-              onClick={() => setIsPlaying((prev) => !prev)}
-              aria-label="動画を再生・一時停止"
-              className={`pointer-events-auto inline-flex items-center justify-center w-16 h-16 rounded-full bg-light-primary text-light-on-primary shadow-xl hover:bg-light-primary-container transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary ${
-                isPlaying ? 'opacity-75 hover:opacity-100' : 'opacity-100'
-              }`}
-            >
-              <Icon name={isPlaying ? 'pause' : 'play_arrow'} size={34} filled />
-            </button>
-
-            <div className="pointer-events-auto absolute bottom-gutter-lg left-page-margin right-page-margin max-w-xl mx-auto bg-light-inverse-surface/90 border border-light-inverse-on-surface/20 rounded-full px-gutter-md py-gutter-xs flex items-center gap-gutter-sm">
-              <span className="font-mono text-mono-sm text-light-inverse-on-surface tabular-nums w-10 text-left">
-                {formatDurationSeconds(elapsed)}
-              </span>
-              <input
-                type="range"
-                min={0}
-                max={totalDurationSec}
-                value={elapsed}
-                onChange={(e) => setElapsed(Number(e.target.value))}
-                aria-label="再生位置"
-                className="flex-1 h-1.5 accent-light-inverse-primary cursor-pointer"
-              />
-              <span className="font-mono text-mono-sm text-light-inverse-on-surface tabular-nums w-10 text-right">
-                {activeItem.duration ?? formatDurationSeconds(totalDurationSec)}
-              </span>
-              <span className="sr-only">{progressPct}%</span>
-            </div>
-          </div>
         )}
       </div>
 

@@ -21,7 +21,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 
 ## Features
 
-- **Private Family Space (Single-Family)** — Invite-code onboarding bound to family members so only invited relatives can browse and upload.
+- **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
@@ -101,6 +101,26 @@ Copy `.env.example` and fill in your credentials:
 cp .env.example .env
 ```
 
+#### Your family
+
+`FAMILY_MEMBERS` lists the people in the album, one per line, as `id, role, short name, full name`:
+
+```text
+hanako, owner, はなこ, 見本 花子
+taro, member, たろう, 見本 太郎
+sora, album, そら, 見本 そら
+```
+
+| Role | Logs in with LINE | Has an album, can be tagged |
+|---|---|---|
+| `owner` | yes, and can delete anyone's posts (at least one is needed) | yes |
+| `member` | yes | yes |
+| `album` | no (a small child, for example) | yes |
+
+- The `id` (`a-z`, `0-9`, `-`) ties photos to a person, so keep it once it is in use. Names and roles can change at any time; the server applies the list when it starts.
+- Someone taken off the list can no longer log in, and their photos stay. If they join again under another `id`, their uploads move with them.
+- Names are shown only after the invite code, so keep `FAMILY_MEMBERS`, `FAMILY_NAME` and `FAMILY_INVITE_CODE` in a secret and out of this public repository. The server does not start without `FAMILY_MEMBERS` and `FAMILY_INVITE_CODE`.
+
 ### 2. Google Drive refresh token (one-time, when `STORAGE_BACKEND=gdrive`)
 
 Personal Google AI Pro accounts cannot use standalone Service Accounts (which have 0 bytes of Drive quota). Instead, authorize once with the owner account using the narrow `https://www.googleapis.com/auth/drive.file` scope:
@@ -177,7 +197,7 @@ Every push to `main` runs [`deploy.yml`](./.github/workflows/deploy.yml): checks
 |---|---|
 | `GITOPS_REPO_TOKEN` | Fine-grained GitHub token for `homelab-gitops` only, **Contents: read and write** |
 
-App credentials (LINE, Google Drive) live in `homelab-gitops`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml`.
+App credentials (LINE, Google Drive) and the family's names live in `homelab-gitops`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml`.
 
 ---
 
@@ -193,6 +213,7 @@ App credentials (LINE, Google Drive) live in `homelab-gitops`, in `apps/omohide-
 │   ├── migrations/       # Single-family SQLite schema
 │   └── src/
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
+│       ├── family.rs     # FAMILY_MEMBERS parser
 │       ├── notify/       # LINE Messaging API + ntfy async dispatcher
 │       ├── routes/       # REST API endpoints + Range media streaming
 │       └── storage/      # StorageProvider trait (Google Drive + AWS S3)

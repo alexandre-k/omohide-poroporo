@@ -1,22 +1,32 @@
-export type MemberId = 'milo' | 'maya' | 'leo' | 'lin';
+export type MemberId = string;
 
 export type ScreenId = 'login' | 'timeline' | 'albums' | 'upload' | 'notifications';
 
 export type MediaType = 'photo' | 'video';
 
-export type OAuthProvider = 'Google' | 'Apple' | 'LINE';
-
 export interface FamilyMember {
   id: MemberId;
   shortName: string;
   fullName: string;
-  email: string;
   avatar: string;
   coverImage: string;
   albumLink: string;
-  basePhotoCount: number;
-  baseVideoCount: number;
-  canLogin: boolean;
+  photoCount: number;
+  videoCount: number;
+}
+
+export interface Family {
+  name: string;
+  members: FamilyMember[];
+  momentCount: number;
+}
+
+export interface JoinOption {
+  id: MemberId;
+  short_name: string;
+  full_name: string;
+  /** Someone else's LINE account already joined as this person. */
+  taken: boolean;
 }
 
 export interface MomentItem {
@@ -26,7 +36,7 @@ export interface MomentItem {
   time: string;
   fullDateLabel: string;
   shortDate: string;
-  authorId: Exclude<MemberId, 'milo'>;
+  authorId: MemberId;
   authorName: string;
   authorAvatar: string;
   people: MemberId[];
@@ -35,7 +45,7 @@ export interface MomentItem {
   title: string;
   caption: string;
   imageUrl: string;
-  mediaUrl?: string;
+  mediaUrl: string;
   shareLink: string;
   createdAt: number;
 }

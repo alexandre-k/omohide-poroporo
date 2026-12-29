@@ -1,7 +1,6 @@
 import { useState } from 'react';
 import { api } from '../api/client';
-import { FAMILY_MEMBERS, FAMILY_NAME, IMAGES } from '../data/keepsakeData';
-import type { FamilyMember, MemberId } from '../types';
+import type { JoinOption, MemberId } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
 
@@ -20,8 +19,9 @@ export function LoginScreen({
   onJoinSuccess,
   onLogout,
 }: LoginScreenProps) {
-  const loginAccounts: FamilyMember[] = FAMILY_MEMBERS.filter((m) => m.canLogin);
-  const [selectedAccountId, setSelectedAccountId] = useState<Exclude<MemberId, 'milo'>>('maya');
+  // The server lists the family only for the right invite code.
+  const [joinOptions, setJoinOptions] = useState<JoinOption[] | null>(null);
+  const [selectedAccountId, setSelectedAccountId] = useState<MemberId | null>(null);
   const [inviteCode, setInviteCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(authError ?? null);
@@ -30,20 +30,31 @@ export function LoginScreen({
     window.location.href = api.lineLoginUrl();
   };
 
-  const handleJoin = async () => {
-    if (!inviteCode.trim()) {
-      setErrorMsg('招待コードを入力してください。');
-      return;
-    }
+  const submit = async (action: () => Promise<void>) => {
     setSubmitting(true);
     setErrorMsg(null);
     try {
-      await api.joinFamily(inviteCode.trim(), selectedAccountId);
-      onJoinSuccess();
+      await action();
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : '参加に失敗しました。');
     } finally {
       setSubmitting(false);
+    }
+  };
+
+  const handleJoin = () => {
+    const code = inviteCode.trim();
+    if (!code) {
+      setErrorMsg('招待コードを入力してください。');
+      return;
+    }
+    if (!joinOptions) {
+      void submit(async () => setJoinOptions((await api.getJoinOptions(code)).members));
+    } else if (selectedAccountId) {
+      void submit(async () => {
+        await api.joinFamily(code, selectedAccountId);
+        onJoinSuccess();
+      });
     }
   };
 
@@ -75,28 +86,8 @@ export function LoginScreen({
             className="lg:col-span-7 flex flex-col justify-center gap-gutter-md lg:gap-gutter-lg"
           >
             <div className="bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-sm shadow-sm">
-              <div className="relative rounded-md overflow-hidden aspect-[16/10] bg-light-surface-container-low">
-                <SafeImage
-                  src={IMAGES.momentFamilyPorch}
-                  alt="家族の団らんの思い出"
-                  className="w-full h-full object-cover"
-                />
-                <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-light-inverse-surface/80 via-light-inverse-surface/35 to-transparent p-gutter-md flex items-end justify-between gap-gutter-sm">
-                  <div className="flex -space-x-2">
-                    {FAMILY_MEMBERS.map((member) => (
-                      <SafeImage
-                        key={member.id}
-                        src={member.avatar}
-                        alt={member.fullName}
-                        fallbackLabel={member.shortName.slice(0, 1)}
-                        className="w-8 h-8 rounded-full object-cover ring-2 ring-light-surface-container-lowest"
-                      />
-                    ))}
-                  </div>
-                  <span className="font-label text-label-sm text-light-inverse-on-surface bg-light-inverse-surface/75 px-gutter-sm py-gutter-xs rounded-full whitespace-nowrap">
-                    {FAMILY_NAME}のアルバム
-                  </span>
-                </div>
+              <div className="rounded-md aspect-[16/10] bg-gradient-to-br from-light-surface-container-low via-light-surface-container to-light-surface-variant text-light-primary flex items-center justify-center">
+                <Icon name="photo_library" size={56} />
               </div>
             </div>
 
@@ -158,68 +149,81 @@ export function LoginScreen({
                     {lineDisplayName ? `${lineDisplayName}さん、` : ''}ようこそ
                   </h2>
                   <p className="font-body text-body-sm text-light-on-surface-variant">
-                    家族の招待コードを入力し、ご自身のメンバーを選択してください。
+                    {joinOptions
+                      ? 'あなたはどなたですか？ ご自身を選択してください。'
+                      : '家族の招待コードを入力してください。'}
                   </p>
                 </div>
 
-                <div className="flex flex-col gap-gutter-xs">
-                  <label
-                    htmlFor="family-code-input"
-                    className="font-label text-label-sm text-light-on-surface"
-                  >
-                    家族の招待コード
-                  </label>
-                  <input
-                    id="family-code-input"
-                    type="text"
-                    value={inviteCode}
-                    onChange={(e) => setInviteCode(e.target.value)}
-                    placeholder="招待コードを入力"
-                    className="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
-                  />
-                </div>
-
-                <div className="flex flex-col gap-gutter-xs">
-                  <span className="font-label text-label-sm text-light-on-surface">
-                    あなたのメンバー
-                  </span>
-                  {loginAccounts.map((account) => {
-                    const active = selectedAccountId === account.id;
-                    return (
-                      <button
-                        key={account.id}
-                        type="button"
-                        aria-pressed={active}
-                        onClick={() => setSelectedAccountId(account.id as Exclude<MemberId, 'milo'>)}
-                        className={`flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md border text-left transition-colors ${
-                          active
-                            ? 'border-light-primary bg-light-surface-container-low'
-                            : 'border-light-outline-variant bg-light-surface-container-lowest hover:bg-light-surface-container-low'
-                        }`}
-                      >
-                        <div className="flex items-center gap-gutter-sm min-w-0">
-                          <SafeImage
-                            src={account.avatar}
-                            alt={account.fullName}
-                            fallbackLabel={account.shortName.slice(0, 1)}
-                            className="w-9 h-9 rounded-full object-cover shrink-0"
-                          />
-                          <div className="min-w-0">
+                {!joinOptions ? (
+                  <div className="flex flex-col gap-gutter-xs">
+                    <label
+                      htmlFor="family-code-input"
+                      className="font-label text-label-sm text-light-on-surface"
+                    >
+                      家族の招待コード
+                    </label>
+                    <input
+                      id="family-code-input"
+                      type="text"
+                      autoComplete="off"
+                      value={inviteCode}
+                      onChange={(e) => setInviteCode(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.nativeEvent.isComposing) handleJoin();
+                      }}
+                      placeholder="招待コードを入力"
+                      className="w-full rounded-md border border-light-outline-variant bg-light-surface-container-lowest px-gutter-md py-gutter-sm font-mono text-mono-sm text-light-on-surface focus:border-light-primary focus:outline-none focus:ring-1 focus:ring-light-primary"
+                    />
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-gutter-xs">
+                    <span className="font-label text-label-sm text-light-on-surface">
+                      あなたのメンバー
+                    </span>
+                    {joinOptions.map((option) => {
+                      const active = selectedAccountId === option.id;
+                      return (
+                        <button
+                          key={option.id}
+                          type="button"
+                          aria-pressed={active}
+                          disabled={option.taken}
+                          onClick={() => setSelectedAccountId(option.id)}
+                          className={`flex items-center justify-between gap-gutter-sm p-gutter-sm rounded-md border text-left transition-colors disabled:opacity-50 ${
+                            active
+                              ? 'border-light-primary bg-light-surface-container-low'
+                              : 'border-light-outline-variant bg-light-surface-container-lowest enabled:hover:bg-light-surface-container-low'
+                          }`}
+                        >
+                          <div className="flex items-center gap-gutter-sm min-w-0">
+                            <SafeImage
+                              src=""
+                              alt=""
+                              fallbackLabel={option.short_name.slice(0, 1)}
+                              className="w-9 h-9 rounded-full object-cover shrink-0"
+                            />
                             <p className="font-title text-title-sm text-light-on-surface truncate">
-                              {account.fullName}
+                              {option.full_name}
                             </p>
                           </div>
-                        </div>
-                        <Icon
-                          name={active ? 'check_circle' : 'radio_button_unchecked'}
-                          size={20}
-                          filled={active}
-                          className={active ? 'text-light-primary' : 'text-light-outline-variant'}
-                        />
-                      </button>
-                    );
-                  })}
-                </div>
+                          {option.taken ? (
+                            <span className="font-label text-label-sm text-light-on-surface-variant whitespace-nowrap">
+                              参加済み
+                            </span>
+                          ) : (
+                            <Icon
+                              name={active ? 'check_circle' : 'radio_button_unchecked'}
+                              size={20}
+                              filled={active}
+                              className={active ? 'text-light-primary' : 'text-light-outline-variant'}
+                            />
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
 
                 {errorMsg && (
                   <p role="alert" className="font-body text-body-sm text-light-error">
@@ -229,11 +233,11 @@ export function LoginScreen({
 
                 <button
                   type="button"
-                  disabled={submitting}
+                  disabled={submitting || (joinOptions !== null && !selectedAccountId)}
                   onClick={handleJoin}
                   className="w-full inline-flex items-center justify-center gap-gutter-sm px-gutter-xl py-gutter-md rounded-full bg-light-primary text-light-on-primary font-label text-label-lg hover:bg-light-primary-container disabled:opacity-50 transition-colors"
                 >
-                  <span>{submitting ? '確認中...' : 'アルバムに参加'}</span>
+                  <span>{submitting ? '確認中...' : joinOptions ? 'アルバムに参加' : '次へ'}</span>
                   <Icon name="arrow_forward" size={20} />
                 </button>
 
