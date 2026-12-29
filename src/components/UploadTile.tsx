@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import type { FamilyMember } from '../types';
 import { durationLabel, shortDate } from '../upload/labels';
-import type { UploadItem } from '../upload/queue';
+import { similarPost, type UploadItem } from '../upload/queue';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
 
@@ -81,6 +81,11 @@ export const UploadTile = memo(function UploadTile({
           }`}
         >
           {chosen && <Icon name="check" size={16} />}
+        </span>
+      )}
+      {!tagging && item.status !== 'failed' && similarPost(item) && (
+        <span className="absolute top-6 left-1 px-1.5 py-0.5 rounded-full bg-light-primary text-light-on-primary font-label text-[11px] leading-tight">
+          もうある？
         </span>
       )}
       {item.status === 'failed' && !tagging && (

@@ -2,7 +2,8 @@ import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
 import { ApiError } from '../api/client';
 import type { MomentItem } from '../types';
-import { MAX_BATCH, UploadQueue, type BatchResult, type QueueDeps } from './queue';
+import { MAX_BATCH, UploadQueue, similarPost, type BatchResult, type QueueDeps } from './queue';
+import type { DuplicateMatches } from '../api/client';
 import { isFinal } from './sendFile';
 
 type Commit = Parameters<QueueDeps['api']['commitMoment']>[0];
@@ -22,8 +23,17 @@ class World {
   finished: BatchResult[] = [];
   posted: string[] = [];
 
+  matches: DuplicateMatches[] | Error = [];
+  asked: Array<{ size_bytes: number; captured_at?: number }> = [];
+  hashed: string[] = [];
+
   readonly deps: QueueDeps = {
     api: {
+      findDuplicates: async (files) => {
+        this.asked = files;
+        if (this.matches instanceof Error) throw this.matches;
+        return this.matches;
+      },
       initUpload: async () => ({
         upload_id: `u-${this.inits++}`,
         backend: 'gdrive',
@@ -68,6 +78,10 @@ class World {
     createThumbnail: async () => ({ blob: new Blob(['small'], { type: 'image/webp' }) }),
     thumbnailMimeType: () => 'image/webp',
     readTakenAt: async (file) => ({ at: file.lastModified / 1000, source: 'camera' }),
+    md5: async (file) => {
+      this.hashed.push((file as File).name);
+      return `md5 of ${await file.text()}`;
+    },
     storage: {
       getItem: (key) => this.saved.get(key) ?? null,
       setItem: (key, value) => void this.saved.set(key, value),
@@ -247,6 +261,85 @@ test('stopping while a photo is being posted counts that photo', async () => {
   await settle();
   assert.deepEqual(world.announced, [world.posted]);
   assert.equal(world.posted.length + names(queue).length, 5);
+});
+
+const nothing: DuplicateMatches = { same_size: [], same_time: [] };
+const stored = (content: string): DuplicateMatches => ({
+  same_size: [{ image_url: '/in-album.webp', md5: `md5 of ${content}` }],
+  same_time: [],
+});
+
+test('a file the album has is left out, and can be added anyway', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.matches = [stored('photo 0'), stored('something else'), nothing];
+  queue.add([photo(0), photo(1), new File(['longer'], 'v.mov', { type: 'video/quicktime' })]);
+  await settle();
+  assert.deepEqual(names(queue), ['1.jpg', 'v.mov']);
+  const [skipped] = queue.getState().skipped;
+  assert.equal(skipped.file.name, '0.jpg');
+  assert.equal(skipped.imageUrl, '/in-album.webp');
+  assert.equal(world.inits, 2, 'the one left out was never sent');
+  assert.ok(!world.hashed.includes('v.mov'), 'another size needs no reading');
+
+  queue.addAnyway(skipped.id);
+  await settle();
+  assert.deepEqual(names(queue), ['1.jpg', 'v.mov', '0.jpg']);
+  assert.ok(queue.getState().items.every((i) => i.status === 'sent' && i.takenAt));
+  assert.equal(queue.getState().skipped.length, 0);
+});
+
+test('the same file under two names is taken once', async () => {
+  const world = new World();
+  const queue = world.queue();
+  queue.add([new File(['same'], 'a.jpg'), new File(['same'], 'b.jpg'), new File(['else'], 'c.jpg')]);
+  await settle();
+  assert.deepEqual(names(queue), ['a.jpg', 'c.jpg']);
+  assert.equal(queue.getState().skipped[0].imageUrl, null);
+});
+
+test('a post from the same second is only marked', async () => {
+  const world = new World();
+  const queue = world.queue();
+  const at = (duration_sec: number | null) => [{ image_url: '/x.webp', duration_sec }];
+  world.matches = [
+    { same_size: [], same_time: at(24) },
+    { same_size: [], same_time: at(80) },
+    { same_size: [], same_time: at(null) },
+  ];
+  queue.add(photos(3));
+  await settle();
+  assert.equal(world.asked[2].captured_at, 2);
+  const items = queue.getState().items.map((item) => ({ ...item, durationSec: 25 }));
+  assert.deepEqual(
+    items.map((item) => similarPost(item)?.imageUrl),
+    ['/x.webp', undefined, '/x.webp'],
+  );
+  queue.post();
+  await settle();
+  assert.equal(world.commits.length, 3);
+});
+
+test('without an answer about duplicates everything is taken', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.matches = new Error('down');
+  queue.add(photos(3));
+  queue.post();
+  await settle();
+  assert.equal(world.commits.length, 3);
+});
+
+test('a batch of nothing but duplicates ends quietly', async () => {
+  const world = new World();
+  const queue = world.queue();
+  world.matches = [stored('photo 0')];
+  queue.add(photos(1));
+  queue.post();
+  await settle();
+  const { posting, items, skipped } = queue.getState();
+  assert.deepEqual([posting, items.length, skipped.length], [false, 0, 1]);
+  assert.equal(world.announced.length + world.finished.length, 0);
 });
 
 test('a batch has a limit, and says what it left out', () => {

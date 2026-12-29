@@ -1,9 +1,10 @@
 import { useEffect, useState } from 'react';
 import { useFamily } from '../family';
 import { longDate } from '../upload/labels';
-import type { UploadItem, UploadQueue } from '../upload/queue';
+import { similarPost, type UploadItem, type UploadQueue } from '../upload/queue';
 import { Icon } from './Icon';
 import { PersonChip } from './PersonChip';
+import { SafeImage } from './SafeImage';
 import { TopDialog } from './TopDialog';
 
 interface UploadItemSheetProps {
@@ -31,6 +32,8 @@ export function UploadItemSheet({
   const index = items.findIndex((i) => i.id === item.id);
   const previous = items[index - 1];
   const next = items[index + 1];
+  const similar = similarPost(item);
+  const kind = item.type === 'video' ? '動画' : '写真';
 
   // Only the open file is loaded in full. Phones cannot hold a hundred of them.
   const [url, setUrl] = useState<string | null>(null);
@@ -102,6 +105,18 @@ export function UploadItemSheet({
             {longDate(item.takenAt)}
           </p>
         )}
+        {similar && (
+          <div className="flex items-center gap-gutter-md rounded-md bg-light-surface-container-low border border-light-outline-variant p-gutter-sm">
+            <SafeImage
+              src={similar.imageUrl}
+              alt={`アルバムにある${kind}`}
+              className="w-16 h-16 rounded object-cover shrink-0"
+            />
+            <p className="font-body text-body-sm text-light-on-surface text-pretty">
+              同じ日時の{kind}が、もうアルバムにあります。同じものなら、下の「追加するのをやめる」を押してください。
+            </p>
+          </div>
+        )}
         {item.error && (
           <p role="alert" className="font-body text-body-sm text-light-error">
             {item.error}
@@ -127,7 +142,7 @@ export function UploadItemSheet({
 
         <label className="flex flex-col gap-gutter-sm">
           <span className="font-title text-title-sm text-light-on-surface">
-            {item.type === 'video' ? 'この動画だけのコメント' : 'この写真だけのコメント'}
+            この{kind}だけのコメント
           </span>
           <textarea
             rows={2}

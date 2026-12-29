@@ -2,6 +2,7 @@ import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, uploadBlobWithProgress } from '../api/client';
 import { createMediaThumbnail, thumbnailMimeType } from '../utils/media';
 import { UploadQueue, type QueueState } from './queue';
+import { md5 } from './md5';
 import { isFinal, sendFile, withRetries } from './sendFile';
 import { readTakenAt } from './takenAt';
 
@@ -18,6 +19,7 @@ export function useUploadQueue(): UploadQueue {
         createThumbnail: createMediaThumbnail,
         thumbnailMimeType,
         readTakenAt,
+        md5,
         storage: window.localStorage,
       }),
   );
@@ -28,7 +30,7 @@ export function useUploadQueue(): UploadQueue {
   );
   const busy = useSyncExternalStore(queue.subscribe, () => {
     const { posting, items } = queue.getState();
-    return posting || items.some((i) => i.status === 'waiting' || i.status === 'sending');
+    return posting || items.some((i) => ['checking', 'waiting', 'sending'].includes(i.status));
   });
 
   // Closing the page would lose what is not posted yet.
