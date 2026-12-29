@@ -23,6 +23,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 
 - **Private Family Space (Single-Family)** — Invite-code onboarding bound to the family members you configure, so only invited relatives can browse and upload.
 - **LINE Login v2.1 (PKCE)** — Passwordless sign-in with `S256` PKCE, HS256 ID-token verification, and `HttpOnly` session cookies.
+  - On an iPhone, the LINE app opens its answer in the default browser, wherever the login started, and only the browser that started it can finish it. A login from Safari or Chrome that lands elsewhere therefore shows one button that goes back there. From any other browser, people log in once more where they landed.
 - **Every Photo Within Reach** — The timeline loads as you scroll, sorted by the date a photo was taken or by when it was added, for everyone or for the people you pick.
 - **Search** — Find a photo by a word in its caption or comments or by a name, however it is typed (かめら, カメラ, ｶﾒﾗ), or go straight to a day.
 - **Auto-Organized Member Albums** — Tag who appears in a photo or video and it automatically shows up in each member's album.
