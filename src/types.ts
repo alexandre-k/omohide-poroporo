@@ -48,12 +48,27 @@ export interface MomentItem {
   duration?: string;
   title: string;
   caption: string;
-  imageUrl: string;
+  /** The small preview picture. Null for a video that has none. */
+  imageUrl: string | null;
   mediaUrl: string;
   shareLink: string;
   /** Milliseconds, like `createdAt`: when it was taken, and when it was added to the album. */
   capturedAt: number;
   createdAt: number;
+  /** False: nobody knows when it was taken, and `capturedAt` is only good to sort by. */
+  dateKnown: boolean;
+  /** Where it was taken, when the file says so. */
+  place?: Place;
+  /** The phone or camera, like "iPhone 15 Pro". */
+  camera?: string;
+}
+
+export interface Place {
+  /** Like 京都府 京都市左京区, or フランス パリ. */
+  name: string;
+  /** To about a kilometre. */
+  latitude: number;
+  longitude: number;
 }
 
 export interface MomentComment {
@@ -110,7 +125,7 @@ export interface ShareSheetPayload {
   link: string | null;
   /** Sent along with the link. */
   message: string;
-  thumbnails: Array<{ url: string; alt: string; type?: MediaType }>;
+  thumbnails: Array<{ url: string | null; alt: string; type?: MediaType }>;
 }
 
 export interface LightboxPayload {

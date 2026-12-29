@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Icon } from '../components/Icon';
+import { NO_PREVIEW } from '../components/PreviewNote';
 import { SafeImage } from '../components/SafeImage';
 import { useFamily } from '../family';
 import type { MemberId, MomentItem } from '../types';
@@ -438,7 +439,13 @@ function MomentTile({
           chosen ? 'ring-2 ring-light-primary' : 'opacity-50'
         }`}
       >
-        <SafeImage src={moment.imageUrl} alt="" className="w-full h-full object-cover" />
+        <SafeImage
+          src={moment.imageUrl}
+          alt=""
+          fallbackIcon={moment.type === 'video' ? 'movie' : 'photo'}
+          missingText={NO_PREVIEW}
+          className="w-full h-full object-cover"
+        />
         <span
           className={`absolute top-gutter-xs right-gutter-xs w-6 h-6 rounded-full flex items-center justify-center ${
             chosen

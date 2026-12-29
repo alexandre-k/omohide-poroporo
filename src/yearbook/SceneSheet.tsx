@@ -1,6 +1,9 @@
 import { useRef } from 'react';
 import { Icon } from '../components/Icon';
+import { previewStatus } from '../components/PreviewNote';
+import { PreviewVideo } from '../components/PreviewVideo';
 import type { MomentItem } from '../types';
+import { usePicture } from '../utils/usePicture';
 
 interface SceneSheetProps {
   video: MomentItem;
@@ -19,6 +22,7 @@ const row =
 /** Chooses the scene of a video that the book shows large, and whether it goes on the cover. */
 export function SceneSheet({ video, pick, isCover, onPick, onCover, onClose }: SceneSheetProps) {
   const videoRef = useRef<HTMLVideoElement>(null);
+  const picture = usePicture(video.imageUrl);
 
   return (
     <div className="fixed inset-0 z-10 bg-light-surface flex flex-col">
@@ -34,17 +38,16 @@ export function SceneSheet({ video, pick, isCover, onPick, onCover, onClose }: S
         </button>
         <h3 className="font-headline text-headline-md">{video.shortDate}</h3>
       </header>
-      <div className="flex-1 min-h-0 flex items-center justify-center p-gutter-md">
-        <video
+      <div className="relative flex-1 min-h-0 bg-light-inverse-surface">
+        <PreviewVideo
           ref={videoRef}
           src={video.mediaUrl}
           poster={video.imageUrl}
-          controls
-          playsInline
+          status={previewStatus(video.imageUrl, picture)}
           onLoadedMetadata={(e) => {
             if (pick !== undefined) e.currentTarget.currentTime = pick;
           }}
-          className="max-h-full max-w-full rounded-md bg-black"
+          className="w-full h-full object-contain"
         />
       </div>
       <footer className="px-page-margin py-gutter-lg flex flex-col items-center gap-gutter-sm">

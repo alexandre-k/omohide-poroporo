@@ -1,7 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { MomentItem } from '../types';
-import { dayFromInput, formatMomentDates, groupByDay, nextDay, startOfDay } from './dates';
+import {
+  dayFromInput,
+  formatMomentDates,
+  groupByDay,
+  longDate,
+  nextDay,
+  startOfDay,
+  takenLabel,
+} from './dates';
 
 const NOW = new Date(2026, 11, 29, 20, 0);
 const seconds = (...at: [number, number, number, number, number]) =>
@@ -62,4 +70,15 @@ test('a day begins and ends at midnight where the phone is', () => {
   assert.equal(dayFromInput(''), null);
   assert.deepEqual(startOfDay(new Date(2015, 7, 3, 23, 59).getTime()), new Date(2015, 7, 3));
   assert.deepEqual(nextDay(new Date(2015, 11, 31)), new Date(2016, 0, 1));
+});
+
+test('a card says when a photo was taken, and never passes off the upload as that', () => {
+  const photo = {
+    ...formatMomentDates(new Date(2024, 7, 3, 15, 20).getTime() / 1000, new Date(2026, 11, 30)),
+    dateKnown: true,
+  } as MomentItem;
+  assert.equal(takenLabel(photo, 'captured'), '15:20 撮影');
+  assert.equal(takenLabel(photo, 'posted'), '2024年8月3日 15:20 撮影');
+  assert.equal(takenLabel({ ...photo, dateKnown: false }, 'captured'), '撮影日の記録なし');
+  assert.equal(longDate(new Date(2024, 7, 3, 15, 20).getTime()), '2024年8月3日（土） 15:20');
 });

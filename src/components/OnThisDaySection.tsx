@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api, type OnThisDay } from '../api/client';
 import type { MomentItem } from '../types';
 import { Icon } from './Icon';
+import { NO_PREVIEW } from './PreviewNote';
 import { SafeImage } from './SafeImage';
 
 interface OnThisDaySectionProps {
@@ -59,6 +60,8 @@ export function OnThisDaySection({ onOpenLightbox }: OnThisDaySectionProps) {
                 <SafeImage
                   src={moment.imageUrl}
                   alt={moment.title}
+                  fallbackIcon={moment.type === 'video' ? 'movie' : 'photo'}
+                  missingText={NO_PREVIEW}
                   className="w-full h-full object-cover"
                 />
                 {moment.type === 'video' && (

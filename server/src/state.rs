@@ -22,5 +22,7 @@ pub struct AppState {
     pub pairing: Arc<Pairing>,
     /// Tells the background task that photos were posted, deleted or changed hands.
     pub album_sync: Arc<Notify>,
+    /// Tells the background task that reads dates and places that photos were posted.
+    pub new_files: Arc<Notify>,
     pub cleaned_videos: Arc<CleanedVideos>,
 }

@@ -9,6 +9,7 @@ import {
 import { AppShell } from './components/AppShell';
 import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
 import { ConnectionNotice } from './components/ConnectionNotice';
+import { MomentDetailsModal } from './components/MomentDetailsModal';
 import { EditMomentModal } from './components/EditMomentModal';
 import { Icon } from './components/Icon';
 import { LoginScreen } from './components/LoginScreen';
@@ -74,6 +75,7 @@ export default function App() {
   const [toastBanner, setToastBanner] = useState<ToastBanner | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareSheetPayload | null>(null);
   const [lightboxPayload, setLightboxPayload] = useState<LightboxPayload | null>(null);
+  const [detailsOf, setDetailsOf] = useState<MomentItem | null>(null);
   const [editing, setEditing] = useState<MomentItem | null>(null);
   const [saving, setSaving] = useState<MomentItem | null>(null);
   const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
@@ -263,6 +265,15 @@ export default function App() {
       refreshCounts();
       void api.getNotifications().then(setNotifications).catch(() => undefined);
     }
+  };
+
+  /** A video without a preview got one when it was opened. */
+  const handlePreviewMade = (moment: MomentItem) => {
+    for (const pager of [timelinePager, albumPager, lightboxPayload?.pager]) pager?.replace(moment);
+    setLightboxPayload((prev) =>
+      prev?.moment.id === moment.id ? { ...prev, moment } : prev,
+    );
+    setMemoriesVersion((v) => v + 1);
   };
 
   const handleMomentDeleted = (id: string) => {
@@ -493,6 +504,7 @@ export default function App() {
             onShareMoments={(items) => void handleShareMoments(items)}
             onSaveMoment={handleSaveOriginal}
             onEditMoment={setEditing}
+            onShowDetails={setDetailsOf}
             onDeleteMoments={handleRequestDeleteMoments}
           />
         )}
@@ -562,14 +574,20 @@ export default function App() {
           onMomentChange={(moment) =>
             setLightboxPayload({ ...lightboxPayload, moment, showComments: false })
           }
+          onPreviewMade={handlePreviewMade}
           onShareMoment={(moment) => void handleShareMoments([moment])}
           onSaveMoment={handleSaveOriginal}
           onEditMoment={setEditing}
+          onShowDetails={setDetailsOf}
           onDeleteMoment={(moment) => handleRequestDeleteMoments([moment])}
         />
       )}
 
       {saving && <SaveOriginalModal moment={saving} onClose={() => setSaving(null)} />}
+
+      {detailsOf && (
+        <MomentDetailsModal moment={detailsOf} onClose={() => setDetailsOf(null)} />
+      )}
 
       {editing && (
         <EditMomentModal

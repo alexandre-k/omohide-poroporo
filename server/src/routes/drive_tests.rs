@@ -8,7 +8,7 @@ use serde_json::json;
 
 use super::{
     build_router,
-    test_app::{call, json_of, request, session_cookie, test_state, text_of},
+    test_app::{call, json_of, request, session_cookie, test_state},
     test_drive::start_fake_drive,
 };
 
@@ -103,12 +103,7 @@ async fn a_video_without_a_preview_can_be_posted() {
     let commit = call(&app, req("POST", "/api/moments"), commit.to_string().into()).await;
     let moment = json_of(commit).await;
 
-    let preview = format!(
-        "/api/media/{}?variant=thumb",
-        moment["id"].as_str().unwrap()
-    );
-    let preview = call(&app, req("GET", &preview), Body::empty()).await;
-    assert_eq!(text_of(preview).await, "the video");
+    assert_eq!(moment["has_preview"], false);
 }
 
 #[tokio::test]
