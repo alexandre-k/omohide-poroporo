@@ -38,6 +38,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
 - **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
 - **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. Whoever has the link needs no login ([what they can see](#share-links)).
+- **Year Book as a PDF** — Stills taken from the year's videos, photos and captions on A4 pages, ready to print, with a QR code beside each video that plays it for signed-in family. The browser makes it from the originals, so the server only streams files (with `s3`, the bucket's CORS rules must let the album's site read them).
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
 ---

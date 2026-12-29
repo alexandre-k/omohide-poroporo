@@ -3,6 +3,7 @@ import { useFamily } from '../family';
 import type { FamilyMember, MemberId, MomentItem } from '../types';
 import type { MomentPager } from '../utils/momentPages';
 import { useMomentPages } from '../utils/useMomentPages';
+import { YearBookButton } from '../yearbook/YearBookButton';
 import { Icon } from './Icon';
 import { LoadMore } from './LoadMore';
 import { SafeImage } from './SafeImage';
@@ -194,6 +195,8 @@ export function MemberAlbumsScreen({
             共有中
           </span>
         </div>
+
+        <YearBookButton />
       </section>
     );
   }
