@@ -54,17 +54,39 @@ export interface MomentItem {
   createdAt: number;
 }
 
+export interface MomentComment {
+  id: string;
+  authorName: string;
+  authorAvatar: string;
+  body: string;
+  timestampLabel: string;
+  canDelete: boolean;
+}
+
+export interface Reactions {
+  /** The signed-in person gave a heart. */
+  hearted: boolean;
+  /** Everyone else who did. */
+  heartNames: string[];
+  comments: MomentComment[];
+}
+
 export interface NotificationItem {
   id: string;
+  /** A new photo, or an answer to the signed-in person's own photo. */
+  kind: 'added' | 'comment' | 'hearts';
   momentId?: string;
-  authorId: MemberId;
   authorName: string;
   authorAvatar: string;
   targetLabel: string;
   mediaLabel: string;
   timestampLabel: string;
   thumbnailUrl: string;
+  comment?: string;
+  /** How many gave a heart besides the author. */
+  otherHearts: number;
   unread: boolean;
+  canDelete: boolean;
 }
 
 export interface SubscriberDevice {
@@ -75,6 +97,8 @@ export interface SubscriberDevice {
   enabled: boolean;
   notifyLine?: boolean;
   notifyNtfy?: boolean;
+  /** LINE messages with photos from the same date in past years. */
+  notifyMemories: boolean;
 }
 
 export interface ShareSheetPayload {
@@ -91,6 +115,7 @@ export interface LightboxPayload {
   items: MomentItem[];
   index: number;
   titleOverride?: string;
+  showComments?: boolean;
 }
 
 /** What the confirmation says, and what happens once it is given. */

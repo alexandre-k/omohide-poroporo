@@ -6,6 +6,7 @@ import type {
   MemberId,
   MomentItem,
   NotificationItem,
+  Reactions,
   SubscriberDevice,
 } from '../types';
 
@@ -188,16 +189,43 @@ export interface ShareLink {
   createdLabel: string;
 }
 
+interface ReactionsDto {
+  hearted: boolean;
+  heart_names: string[];
+  comments: Array<{
+    id: string;
+    author_name: string;
+    author_avatar: string;
+    body: string;
+    can_delete: boolean;
+    created_at: number;
+  }>;
+}
+
+interface OnThisDayDto {
+  /** Like 2026-12-29. */
+  day: string;
+  years: Array<{ year: number; years_ago: number; moments: MomentDto[] }>;
+}
+
+export interface OnThisDay {
+  title: string;
+  items: Array<{ moment: MomentItem; yearsAgoLabel: string }>;
+}
+
 interface NotificationDto {
   id: string;
+  kind: NotificationItem['kind'];
   moment_id?: string | null;
-  author_id: MemberId;
   author_name: string;
   author_avatar: string;
   target_label: string;
   media_label: string;
   thumbnail_url: string;
+  comment?: string | null;
+  other_hearts: number;
   unread: boolean;
+  can_delete: boolean;
   created_at: number;
 }
 
@@ -209,6 +237,7 @@ interface SubscriberDto {
   enabled: boolean;
   notify_line: boolean;
   notify_ntfy: boolean;
+  notify_memories: boolean;
 }
 
 export interface UploadTarget {
@@ -286,6 +315,16 @@ export function mapMomentDto(dto: MomentDto): MomentItem {
   };
 }
 
+export function mapOnThisDayDto(dto: OnThisDayDto): OnThisDay {
+  const [, month, day] = dto.day.split('-').map(Number);
+  return {
+    title: `あの日の思い出（${month}月${day}日）`,
+    items: dto.years.flatMap(({ years_ago, moments }) =>
+      moments.map((m) => ({ moment: mapMomentDto(m), yearsAgoLabel: `${years_ago}年前` })),
+    ),
+  };
+}
+
 export function mapMemberDto(dto: MemberDto): FamilyMember {
   return {
     id: dto.id,
@@ -318,19 +357,37 @@ function mapShareDto(dto: ShareDto): ShareLink {
   };
 }
 
+export function mapReactionsDto(dto: ReactionsDto): Reactions {
+  return {
+    hearted: dto.hearted,
+    heartNames: dto.heart_names,
+    comments: dto.comments.map((c) => ({
+      id: c.id,
+      authorName: c.author_name,
+      authorAvatar: c.author_avatar,
+      body: c.body,
+      timestampLabel: formatMomentDates(c.created_at).fullDateLabel,
+      canDelete: c.can_delete,
+    })),
+  };
+}
+
 export function mapNotificationDto(dto: NotificationDto): NotificationItem {
   const dates = formatMomentDates(dto.created_at);
   return {
     id: dto.id,
+    kind: dto.kind,
     momentId: dto.moment_id ?? undefined,
-    authorId: dto.author_id,
     authorName: dto.author_name,
     authorAvatar: dto.author_avatar,
     targetLabel: dto.target_label,
     mediaLabel: dto.media_label,
     timestampLabel: dates.fullDateLabel,
     thumbnailUrl: dto.thumbnail_url,
+    comment: dto.comment ?? undefined,
+    otherHearts: dto.other_hearts,
     unread: dto.unread,
+    canDelete: dto.can_delete,
   };
 }
 
@@ -343,6 +400,7 @@ export function mapSubscriberDto(dto: SubscriberDto): SubscriberDevice {
     enabled: dto.enabled,
     notifyLine: dto.notify_line,
     notifyNtfy: dto.notify_ntfy,
+    notifyMemories: dto.notify_memories,
   };
 }
 
@@ -420,6 +478,12 @@ export const api = {
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getFamily: () => requestJson<FamilyResponse>('/api/family'),
   getMoments: async () => (await requestJson<MomentDto[]>('/api/moments')).map(mapMomentDto),
+  getOnThisDay: async (day?: string) =>
+    mapOnThisDayDto(
+      await requestJson<OnThisDayDto>(
+        `/api/on-this-day${day ? `?day=${encodeURIComponent(day)}` : ''}`,
+      ),
+    ),
   initUpload: (payload: {
     mime_type: string;
     thumb_mime_type?: string;
@@ -463,6 +527,30 @@ export const api = {
       `/api/albums/${memberId}?version=${encodeURIComponent(version)}`,
       { method: 'DELETE' },
     ),
+  getReactions: async (momentIds: string[]) => {
+    const query = encodeURIComponent(momentIds.join(','));
+    const loaded = await requestJson<Record<string, ReactionsDto>>(`/api/reactions?moments=${query}`);
+    return Object.fromEntries(
+      Object.entries(loaded).map(([id, dto]) => [id, mapReactionsDto(dto)]),
+    );
+  },
+  setHeart: async (momentId: string, on: boolean) =>
+    mapReactionsDto(
+      await requestJson<ReactionsDto>(`/api/moments/${momentId}/heart`, {
+        method: on ? 'PUT' : 'DELETE',
+      }),
+    ),
+  addComment: async (momentId: string, body: string) =>
+    mapReactionsDto(
+      await requestJson<ReactionsDto>(`/api/moments/${momentId}/comments`, {
+        method: 'POST',
+        body: JSON.stringify({ body }),
+      }),
+    ),
+  deleteComment: async (commentId: string) =>
+    mapReactionsDto(
+      await requestJson<ReactionsDto>(`/api/comments/${commentId}`, { method: 'DELETE' }),
+    ),
   toggleAlbumSubscription: (memberId: MemberId, enabled: boolean) =>
     requestJson<{ ok: boolean; enabled: boolean }>(`/api/albums/${memberId}/subscription`, {
       method: 'PATCH',
@@ -480,15 +568,17 @@ export const api = {
     (await requestJson<SubscriberDto[]>('/api/subscribers')).map(mapSubscriberDto),
   updateSubscriber: (
     memberId: string,
-    patch: { enabled?: boolean; notify_line?: boolean; notify_ntfy?: boolean },
+    patch: {
+      enabled?: boolean;
+      notify_line?: boolean;
+      notify_ntfy?: boolean;
+      notify_memories?: boolean;
+    },
   ) =>
-    requestJson<{ ok: boolean; enabled: boolean; notify_line: boolean; notify_ntfy: boolean }>(
-      `/api/subscribers/${memberId}`,
-      {
-        method: 'PATCH',
-        body: JSON.stringify(patch),
-      },
-    ),
+    requestJson<{ ok: boolean }>(`/api/subscribers/${memberId}`, {
+      method: 'PATCH',
+      body: JSON.stringify(patch),
+    }),
   getShares: async () => (await requestJson<ShareDto[]>('/api/shares')).map(mapShareDto),
   deleteShare: (token: string) =>
     requestJson<{ ok: boolean }>(`/api/shares/${encodeURIComponent(token)}`, {

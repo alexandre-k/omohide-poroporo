@@ -51,7 +51,7 @@ export function momentsDeletion(
   return {
     title: `${what}を削除しますか？`,
     details: [
-      where,
+      `${where}ハートとコメントも一緒に消えます。`,
       ...(notMine > 0 ? [`選んだうち${notMine}件はほかの人の投稿なので、削除されません。`] : []),
       fileFate(storesInDrive),
     ],
@@ -87,7 +87,7 @@ export function albumDeletion(
     details: [
       ...(deleted
         ? [
-            `${member.shortName}だけが写っている${deleted}を、家族全員のタイムラインからも削除します。`,
+            `${member.shortName}だけが写っている${deleted}を、ハートやコメントと一緒に、家族全員のタイムラインからも削除します。`,
           ]
         : []),
       ...(preview.kept > 0
@@ -144,10 +144,16 @@ export function notificationDeletion(
 ): DeleteRequest {
   return {
     title: 'このお知らせを削除しますか？',
-    details: [
-      '家族全員のお知らせ一覧から消えます。元に戻すことはできません。',
-      `${notification.targetLabel}の${notification.mediaLabel}は消えません。`,
-    ],
+    details:
+      notification.kind === 'added'
+        ? [
+            '家族全員のお知らせ一覧から消えます。元に戻すことはできません。',
+            `${notification.targetLabel}の${notification.mediaLabel}は消えません。`,
+          ]
+        : [
+            'あなたのお知らせ一覧から消えます。元に戻すことはできません。',
+            `${notification.kind === 'comment' ? 'コメント' : 'ハート'}と${notification.mediaLabel}は消えません。`,
+          ],
     confirmLabel: '削除する',
     run: async () => {
       await deleteOne(() => api.deleteNotification(notification.id));

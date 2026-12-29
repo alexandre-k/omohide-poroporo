@@ -440,6 +440,65 @@ async fn deleting_a_news_entry_leaves_the_photo() {
     assert!(album.plays(&m).await);
 }
 
+/// Has the owner give a heart to a photo of Taro's and comment on it.
+async fn react(album: &Album, moment: &Moment) {
+    let uri = format!("/api/moments/{}", moment.id);
+    let heart = format!("{uri}/heart");
+    let sent = send(album, &album.cookie, "PUT", &heart, Value::Null).await;
+    assert_eq!(sent, StatusCode::OK);
+    let comments = format!("{uri}/comments");
+    let comment = json!({ "body": "いいね" });
+    let sent = send(album, &album.cookie, "POST", &comments, comment).await;
+    assert_eq!(sent, StatusCode::OK);
+}
+
+async fn count(album: &Album, table: &str) -> i64 {
+    sqlx::query_scalar(&format!("SELECT COUNT(*) FROM {table}"))
+        .fetch_one(&album.state.db)
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn only_the_one_it_is_for_deletes_news_of_a_heart_or_comment() {
+    let mut album = Album::new().await;
+    let m = post_as(&mut album, TARO_MEMBER, &["sora"]).await;
+    react(&album, &m).await;
+    let news: Vec<String> =
+        sqlx::query_scalar("SELECT id FROM notifications WHERE kind IN ('hearts', 'comment')")
+            .fetch_all(&album.state.db)
+            .await
+            .unwrap();
+    assert_eq!(news.len(), 2);
+
+    let taro = cookie_of(&album, TARO_MEMBER).await;
+    for id in &news {
+        let uri = format!("/api/notifications/{id}");
+        // The owner caused this news, and still it is not theirs.
+        assert_ne!(delete(&album, &album.cookie, &uri).await, StatusCode::OK);
+        assert_eq!(delete(&album, &taro, &uri).await, StatusCode::OK);
+    }
+    assert_eq!(count(&album, "notifications").await, 0);
+    let reactions = format!("/api/reactions?moments={}", m.id);
+    let kept = get(&album, &reactions).await.to_string();
+    assert!(kept.contains("いいね"), "{kept}");
+}
+
+#[tokio::test]
+async fn an_edit_leaves_news_of_a_heart_or_comment_as_it_is() {
+    let mut album = Album::new().await;
+    let m = post_as(&mut album, TARO_MEMBER, &["sora"]).await;
+    react(&album, &m).await;
+    edit(&album, &m, json!({ "people": ["hanako"] })).await;
+    let labels: Vec<String> = sqlx::query_scalar(
+        "SELECT target_label FROM notifications WHERE kind IN ('hearts', 'comment')",
+    )
+    .fetch_all(&album.state.db)
+    .await
+    .unwrap();
+    assert_eq!(labels, ["", ""]);
+}
+
 // Saving
 
 #[tokio::test]

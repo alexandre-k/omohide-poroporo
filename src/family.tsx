@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { ReactionsProvider } from './reactions';
 import type { Family, FamilyMember, MemberId } from './types';
 
 /** The signed-in person. */
@@ -35,7 +36,11 @@ export function FamilyProvider({
     }),
     [family, me],
   );
-  return <FamilyContext.Provider value={value}>{children}</FamilyContext.Provider>;
+  return (
+    <FamilyContext.Provider value={value}>
+      <ReactionsProvider>{children}</ReactionsProvider>
+    </FamilyContext.Provider>
+  );
 }
 
 /** The signed-in person's family, as the server returned it. */

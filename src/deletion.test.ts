@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { albumDeletion, momentsDeletion } from './deletion';
-import type { FamilyMember, MomentItem } from './types';
+import { albumDeletion, momentsDeletion, notificationDeletion } from './deletion';
+import type { FamilyMember, MomentItem, NotificationItem } from './types';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -34,6 +34,7 @@ test('asking deletes nothing, and says what goes', () => {
   assert.match(request.details.join(), /はなこ・そらのアルバム/);
   assert.match(request.details.join(), /1件はほかの人の投稿/);
   assert.match(request.details.join(), /ゴミ箱に30日間/);
+  assert.match(request.details.join(), /ハートとコメントも一緒に消えます/);
   assert.deepEqual(asked, []);
   // S3 has no trash.
   const onS3 = momentsDeletion([moment('a')], 0, [], false, () => {});
@@ -75,4 +76,15 @@ test('an album says what stays, and a changed one is not deleted', async () => {
   const onlyShared = { photos: 0, videos: 0, kept: 2, share_links: 0, version: 'v2' };
   const nothingGoes = albumDeletion(sora, onlyShared, true, async () => {}).details.join();
   assert.doesNotMatch(nothingGoes, /ゴミ箱|共有リンク|だけが写っている/);
+});
+
+test('deleting news says whose list it leaves, and what stays', () => {
+  const news = (kind: NotificationItem['kind']) =>
+    notificationDeletion(
+      { id: 'n', kind, targetLabel: 'そら', mediaLabel: '写真' } as NotificationItem,
+      () => {},
+    ).details.join();
+  assert.match(news('added'), /家族全員のお知らせ一覧.*そらの写真は消えません/);
+  assert.match(news('comment'), /あなたのお知らせ一覧.*コメントと写真は消えません/);
+  assert.match(news('hearts'), /あなたのお知らせ一覧.*ハートと写真は消えません/);
 });

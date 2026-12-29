@@ -25,7 +25,7 @@ export function ConfirmDeleteModal({ request, onClose }: ConfirmDeleteModalProps
   };
 
   return (
-    <Dialog titleId="confirm-delete-title" role="alertdialog" busy={busy} onClose={onClose}>
+    <Dialog titleId="confirm-delete-title" busy={busy} onClose={onClose}>
       <h2
         id="confirm-delete-title"
         className="font-headline text-headline-sm text-light-on-surface text-pretty"

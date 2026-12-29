@@ -40,7 +40,7 @@ pub async fn delete_moment(
 async fn remove_moments(tx: &mut SqliteConnection, moments: &[MomentRow]) -> Result<(), AppError> {
     for moment in moments {
         storage::queue_drive_removal(tx, moment).await?;
-        // Tags and news entries go along.
+        // Tags, hearts, comments and news go along.
         sqlx::query("DELETE FROM moments WHERE id = ?")
             .bind(&moment.id)
             .execute(&mut *tx)
@@ -241,18 +241,25 @@ pub async fn delete_share(
     Ok(Json(json!({ "ok": true })))
 }
 
-/// Takes a news entry off everyone's list. The photo it is about stays.
+/// Takes a piece of news off the list; what it is about stays. News of a new photo is on
+/// everyone's list, so its poster or an owner decides. A comment or heart is news for one person
+/// only, and nobody else gets to see or delete that.
 pub async fn delete_notification(
     State(state): State<AppState>,
     auth: AuthMember,
     Path(notification_id): Path<String>,
 ) -> Result<Json<Value>, AppError> {
-    let author_id: String = sqlx::query_scalar("SELECT author_id FROM notifications WHERE id = ?")
-        .bind(&notification_id)
-        .fetch_optional(&state.db)
-        .await?
-        .ok_or_else(|| AppError::NotFound("Notification not found".into()))?;
-    if !auth.member.can_change(&author_id) {
+    let (author_id, recipient_id): (String, Option<String>) =
+        sqlx::query_as("SELECT author_id, recipient_id FROM notifications WHERE id = ?")
+            .bind(&notification_id)
+            .fetch_optional(&state.db)
+            .await?
+            .ok_or_else(|| AppError::NotFound("Notification not found".into()))?;
+    let allowed = match recipient_id {
+        Some(recipient) => recipient == auth.member.id,
+        None => auth.member.can_change(&author_id),
+    };
+    if !allowed {
         return Err(AppError::Forbidden(
             "Only author or owner can delete".into(),
         ));

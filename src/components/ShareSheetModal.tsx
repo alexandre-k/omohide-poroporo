@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import type { ShareSheetPayload } from '../types';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
+import { TopDialog } from './TopDialog';
 
 interface ShareSheetModalProps {
   payload: ShareSheetPayload | null;
@@ -16,15 +17,6 @@ export function ShareSheetModal({ payload, onClose }: ShareSheetModalProps) {
     setCopied(false);
     setConfirmed(false);
   }, [payload]);
-
-  useEffect(() => {
-    if (!payload) return;
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKey);
-    return () => window.removeEventListener('keydown', handleKey);
-  }, [payload, onClose]);
 
   if (!payload) return null;
 
@@ -53,17 +45,8 @@ export function ShareSheetModal({ payload, onClose }: ShareSheetModalProps) {
   };
 
   return (
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="share-sheet-title"
-      className="fixed inset-0 z-50 bg-light-on-surface/40 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-gutter-md"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-md bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-lg shadow-xl flex flex-col gap-gutter-lg animate-sheet-up"
-        onClick={(e) => e.stopPropagation()}
-      >
+    <TopDialog labelledBy="share-sheet-title" onClose={onClose}>
+      <div className="w-full max-w-md bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-lg shadow-xl flex flex-col gap-gutter-lg animate-sheet-up">
         <div className="flex items-start justify-between gap-gutter-sm">
           <div className="flex flex-col gap-gutter-xs min-w-0">
             <h2
@@ -145,6 +128,6 @@ export function ShareSheetModal({ payload, onClose }: ShareSheetModalProps) {
           </p>
         )}
       </div>
-    </div>
+    </TopDialog>
   );
 }

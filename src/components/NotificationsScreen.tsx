@@ -16,7 +16,33 @@ interface NotificationsScreenProps {
   onToggleSubscriber: (subscriberId: string) => void;
   onRequestDelete: (request: DeleteRequest) => void;
   onNotificationDeleted: (id: string) => void;
+  onToggleMemories: (subscriberId: string) => void;
   onLogout: () => void;
+}
+
+interface SwitchProps {
+  checked: boolean;
+  label: string;
+  disabled?: boolean;
+  onToggle: () => void;
+}
+
+function Switch({ checked, label, disabled = false, onToggle }: SwitchProps) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onToggle}
+      className={`w-11 h-6 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
+        checked ? 'bg-light-primary justify-end' : 'bg-light-outline-variant justify-start'
+      }`}
+    >
+      <span className="w-4 h-4 rounded-full bg-light-on-primary block" />
+    </button>
+  );
 }
 
 export function NotificationsScreen({
@@ -29,9 +55,10 @@ export function NotificationsScreen({
   onToggleSubscriber,
   onRequestDelete,
   onNotificationDeleted,
+  onToggleMemories,
   onLogout,
 }: NotificationsScreenProps) {
-  const { name: familyName, canChange } = useFamily();
+  const { name: familyName } = useFamily();
   const [showPopupPreview, setShowPopupPreview] = useState(true);
   const unreadCount = notifications.filter((n) => n.unread).length;
 
@@ -126,10 +153,26 @@ export function NotificationsScreen({
 
                   <div className="flex-1 min-w-0 flex flex-col gap-gutter-xs">
                     <p className="font-body text-body-md text-light-on-surface text-pretty">
-                      <strong className="font-semibold">{item.authorName}</strong>が
-                      <strong className="font-semibold">{item.targetLabel}</strong>の
-                      {item.mediaLabel}を追加しました
+                      <strong className="font-semibold">{item.authorName}</strong>
+                      {item.kind === 'added' ? (
+                        <>
+                          が<strong className="font-semibold">{item.targetLabel}</strong>の
+                          {item.mediaLabel}を追加しました
+                        </>
+                      ) : item.kind === 'comment' ? (
+                        <>があなたの{item.mediaLabel}にコメントしました</>
+                      ) : (
+                        <>
+                          {item.otherHearts > 0 && ` ほか${item.otherHearts}人`}があなたの
+                          {item.mediaLabel}にハートを送りました
+                        </>
+                      )}
                     </p>
+                    {item.comment && (
+                      <p className="font-body text-body-md text-light-on-surface-variant line-clamp-2">
+                        「{item.comment}」
+                      </p>
+                    )}
                     <span className="font-mono text-mono-sm text-light-on-surface-variant tabular-nums">
                       {item.timestampLabel}
                     </span>
@@ -141,7 +184,7 @@ export function NotificationsScreen({
                     className="w-12 h-12 rounded object-cover shrink-0 border border-light-outline-variant"
                   />
                 </button>
-                {canChange(item.authorId) && (
+                {item.canDelete && (
                   <button
                     type="button"
                     onClick={() =>
@@ -173,6 +216,11 @@ export function NotificationsScreen({
               <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
                 {familyName}の共有アカウントに登録された全員に、新しい写真や動画の追加時に通知が届きます。
               </p>
+              {channels?.line_messaging && (
+                <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
+                  「あの日の思い出」は、過去の同じ日に撮った写真や動画があるとき、朝9時ごろにLINEでお届けします。新しい投稿のお知らせを優先するため、お休みする日もあります。
+                </p>
+              )}
               {channels && (
                 <div className="flex items-center gap-gutter-xs flex-wrap pt-gutter-xs">
                   <span
@@ -201,38 +249,44 @@ export function NotificationsScreen({
               {subscribers.map((sub) => (
                 <div
                   key={sub.id}
-                  className="px-gutter-lg py-gutter-md flex items-center justify-between gap-gutter-md"
+                  className="px-gutter-lg py-gutter-md flex flex-col gap-gutter-sm"
                 >
-                  <div className="flex items-center gap-gutter-md min-w-0">
-                    <SafeImage
-                      src={sub.avatar}
-                      alt={sub.name}
-                      fallbackLabel={sub.name.slice(0, 1)}
-                      className="w-10 h-10 rounded-full object-cover border border-light-outline-variant shrink-0"
-                    />
-                    <div className="flex flex-col min-w-0">
-                      <span className="font-title text-title-sm text-light-on-surface truncate">
-                        {sub.name}
-                      </span>
-                      <span className="font-body text-body-sm text-light-on-surface-variant truncate">
-                        {sub.roleLabel}
-                      </span>
+                  <div className="flex items-center justify-between gap-gutter-md">
+                    <div className="flex items-center gap-gutter-md min-w-0">
+                      <SafeImage
+                        src={sub.avatar}
+                        alt={sub.name}
+                        fallbackLabel={sub.name.slice(0, 1)}
+                        className="w-10 h-10 rounded-full object-cover border border-light-outline-variant shrink-0"
+                      />
+                      <div className="flex flex-col min-w-0">
+                        <span className="font-title text-title-sm text-light-on-surface truncate">
+                          {sub.name}
+                        </span>
+                        <span className="font-body text-body-sm text-light-on-surface-variant truncate">
+                          {sub.roleLabel}
+                        </span>
+                      </div>
                     </div>
+                    <Switch
+                      checked={sub.enabled}
+                      label={`${sub.name}の通知を切り替え`}
+                      onToggle={() => onToggleSubscriber(sub.id)}
+                    />
                   </div>
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={sub.enabled}
-                    aria-label={`${sub.name}の通知を切り替え`}
-                    onClick={() => onToggleSubscriber(sub.id)}
-                    className={`w-11 h-6 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-                      sub.enabled
-                        ? 'bg-light-primary justify-end'
-                        : 'bg-light-outline-variant justify-start'
-                    }`}
-                  >
-                    <span className="w-4 h-4 rounded-full bg-light-on-primary block" />
-                  </button>
+                  {channels?.line_messaging && (
+                    <div className="flex items-center justify-between gap-gutter-md">
+                      <span className="font-body text-body-sm text-light-on-surface-variant">
+                        あの日の思い出（LINE）
+                      </span>
+                      <Switch
+                        checked={sub.enabled && sub.notifyMemories}
+                        label={`${sub.name}に「あの日の思い出」をLINEで届ける`}
+                        disabled={!sub.enabled}
+                        onToggle={() => onToggleMemories(sub.id)}
+                      />
+                    </div>
+                  )}
                 </div>
               ))}
             </div>

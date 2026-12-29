@@ -227,3 +227,71 @@ async fn a_member_held_by_another_account_cannot_be_claimed() {
     );
     assert!(claim_member(&pool, "taro", "U-real", "").await.unwrap());
 }
+
+/// Features are merged in any order, so a later number can reach the live database first.
+#[tokio::test]
+async fn a_migration_that_arrives_after_a_later_one_is_still_applied() {
+    let options = SqliteConnectOptions::from_str(&temp_db_url())
+        .unwrap()
+        .create_if_missing(true);
+    let pool = SqlitePool::connect_with(options).await.unwrap();
+    let all = sqlx::migrate!("./migrations");
+    let mut without_third = sqlx::migrate!("./migrations");
+    without_third.migrations = all
+        .migrations
+        .iter()
+        .filter(|m| m.version != 3)
+        .cloned()
+        .collect::<Vec<_>>()
+        .into();
+    without_third.run(&pool).await.unwrap();
+    all.run(&pool).await.unwrap();
+    assert_eq!(
+        strings(&pool, "SELECT name FROM sqlite_master WHERE name IN ('drive_folders', 'on_this_day_messages') ORDER BY 1").await,
+        ["drive_folders", "on_this_day_messages"]
+    );
+}
+
+#[tokio::test]
+async fn hearts_and_comments_survive_leaving_the_list_and_joining_as_someone_else() {
+    let url = temp_db_url();
+    let pool = init_pool(&url, &parse_members(FAMILY).unwrap())
+        .await
+        .unwrap();
+    assert!(claim_member(&pool, "taro", "U-taro", "").await.unwrap());
+    exec(
+        &pool,
+        "INSERT INTO moments (id, author_id, media_type, title, caption, storage_backend, object_key, mime_type, captured_at, created_at)
+           VALUES ('m-1', 'hanako', 'photo', 't', 'c', 'gdrive', 'k', 'image/jpeg', 1, 1);
+         INSERT INTO hearts VALUES ('m-1', 'taro', 1);
+         INSERT INTO comments VALUES ('c-1', 'm-1', 'taro', 'いいね', 1);",
+    )
+    .await;
+
+    // Off the list and without a LINE account, but still the author of a comment.
+    exec(
+        &pool,
+        "UPDATE members SET line_user_id = NULL WHERE id = 'taro'",
+    )
+    .await;
+    let without_taro = parse_members("hanako, owner, はなこ, 見本 花子").unwrap();
+    sync_members(&pool, &without_taro).await.unwrap();
+    assert_eq!(
+        strings(&pool, "SELECT body FROM comments").await,
+        ["いいね"]
+    );
+
+    exec(
+        &pool,
+        "UPDATE members SET line_user_id = 'U-taro' WHERE id = 'taro'",
+    )
+    .await;
+    let renamed =
+        parse_members("hanako, owner, はなこ, 見本 花子\njiro, member, じろう, 見本 次郎").unwrap();
+    sync_members(&pool, &renamed).await.unwrap();
+    assert!(claim_member(&pool, "jiro", "U-taro", "").await.unwrap());
+    for table in ["hearts", "comments"] {
+        let sql = format!("SELECT member_id FROM {table}");
+        assert_eq!(strings(&pool, &sql).await, ["jiro"], "{table}");
+    }
+}

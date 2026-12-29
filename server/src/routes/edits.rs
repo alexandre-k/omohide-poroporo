@@ -113,7 +113,7 @@ pub(super) async fn find_moment(
         .ok_or_else(|| AppError::NotFound("Moment not found".into()))
 }
 
-/// The news entry of a post names the people in it.
+/// The news of a new post names the people in it.
 pub(super) async fn relabel_notifications(
     tx: &mut SqliteConnection,
     moment_id: &str,
@@ -128,11 +128,13 @@ pub(super) async fn relabel_notifications(
     .fetch_all(&mut *tx)
     .await?;
     if !names.is_empty() {
-        sqlx::query("UPDATE notifications SET target_label = ? WHERE moment_id = ?")
-            .bind(names.join("と"))
-            .bind(moment_id)
-            .execute(tx)
-            .await?;
+        sqlx::query(
+            "UPDATE notifications SET target_label = ? WHERE moment_id = ? AND kind = 'added'",
+        )
+        .bind(names.join("と"))
+        .bind(moment_id)
+        .execute(tx)
+        .await?;
     }
     Ok(())
 }

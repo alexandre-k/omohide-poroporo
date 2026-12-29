@@ -4,6 +4,8 @@ pub mod edits;
 pub mod media;
 pub mod moments;
 pub mod notifications;
+pub mod on_this_day;
+pub mod reactions;
 pub mod shares;
 
 #[cfg(test)]
@@ -18,6 +20,10 @@ mod direct_upload_tests;
 mod drive_tests;
 #[cfg(test)]
 mod family_tests;
+#[cfg(test)]
+mod on_this_day_tests;
+#[cfg(test)]
+mod reaction_tests;
 #[cfg(test)]
 mod test_app;
 #[cfg(test)]
@@ -80,7 +86,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/albums/{member_id}/subscription",
             patch(moments::toggle_album_subscription),
         )
-        // Moments & uploads
+        // Moments
         .route(
             "/api/moments",
             get(moments::list_moments).post(moments::commit_moment),
@@ -89,6 +95,16 @@ pub fn build_router(state: AppState) -> Router {
             "/api/moments/{id}",
             patch(edits::update_moment).delete(deletes::delete_moment),
         )
+        .route("/api/on-this-day", get(on_this_day::get_on_this_day))
+        // Hearts & comments
+        .route("/api/reactions", get(reactions::list_reactions))
+        .route(
+            "/api/moments/{id}/heart",
+            put(reactions::give_heart).delete(reactions::take_back_heart),
+        )
+        .route("/api/moments/{id}/comments", post(reactions::add_comment))
+        .route("/api/comments/{id}", delete(reactions::delete_comment))
+        // Uploads
         .route("/api/uploads/init", post(moments::init_upload))
         .route(
             "/api/uploads/{id}/content",

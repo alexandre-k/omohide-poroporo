@@ -10,6 +10,7 @@ import { MemberAlbumsScreen } from './components/MemberAlbumsScreen';
 import { NotificationsScreen } from './components/NotificationsScreen';
 import { SaveOriginalModal } from './components/SaveOriginalModal';
 import { ShareSheetModal } from './components/ShareSheetModal';
+import { OnThisDaySection } from './components/OnThisDaySection';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { albumDeletion, momentsDeletion } from './deletion';
@@ -57,6 +58,8 @@ export default function App() {
   const [editing, setEditing] = useState<MomentItem | null>(null);
   const [saving, setSaving] = useState<MomentItem | null>(null);
   const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
+  // The photos from past years load on their own, so an edit or a delete has them load again.
+  const [memoriesVersion, setMemoriesVersion] = useState(0);
 
   // The server lists them by when they were posted. An edited date moves one to its own day.
   const moments = useMemo(
@@ -216,8 +219,9 @@ export default function App() {
     items: MomentItem[],
     index: number,
     titleOverride?: string,
+    showComments?: boolean,
   ) => {
-    setLightboxPayload({ items, index, titleOverride });
+    setLightboxPayload({ items, index, titleOverride, showComments });
   };
 
   const handleMomentCreated = (newMoment: MomentItem, notifySubscribers: boolean) => {
@@ -258,6 +262,7 @@ export default function App() {
     const replace = (items: MomentItem[]) => items.map((m) => (m.id === saved.id ? saved : m));
     setMoments(replace);
     setLightboxPayload((prev) => prev && { ...prev, items: replace(prev.items) });
+    setMemoriesVersion((v) => v + 1);
     if (change.people) {
       refreshCounts();
       void api.getNotifications().then(setNotifications).catch(() => undefined);
@@ -267,6 +272,7 @@ export default function App() {
   const handleMomentDeleted = (id: string) => {
     setMoments((prev) => prev.filter((m) => m.id !== id));
     setNotifications((prev) => prev.filter((n) => n.momentId !== id));
+    setMemoriesVersion((v) => v + 1);
     setLightboxPayload((prev) => {
       if (!prev) return null;
       const items = prev.items.filter((m) => m.id !== id);
@@ -298,10 +304,11 @@ export default function App() {
   const handleRequestDeleteAlbum = async (member: FamilyMember) => {
     const preview = await api.getAlbumDeletion(member.id);
     setDeleteRequest(
-      albumDeletion(member, preview, family?.storesInDrive ?? false, () =>
+      albumDeletion(member, preview, family?.storesInDrive ?? false, () => {
+        setMemoriesVersion((v) => v + 1);
         // Deleted either way; at worst the page shows it only after a reload.
-        loadAppData().catch(() => undefined),
-      ),
+        return loadAppData().catch(() => undefined);
+      }),
     );
   };
 
@@ -324,7 +331,11 @@ export default function App() {
     if (notif.momentId) {
       const idx = moments.findIndex((m) => m.id === notif.momentId);
       if (idx >= 0) {
-        setLightboxPayload({ items: moments, index: idx });
+        setLightboxPayload({
+          items: moments,
+          index: idx,
+          showComments: notif.kind === 'comment',
+        });
       }
     }
   };
@@ -346,6 +357,21 @@ export default function App() {
           sub.id === subscriberId ? { ...sub, enabled: current.enabled } : sub,
         ),
       );
+    }
+  };
+
+  const handleToggleMemories = async (subscriberId: string) => {
+    const current = subscribers.find((s) => s.id === subscriberId);
+    if (!current) return;
+    const setMemories = (notifyMemories: boolean) =>
+      setSubscribers((prev) =>
+        prev.map((sub) => (sub.id === subscriberId ? { ...sub, notifyMemories } : sub)),
+      );
+    setMemories(!current.notifyMemories);
+    try {
+      await api.updateSubscriber(subscriberId, { notify_memories: !current.notifyMemories });
+    } catch {
+      setMemories(current.notifyMemories);
     }
   };
 
@@ -441,6 +467,10 @@ export default function App() {
           ) : undefined
         }
       >
+        {screen === 'timeline' && selectedPeopleFilter.length === 0 && (
+          <OnThisDaySection key={memoriesVersion} onOpenLightbox={handleOpenLightbox} />
+        )}
+
         {screen === 'timeline' && (
           <TimelineScreen
             moments={moments}
@@ -451,6 +481,9 @@ export default function App() {
             onDismissToast={() => setToastBanner(null)}
             onOpenMemberAlbum={handleOpenMemberAlbum}
             onOpenLightbox={handleOpenLightbox}
+            onOpenComments={(items, index) =>
+              handleOpenLightbox(items, index, undefined, true)
+            }
             onShareMoments={(items) => void handleShareMoments(items)}
             onSaveMoment={handleSaveOriginal}
             onEditMoment={setEditing}
@@ -497,6 +530,7 @@ export default function App() {
             onNotificationDeleted={(id) =>
               setNotifications((prev) => prev.filter((n) => n.id !== id))
             }
+            onToggleMemories={(id) => void handleToggleMemories(id)}
             onLogout={() => void handleLogout()}
           />
         )}
@@ -512,19 +546,15 @@ export default function App() {
         onClose={() => setLightboxPayload(null)}
         onIndexChange={(nextIndex) =>
           setLightboxPayload((prev) =>
-            prev ? { ...prev, index: nextIndex } : null,
+            prev ? { ...prev, index: nextIndex, showComments: false } : null,
           )
         }
         onShareMoment={(moment) => void handleShareMoments([moment])}
         onSaveMoment={handleSaveOriginal}
         onEditMoment={setEditing}
         onDeleteMoment={(moment) => handleRequestDeleteMoments([moment])}
-        covered={
-          sharePayload !== null || saving !== null || editing !== null || deleteRequest !== null
-        }
       />
 
-      {/* These open from the full-screen view too, so they come after it. */}
       {saving && <SaveOriginalModal moment={saving} onClose={() => setSaving(null)} />}
 
       {editing && (

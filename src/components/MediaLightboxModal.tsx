@@ -1,8 +1,10 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import type { LightboxPayload, MomentItem } from '../types';
 import { Icon } from './Icon';
+import { LightboxReactions } from './LightboxReactions';
 import { MomentMenu } from './MomentMenu';
 import { SafeImage } from './SafeImage';
+import { isTopDialogOpen } from './TopDialog';
 
 interface MediaLightboxModalProps {
   payload: LightboxPayload | null;
@@ -12,8 +14,6 @@ interface MediaLightboxModalProps {
   onSaveMoment: (moment: MomentItem) => void;
   onEditMoment: (moment: MomentItem) => void;
   onDeleteMoment: (moment: MomentItem) => void;
-  /** Another dialog is open on top: it gets the keys, and a playing video pauses. */
-  covered: boolean;
 }
 
 export function MediaLightboxModal({
@@ -24,16 +24,15 @@ export function MediaLightboxModal({
   onSaveMoment,
   onEditMoment,
   onDeleteMoment,
-  covered,
 }: MediaLightboxModalProps) {
   const items = payload?.items ?? [];
   const currentIndex = payload?.index ?? 0;
   const activeItem = items[currentIndex] ?? null;
-  const videoRef = useRef<HTMLVideoElement | null>(null);
 
   useEffect(() => {
-    if (!payload || items.length === 0 || covered) return;
+    if (!payload || items.length === 0) return;
     const handleKey = (e: KeyboardEvent) => {
+      if (isTopDialogOpen()) return;
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowLeft') {
@@ -44,11 +43,7 @@ export function MediaLightboxModal({
     };
     window.addEventListener('keydown', handleKey);
     return () => window.removeEventListener('keydown', handleKey);
-  }, [payload, items.length, currentIndex, onClose, onIndexChange, covered]);
-
-  useEffect(() => {
-    if (covered) videoRef.current?.pause();
-  }, [covered]);
+  }, [payload, items.length, currentIndex, onClose, onIndexChange]);
 
   if (!payload || !activeItem) return null;
 
@@ -112,22 +107,21 @@ export function MediaLightboxModal({
       </header>
 
       {/* Center Media Stage */}
-      <div className="relative flex-1 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
         {activeItem.type === 'video' ? (
           <video
             key={activeItem.id}
-            ref={videoRef}
             src={activeItem.mediaUrl}
             poster={activeItem.imageUrl}
             controls
             playsInline
-            className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md bg-black"
+            className="max-h-full max-w-full lg:max-w-4xl w-full object-contain rounded-md bg-black"
           />
         ) : (
           <SafeImage
             src={activeItem.mediaUrl}
             alt={activeItem.title}
-            className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md"
+            className="max-h-full max-w-full lg:max-w-4xl w-full object-contain rounded-md"
           />
         )}
       </div>
@@ -138,6 +132,12 @@ export function MediaLightboxModal({
           <p className="font-body text-body-md text-light-inverse-on-surface text-pretty text-center sm:text-left">
             {activeItem.caption}
           </p>
+
+          <LightboxReactions
+            key={activeItem.id}
+            momentId={activeItem.id}
+            startWithComments={payload.showComments}
+          />
 
           <div className="flex items-center justify-between gap-gutter-md">
             <button
