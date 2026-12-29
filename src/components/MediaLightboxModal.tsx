@@ -3,6 +3,7 @@ import type { LightboxPayload, MomentItem } from '../types';
 import { Icon } from './Icon';
 import { LightboxReactions } from './LightboxReactions';
 import { SafeImage } from './SafeImage';
+import { isTopDialogOpen } from './TopDialog';
 
 interface MediaLightboxModalProps {
   payload: LightboxPayload | null;
@@ -24,6 +25,7 @@ export function MediaLightboxModal({
   useEffect(() => {
     if (!payload || items.length === 0) return;
     const handleKey = (e: KeyboardEvent) => {
+      if (isTopDialogOpen()) return;
       if (e.key === 'Escape') {
         onClose();
       } else if (e.key === 'ArrowLeft') {
