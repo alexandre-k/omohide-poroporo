@@ -46,7 +46,7 @@ export function LoadMore({ pages, onLoadMore }: LoadMoreProps) {
         <button
           type="button"
           onClick={onLoadMore}
-          className="px-gutter-lg py-gutter-xs rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant font-label text-label-md hover:border-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+          className="h-11 px-gutter-xl rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant font-label text-label-md hover:border-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
         >
           {status === 'failed' ? 'もう一度読み込む' : 'もっと見る'}
         </button>
