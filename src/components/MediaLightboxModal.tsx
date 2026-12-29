@@ -1,6 +1,8 @@
 import { useEffect } from 'react';
 import type { LightboxPayload, MomentItem } from '../types';
 import { Icon } from './Icon';
+import { LightboxReactions } from './LightboxReactions';
+import { MomentMenu } from './MomentMenu';
 import { SafeImage } from './SafeImage';
 import { isTopDialogOpen } from './TopDialog';
 
@@ -9,6 +11,9 @@ interface MediaLightboxModalProps {
   onClose: () => void;
   onIndexChange: (nextIndex: number) => void;
   onShareMoment: (moment: MomentItem) => void;
+  onSaveMoment: (moment: MomentItem) => void;
+  onEditMoment: (moment: MomentItem) => void;
+  onDeleteMoment: (moment: MomentItem) => void;
 }
 
 export function MediaLightboxModal({
@@ -16,6 +21,9 @@ export function MediaLightboxModal({
   onClose,
   onIndexChange,
   onShareMoment,
+  onSaveMoment,
+  onEditMoment,
+  onDeleteMoment,
 }: MediaLightboxModalProps) {
   const items = payload?.items ?? [];
   const currentIndex = payload?.index ?? 0;
@@ -55,7 +63,7 @@ export function MediaLightboxModal({
       className="fixed inset-0 z-50 bg-light-inverse-surface text-light-inverse-on-surface flex flex-col justify-between"
     >
       {/* Top Bar */}
-      <header className="flex items-center justify-between gap-gutter-md px-page-margin py-gutter-md bg-light-inverse-surface/95 border-b border-light-inverse-on-surface/15">
+      <header className="relative z-10 flex items-center justify-between gap-gutter-md px-page-margin py-gutter-md bg-light-inverse-surface/95 border-b border-light-inverse-on-surface/15">
         <button
           type="button"
           onClick={onClose}
@@ -77,18 +85,29 @@ export function MediaLightboxModal({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => onShareMoment(activeItem)}
-          aria-label="この思い出を共有"
-          className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
-        >
-          <Icon name="ios_share" size={20} />
-        </button>
+        <div className="flex items-center gap-gutter-xs shrink-0">
+          <button
+            type="button"
+            onClick={() => onShareMoment(activeItem)}
+            aria-label="この思い出を共有"
+            className="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+          >
+            <Icon name="ios_share" size={20} />
+          </button>
+          <MomentMenu
+            key={activeItem.id}
+            moment={activeItem}
+            onSave={() => onSaveMoment(activeItem)}
+            onEdit={() => onEditMoment(activeItem)}
+            onDelete={() => onDeleteMoment(activeItem)}
+            buttonClassName="inline-flex items-center justify-center w-10 h-10 rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary"
+            iconSize={22}
+          />
+        </div>
       </header>
 
       {/* Center Media Stage */}
-      <div className="relative flex-1 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
+      <div className="relative flex-1 min-h-0 flex items-center justify-center px-gutter-md py-gutter-md overflow-hidden">
         {activeItem.type === 'video' ? (
           <video
             key={activeItem.id}
@@ -96,13 +115,13 @@ export function MediaLightboxModal({
             poster={activeItem.imageUrl}
             controls
             playsInline
-            className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md bg-black"
+            className="max-h-full max-w-full lg:max-w-4xl w-full object-contain rounded-md bg-black"
           />
         ) : (
           <SafeImage
             src={activeItem.mediaUrl}
             alt={activeItem.title}
-            className="max-h-[66vh] max-w-full lg:max-w-4xl w-full object-contain rounded-md"
+            className="max-h-full max-w-full lg:max-w-4xl w-full object-contain rounded-md"
           />
         )}
       </div>
@@ -113,6 +132,12 @@ export function MediaLightboxModal({
           <p className="font-body text-body-md text-light-inverse-on-surface text-pretty text-center sm:text-left">
             {activeItem.caption}
           </p>
+
+          <LightboxReactions
+            key={activeItem.id}
+            momentId={activeItem.id}
+            startWithComments={payload.showComments}
+          />
 
           <div className="flex items-center justify-between gap-gutter-md">
             <button

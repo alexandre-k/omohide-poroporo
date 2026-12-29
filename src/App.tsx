@@ -1,17 +1,22 @@
-import { useCallback, useEffect, useState } from 'react';
-import { api, mapFamily, type NotificationChannels } from './api/client';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { api, mapFamily, type MomentChange, type NotificationChannels } from './api/client';
 import { AppShell } from './components/AppShell';
+import { ConfirmDeleteModal } from './components/ConfirmDeleteModal';
+import { EditMomentModal } from './components/EditMomentModal';
 import { Icon } from './components/Icon';
 import { LoginScreen } from './components/LoginScreen';
 import { MediaLightboxModal } from './components/MediaLightboxModal';
 import { MemberAlbumsScreen } from './components/MemberAlbumsScreen';
 import { NotificationsScreen } from './components/NotificationsScreen';
+import { SaveOriginalModal } from './components/SaveOriginalModal';
 import { ShareSheetModal } from './components/ShareSheetModal';
 import { OnThisDaySection } from './components/OnThisDaySection';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
+import { albumDeletion, momentsDeletion } from './deletion';
 import { FamilyProvider } from './family';
 import type {
+  DeleteRequest,
   Family,
   FamilyMember,
   LightboxPayload,
@@ -23,6 +28,7 @@ import type {
   SubscriberDevice,
   ToastBanner,
 } from './types';
+import { download, needsShareSheet } from './utils/saveOriginal';
 
 export default function App() {
   const [authLoading, setAuthLoading] = useState(true);
@@ -37,8 +43,9 @@ export default function App() {
 
   const [screen, setScreen] = useState<ScreenId>('timeline');
   const [currentUserId, setCurrentUserId] = useState<MemberId | null>(null);
+  const [isOwner, setIsOwner] = useState(false);
   const [family, setFamily] = useState<Family | null>(null);
-  const [moments, setMoments] = useState<MomentItem[]>([]);
+  const [postedMoments, setMoments] = useState<MomentItem[]>([]);
   const [notifications, setNotifications] = useState<NotificationItem[]>([]);
   const [subscribers, setSubscribers] = useState<SubscriberDevice[]>([]);
   const [subscribedAlbumIds, setSubscribedAlbumIds] = useState<MemberId[]>([]);
@@ -48,6 +55,20 @@ export default function App() {
   const [toastBanner, setToastBanner] = useState<ToastBanner | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareSheetPayload | null>(null);
   const [lightboxPayload, setLightboxPayload] = useState<LightboxPayload | null>(null);
+  const [editing, setEditing] = useState<MomentItem | null>(null);
+  const [saving, setSaving] = useState<MomentItem | null>(null);
+  const [deleteRequest, setDeleteRequest] = useState<DeleteRequest | null>(null);
+  // The photos from past years load on their own, so an edit or a delete has them load again.
+  const [memoriesVersion, setMemoriesVersion] = useState(0);
+
+  // The server lists them by when they were posted. An edited date moves one to its own day.
+  const moments = useMemo(
+    () =>
+      [...postedMoments].sort(
+        (a, b) => b.capturedAt - a.capturedAt || b.createdAt - a.createdAt,
+      ),
+    [postedMoments],
+  );
 
   const loadAppData = useCallback(async () => {
     const [loadedFamily, loadedMoments, loadedNotifs, loadedSubs] = await Promise.all([
@@ -80,6 +101,7 @@ export default function App() {
       if (me.authenticated && me.member && !me.needs_onboarding) {
         setNeedsOnboarding(false);
         setCurrentUserId(me.member.id);
+        setIsOwner(me.member.role === 'owner');
         await loadAppData();
         setAuthenticated(true);
         setScreen('timeline');
@@ -103,6 +125,7 @@ export default function App() {
     void bootstrap();
   }, [bootstrap]);
 
+  const me = useMemo(() => ({ id: currentUserId ?? '', isOwner }), [currentUserId, isOwner]);
   const currentUser = family?.members.find((m) => m.id === currentUserId);
   const unreadCount = notifications.filter((n) => n.unread).length;
   const activeSubscriberCount = subscribers.filter((s) => s.enabled).length;
@@ -196,8 +219,9 @@ export default function App() {
     items: MomentItem[],
     index: number,
     titleOverride?: string,
+    showComments?: boolean,
   ) => {
-    setLightboxPayload({ items, index, titleOverride });
+    setLightboxPayload({ items, index, titleOverride, showComments });
   };
 
   const handleMomentCreated = (newMoment: MomentItem, notifySubscribers: boolean) => {
@@ -221,6 +245,73 @@ export default function App() {
     }
   };
 
+  const refreshCounts = () => {
+    void api
+      .getFamily()
+      .then((loaded) => setFamily(mapFamily(loaded)))
+      .catch(() => undefined);
+  };
+
+  const handleSaveOriginal = (moment: MomentItem) => {
+    if (needsShareSheet()) setSaving(moment);
+    else download(moment);
+  };
+
+  const handleSaveMoment = async (moment: MomentItem, change: MomentChange) => {
+    const saved = await api.updateMoment(moment.id, change);
+    const replace = (items: MomentItem[]) => items.map((m) => (m.id === saved.id ? saved : m));
+    setMoments(replace);
+    setLightboxPayload((prev) => prev && { ...prev, items: replace(prev.items) });
+    setMemoriesVersion((v) => v + 1);
+    if (change.people) {
+      refreshCounts();
+      void api.getNotifications().then(setNotifications).catch(() => undefined);
+    }
+  };
+
+  const handleMomentDeleted = (id: string) => {
+    setMoments((prev) => prev.filter((m) => m.id !== id));
+    setNotifications((prev) => prev.filter((n) => n.momentId !== id));
+    setMemoriesVersion((v) => v + 1);
+    setLightboxPayload((prev) => {
+      if (!prev) return null;
+      const items = prev.items.filter((m) => m.id !== id);
+      if (items.length === 0) return null;
+      return { ...prev, items, index: Math.min(prev.index, items.length - 1) };
+    });
+    refreshCounts();
+  };
+
+  const handleRequestDeleteMoments = (items: MomentItem[]) => {
+    if (!family) return;
+    const mine = items.filter((m) => isOwner || m.authorId === currentUserId);
+    if (mine.length === 0) return;
+    const albumNames = family.members
+      .filter((member) => mine.some((m) => m.people.includes(member.id)))
+      .map((member) => member.shortName);
+    setDeleteRequest(
+      momentsDeletion(
+        mine,
+        items.length - mine.length,
+        albumNames,
+        family.storesInDrive,
+        handleMomentDeleted,
+      ),
+    );
+  };
+
+  /** Asks the server what would go, because the timeline here may not hold the whole album. */
+  const handleRequestDeleteAlbum = async (member: FamilyMember) => {
+    const preview = await api.getAlbumDeletion(member.id);
+    setDeleteRequest(
+      albumDeletion(member, preview, family?.storesInDrive ?? false, () => {
+        setMemoriesVersion((v) => v + 1);
+        // Deleted either way; at worst the page shows it only after a reload.
+        return loadAppData().catch(() => undefined);
+      }),
+    );
+  };
+
   const handleMarkAllRead = async () => {
     setNotifications((prev) => prev.map((n) => ({ ...n, unread: false })));
     try {
@@ -240,7 +331,11 @@ export default function App() {
     if (notif.momentId) {
       const idx = moments.findIndex((m) => m.id === notif.momentId);
       if (idx >= 0) {
-        setLightboxPayload({ items: moments, index: idx });
+        setLightboxPayload({
+          items: moments,
+          index: idx,
+          showComments: notif.kind === 'comment',
+        });
       }
     }
   };
@@ -298,6 +393,7 @@ export default function App() {
     setNeedsOnboarding(false);
     setFamily(null);
     setCurrentUserId(null);
+    setIsOwner(false);
     setMoments([]);
     setNotifications([]);
     setSubscribers([]);
@@ -351,7 +447,7 @@ export default function App() {
   );
 
   return (
-    <FamilyProvider family={family}>
+    <FamilyProvider family={family} me={me}>
       <AppShell
         activeScreen={screen === 'login' ? 'timeline' : screen}
         currentUser={currentUser}
@@ -372,7 +468,7 @@ export default function App() {
         }
       >
         {screen === 'timeline' && selectedPeopleFilter.length === 0 && (
-          <OnThisDaySection onOpenLightbox={handleOpenLightbox} />
+          <OnThisDaySection key={memoriesVersion} onOpenLightbox={handleOpenLightbox} />
         )}
 
         {screen === 'timeline' && (
@@ -385,7 +481,13 @@ export default function App() {
             onDismissToast={() => setToastBanner(null)}
             onOpenMemberAlbum={handleOpenMemberAlbum}
             onOpenLightbox={handleOpenLightbox}
+            onOpenComments={(items, index) =>
+              handleOpenLightbox(items, index, undefined, true)
+            }
             onShareMoments={(items) => void handleShareMoments(items)}
+            onSaveMoment={handleSaveOriginal}
+            onEditMoment={setEditing}
+            onDeleteMoments={handleRequestDeleteMoments}
           />
         )}
 
@@ -399,6 +501,8 @@ export default function App() {
             onShareAlbum={(member) => void handleShareAlbum(member)}
             onShareMoments={(items) => void handleShareMoments(items)}
             onOpenLightbox={handleOpenLightbox}
+            onDeleteMoments={handleRequestDeleteMoments}
+            onDeleteAlbum={handleRequestDeleteAlbum}
           />
         )}
 
@@ -422,6 +526,10 @@ export default function App() {
             onMarkAllRead={() => void handleMarkAllRead()}
             onOpenNotification={handleOpenNotification}
             onToggleSubscriber={(id) => void handleToggleSubscriber(id)}
+            onRequestDelete={setDeleteRequest}
+            onNotificationDeleted={(id) =>
+              setNotifications((prev) => prev.filter((n) => n.id !== id))
+            }
             onToggleMemories={(id) => void handleToggleMemories(id)}
             onLogout={() => void handleLogout()}
           />
@@ -438,11 +546,28 @@ export default function App() {
         onClose={() => setLightboxPayload(null)}
         onIndexChange={(nextIndex) =>
           setLightboxPayload((prev) =>
-            prev ? { ...prev, index: nextIndex } : null,
+            prev ? { ...prev, index: nextIndex, showComments: false } : null,
           )
         }
         onShareMoment={(moment) => void handleShareMoments([moment])}
+        onSaveMoment={handleSaveOriginal}
+        onEditMoment={setEditing}
+        onDeleteMoment={(moment) => handleRequestDeleteMoments([moment])}
       />
+
+      {saving && <SaveOriginalModal moment={saving} onClose={() => setSaving(null)} />}
+
+      {editing && (
+        <EditMomentModal
+          moment={editing}
+          onSave={(change) => handleSaveMoment(editing, change)}
+          onClose={() => setEditing(null)}
+        />
+      )}
+
+      {deleteRequest && (
+        <ConfirmDeleteModal request={deleteRequest} onClose={() => setDeleteRequest(null)} />
+      )}
     </FamilyProvider>
   );
 }

@@ -1,7 +1,10 @@
 import { useMemo, useState } from 'react';
 import { useFamily } from '../family';
 import type { MemberId, MomentItem, ToastBanner } from '../types';
+import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
+import { MomentMenu } from './MomentMenu';
+import { ReactionButtons } from './ReactionButtons';
 import { SafeImage } from './SafeImage';
 
 interface TimelineFilterStripProps {
@@ -90,7 +93,11 @@ interface TimelineScreenProps {
   onDismissToast: () => void;
   onOpenMemberAlbum: (memberId: MemberId) => void;
   onOpenLightbox: (items: MomentItem[], index: number) => void;
+  onOpenComments: (items: MomentItem[], index: number) => void;
   onShareMoments: (items: MomentItem[]) => void;
+  onSaveMoment: (moment: MomentItem) => void;
+  onEditMoment: (moment: MomentItem) => void;
+  onDeleteMoments: (items: MomentItem[]) => void;
 }
 
 export function TimelineScreen({
@@ -102,11 +109,17 @@ export function TimelineScreen({
   onDismissToast,
   onOpenMemberAlbum,
   onOpenLightbox,
+  onOpenComments,
   onShareMoments,
+  onSaveMoment,
+  onEditMoment,
+  onDeleteMoments,
 }: TimelineScreenProps) {
-  const { byId } = useFamily();
+  const { byId, canChange } = useFamily();
   const [selectMode, setSelectMode] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [chosenIds, setSelectedIds] = useState<string[]>([]);
+  // What was deleted meanwhile is not selected any more.
+  const selectedIds = chosenIds.filter((id) => moments.some((m) => m.id === id));
 
   const filteredMoments = useMemo(() => {
     if (selectedPeople.length === 0) return moments;
@@ -144,7 +157,7 @@ export function TimelineScreen({
   const toggleMomentSelection = (id: string) => {
     setSelectedIds((prev) => {
       if (prev.includes(id)) return prev.filter((item) => item !== id);
-      if (prev.length >= 5) return prev;
+      if (selectedIds.length >= 5) return prev;
       return [...prev, id];
     });
   };
@@ -153,6 +166,10 @@ export function TimelineScreen({
     const items = filteredMoments.filter((m) => selectedIds.includes(m.id));
     if (items.length > 0) onShareMoments(items);
   };
+
+  const selectedItems = moments.filter((m) => selectedIds.includes(m.id));
+  const canDeleteSelected = selectedItems.some((m) => canChange(m.authorId));
+  const handleDeleteSelected = () => onDeleteMoments(selectedItems);
 
   const filterNames = selectedPeople.map((p) => byId.get(p)?.shortName).join('・');
 
@@ -222,9 +239,13 @@ export function TimelineScreen({
       {/* Empty State */}
       {groupedDays.length === 0 ? (
         <section className="bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-xl text-center flex flex-col items-center gap-gutter-md">
-          <div className="w-12 h-12 rounded-full bg-light-surface-container-low text-light-primary flex items-center justify-center">
-            <Icon name="photo_library" size={24} />
-          </div>
+          {moments.length === 0 ? (
+            <FamilyPrints arrangement="trio" className="w-60" />
+          ) : (
+            <div className="w-12 h-12 rounded-full bg-light-surface-container-low text-light-primary flex items-center justify-center">
+              <Icon name="photo_library" size={24} />
+            </div>
+          )}
           <div className="flex flex-col gap-gutter-xs">
             <h2 className="font-headline text-headline-sm text-light-on-surface">
               {moments.length === 0
@@ -327,14 +348,24 @@ export function TimelineScreen({
                         ))}
 
                         {!selectMode ? (
-                          <button
-                            type="button"
-                            onClick={() => onShareMoments([moment])}
-                            aria-label="この思い出を共有"
-                            className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
-                          >
-                            <Icon name="ios_share" size={16} />
-                          </button>
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => onShareMoments([moment])}
+                              aria-label="この思い出を共有"
+                              className="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                            >
+                              <Icon name="ios_share" size={16} />
+                            </button>
+                            <MomentMenu
+                              moment={moment}
+                              onSave={() => onSaveMoment(moment)}
+                              onEdit={() => onEditMoment(moment)}
+                              onDelete={() => onDeleteMoments([moment])}
+                              buttonClassName="inline-flex items-center justify-center w-8 h-8 rounded-full bg-light-surface-container-low text-light-on-surface-variant border border-light-outline-variant hover:border-light-primary hover:text-light-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary"
+                              iconSize={18}
+                            />
+                          </>
                         ) : (
                           <button
                             type="button"
@@ -391,6 +422,11 @@ export function TimelineScreen({
                     <p className="font-body text-body-md text-light-on-surface text-pretty">
                       {moment.caption}
                     </p>
+
+                    <ReactionButtons
+                      momentId={moment.id}
+                      onOpenComments={() => onOpenComments(filteredMoments, flatIndex)}
+                    />
                   </article>
                 );
               })}
@@ -403,16 +439,28 @@ export function TimelineScreen({
       {selectMode && selectedIds.length > 0 && (
         <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full px-gutter-lg py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
           <span className="font-label text-label-md tabular-nums whitespace-nowrap">
-            {selectedIds.length}枚選択中（最大5枚）
+            {selectedIds.length}/5件を選択中
           </span>
-          <button
-            type="button"
-            onClick={handleShareSelected}
-            className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
-          >
-            <Icon name="ios_share" size={16} />
-            <span>共有</span>
-          </button>
+          <div className="flex items-center gap-gutter-sm">
+            {canDeleteSelected && (
+              <button
+                type="button"
+                onClick={handleDeleteSelected}
+                className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-inverse-on-surface/15 text-light-inverse-on-surface font-label text-label-md hover:bg-light-inverse-on-surface/25 transition-colors whitespace-nowrap"
+              >
+                <Icon name="delete" size={16} />
+                <span>削除</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={handleShareSelected}
+              className="inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-primary text-light-on-primary font-label text-label-md hover:bg-light-primary-container transition-colors whitespace-nowrap"
+            >
+              <Icon name="ios_share" size={16} />
+              <span>共有</span>
+            </button>
+          </div>
         </div>
       )}
     </div>

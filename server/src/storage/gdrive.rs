@@ -284,6 +284,18 @@ impl GDriveStorage {
         Ok(())
     }
 
+    /// Moves a file to Drive's trash. Its owner can get it back there for 30 days.
+    pub(super) async fn trash_file(&self, id: &str) -> Result<(), AppError> {
+        let req = self
+            .http
+            .patch(format!("{}/{id}", self.files_url()))
+            .query(&[("fields", "id")])
+            .json(&serde_json::json!({ "trashed": true }));
+        // None: it is not there, so there is nothing to do.
+        self.request("move to the trash", req).await?;
+        Ok(())
+    }
+
     /// The Drive id for an upload, and whether it was given out before.
     pub(super) async fn id_for_upload(&self, object_key: &str) -> Result<(String, bool), AppError> {
         let known: Option<String> =
@@ -455,6 +467,7 @@ impl StorageProvider for GDriveStorage {
         object_key: &str,
         mime_type: &str,
         range_header: Option<&str>,
+        save_as: Option<&str>,
     ) -> Result<Response, AppError> {
         let token = self.access_token().await?;
         let url = format!("{}/{object_key}?alt=media", self.files_url());
@@ -490,6 +503,10 @@ impl StorageProvider for GDriveStorage {
         builder = builder.header(header::CONTENT_TYPE, content_type);
         builder = builder.header(header::ACCEPT_RANGES, "bytes");
         builder = builder.header(header::CACHE_CONTROL, "private, max-age=86400");
+
+        if let Some(name) = save_as {
+            builder = builder.header(header::CONTENT_DISPOSITION, super::attachment(name));
+        }
 
         for hdr in [header::CONTENT_LENGTH, header::CONTENT_RANGE, header::ETAG] {
             if let Some(val) = upstream.headers().get(&hdr) {

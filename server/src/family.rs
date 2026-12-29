@@ -7,7 +7,7 @@ use anyhow::{Result, bail};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FamilyRole {
-    /// Can log in, and can delete anyone's moments.
+    /// Can log in, and can edit and delete what anyone made.
     Owner,
     /// Can log in.
     Member,

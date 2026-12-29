@@ -7,16 +7,23 @@ use serde::{Deserialize, Serialize};
 
 use crate::{auth::session::AuthMember, error::AppError, state::AppState};
 
-#[derive(Debug, Serialize)]
+#[derive(Debug, Serialize, sqlx::FromRow)]
 pub struct NotificationDto {
     pub id: String,
+    /// "added", "comment" or "hearts"
+    pub kind: String,
     pub moment_id: Option<String>,
     pub author_name: String,
     pub author_avatar: String,
     pub target_label: String,
     pub media_label: String,
     pub thumbnail_url: String,
+    /// What the comment says.
+    pub comment: Option<String>,
+    /// How many gave a heart besides the author, who was the last.
+    pub other_hearts: i64,
     pub unread: bool,
+    pub can_delete: bool,
     pub created_at: i64,
 }
 
@@ -41,19 +48,6 @@ pub struct UpdateSubscriberRequest {
     pub notify_memories: Option<bool>,
 }
 
-/// id, moment id, author name, author avatar, target, media, thumbnail, created at, read at
-type NotificationRow = (
-    String,
-    Option<String>,
-    String,
-    String,
-    String,
-    String,
-    String,
-    i64,
-    Option<i64>,
-);
-
 /// id, name, role label, avatar, then the switches: all, LINE, ntfy, "on this day"
 type SubscriberRow = (String, String, String, String, i64, i64, i64, i64);
 
@@ -61,47 +55,26 @@ pub async fn list_notifications(
     State(state): State<AppState>,
     auth: AuthMember,
 ) -> Result<Json<Vec<NotificationDto>>, AppError> {
-    let rows: Vec<NotificationRow> =
-        sqlx::query_as(
-            "SELECT n.id, n.moment_id, m.full_name, m.avatar_url, n.target_label, n.media_label, n.thumbnail_url, n.created_at, nr.read_at
-             FROM notifications n
-             JOIN members m ON m.id = n.author_id
-             LEFT JOIN notification_reads nr ON nr.notification_id = n.id AND nr.member_id = ?
-             ORDER BY n.created_at DESC
-             LIMIT 100",
-        )
-        .bind(&auth.member.id)
-        .fetch_all(&state.db)
-        .await?;
-
-    let items = rows
-        .into_iter()
-        .map(
-            |(
-                id,
-                moment_id,
-                author_name,
-                author_avatar,
-                target_label,
-                media_label,
-                thumbnail_url,
-                created_at,
-                read_at,
-            )| {
-                NotificationDto {
-                    id,
-                    moment_id,
-                    author_name,
-                    author_avatar,
-                    target_label,
-                    media_label,
-                    thumbnail_url,
-                    unread: read_at.is_none(),
-                    created_at,
-                }
-            },
-        )
-        .collect();
+    let items = sqlx::query_as::<_, NotificationDto>(
+        "SELECT n.id, n.kind, n.moment_id, m.full_name AS author_name, m.avatar_url AS author_avatar,
+                n.target_label, n.media_label, n.thumbnail_url, c.body AS comment,
+                (SELECT COUNT(*) FROM hearts h
+                 WHERE n.kind = 'hearts' AND h.moment_id = n.moment_id
+                   AND h.member_id NOT IN (n.author_id, n.recipient_id)) AS other_hearts,
+                nr.read_at IS NULL AS unread,
+                (n.recipient_id IS NOT NULL OR n.author_id = ?1 OR ?2) AS can_delete, n.created_at
+         FROM notifications n
+         JOIN members m ON m.id = n.author_id
+         LEFT JOIN comments c ON c.id = n.comment_id
+         LEFT JOIN notification_reads nr ON nr.notification_id = n.id AND nr.member_id = ?1
+         WHERE n.recipient_id IS NULL OR n.recipient_id = ?1
+         ORDER BY n.created_at DESC
+         LIMIT 100",
+    )
+    .bind(&auth.member.id)
+    .bind(auth.member.role == "owner")
+    .fetch_all(&state.db)
+    .await?;
 
     Ok(Json(items))
 }
