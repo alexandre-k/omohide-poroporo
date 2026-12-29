@@ -2,6 +2,7 @@ pub mod gdrive;
 mod gdrive_album;
 mod gdrive_backup;
 mod gdrive_direct;
+mod gdrive_health;
 pub mod s3;
 
 use std::{sync::Arc, time::Duration};
@@ -56,6 +57,17 @@ pub enum DirectState {
     /// The bytes from `received` on are still to be sent. The address is a secret of whoever
     /// uploads the file: with it, anyone could send it.
     Open { upload_url: String, received: u64 },
+}
+
+/// What a look at the storage service found.
+#[derive(Debug, PartialEq, Eq)]
+pub enum StorageCheck {
+    /// `free`: bytes left, None when there is no limit.
+    Works { free: Option<u64> },
+    /// It turned the server's login down, and will until someone makes a new one.
+    Refused,
+    /// No answer, or an error that may pass.
+    Unreachable,
 }
 
 #[async_trait]
@@ -124,6 +136,11 @@ pub trait StorageProvider: Send + Sync {
 
     /// Where the daily copy of the database goes. None: this backend holds no copies.
     fn backup_store(&self) -> Option<&dyn BackupStore> {
+        None
+    }
+
+    /// Asks the service whether it works. None: this backend is not checked.
+    async fn check(&self) -> Option<StorageCheck> {
         None
     }
 }

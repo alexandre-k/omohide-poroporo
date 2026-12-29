@@ -3,6 +3,7 @@ pub mod media;
 pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
+pub mod problems;
 pub mod shares;
 
 #[cfg(test)]
@@ -18,9 +19,13 @@ mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
 #[cfg(test)]
+mod problem_tests;
+#[cfg(test)]
 mod test_app;
 #[cfg(test)]
 mod test_drive;
+#[cfg(test)]
+mod test_line;
 
 use axum::{
     Json, Router,
@@ -102,6 +107,7 @@ pub fn build_router(state: AppState) -> Router {
             "/api/subscribers/{member_id}",
             patch(notifications::update_subscriber),
         )
+        .route("/api/problems", get(problems::list_problems))
         // Share links
         .route("/api/shares", post(shares::create_share))
         .route("/api/s/{token}", get(shares::resolve_share))

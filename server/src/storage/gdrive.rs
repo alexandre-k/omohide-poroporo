@@ -23,7 +23,7 @@ use crate::{
 };
 
 use super::{
-    DirectUploads, StorageProvider, UploadHint, UploadTarget, gdrive_album::Folder,
+    DirectUploads, StorageCheck, StorageProvider, UploadHint, UploadTarget, gdrive_album::Folder,
     gdrive_direct::Sessions,
 };
 
@@ -122,6 +122,10 @@ impl GDriveStorage {
 
     pub(super) fn files_url(&self) -> String {
         format!("{}/drive/v3/files", self.api_url)
+    }
+
+    pub(super) fn about_url(&self) -> String {
+        format!("{}/drive/v3/about", self.api_url)
     }
 
     fn upload_url(&self) -> String {
@@ -530,6 +534,10 @@ impl StorageProvider for GDriveStorage {
 
     fn backup_store(&self) -> Option<&dyn BackupStore> {
         Some(self)
+    }
+
+    async fn check(&self) -> Option<StorageCheck> {
+        Some(self.check_drive().await)
     }
 }
 

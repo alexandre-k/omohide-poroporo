@@ -1,88 +1,19 @@
 //! "On this day": which photos count, and what reaches a fake LINE.
 
-use std::sync::{Arc, Mutex};
-
-use axum::{
-    Json, Router,
-    body::Body,
-    extract::State,
-    http::{HeaderMap, StatusCode},
-    routing::{get, post},
-};
+use axum::{body::Body, http::StatusCode};
 use chrono::{DateTime, NaiveDate};
 use serde_json::{Value, json};
 
 use super::{
     build_router,
     test_app::{call, json_of, request, session_cookie, test_state},
+    test_line::fake_line,
 };
 use crate::{
     db,
-    notify::line_messaging::LineMessagingNotifier,
     on_this_day::{self, Outcome},
     state::AppState,
 };
-
-#[derive(Default)]
-struct FakeLine {
-    used: i64,
-    /// (retry key, recipients, text) of every message that was accepted.
-    sent: Vec<(String, Vec<String>, String)>,
-    /// Accepts the message, but the answer gets lost.
-    lose_answer: bool,
-    refuse: Option<StatusCode>,
-}
-
-type Line = Arc<Mutex<FakeLine>>;
-
-async fn multicast(
-    State(line): State<Line>,
-    headers: HeaderMap,
-    Json(body): Json<Value>,
-) -> (StatusCode, Json<Value>) {
-    let mut line = line.lock().unwrap();
-    if let Some(status) = line.refuse {
-        return (status, Json(json!({ "message": "no" })));
-    }
-    let key = headers["x-line-retry-key"].to_str().unwrap().to_string();
-    if line.sent.iter().any(|(k, _, _)| *k == key) {
-        return (
-            StatusCode::CONFLICT,
-            Json(json!({ "message": "accepted before" })),
-        );
-    }
-    let to: Vec<String> = serde_json::from_value(body["to"].clone()).unwrap();
-    let text = body["messages"][0]["text"].as_str().unwrap().to_string();
-    line.used += to.len() as i64;
-    line.sent.push((key, to, text));
-    if line.lose_answer {
-        return (StatusCode::INTERNAL_SERVER_ERROR, Json(json!({})));
-    }
-    (StatusCode::OK, Json(json!({})))
-}
-
-async fn fake_line() -> (Line, LineMessagingNotifier) {
-    let line = Line::default();
-    let router = Router::new()
-        .route("/v2/bot/message/multicast", post(multicast))
-        .route(
-            "/v2/bot/message/quota",
-            get(|| async { Json(json!({ "type": "limited", "value": 200 })) }),
-        )
-        .route(
-            "/v2/bot/message/quota/consumption",
-            get(|State(line): State<Line>| async move {
-                Json(json!({ "totalUsage": line.lock().unwrap().used }))
-            }),
-        )
-        .with_state(line.clone());
-    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-    let base = format!("http://{}", listener.local_addr().unwrap());
-    tokio::spawn(async move { axum::serve(listener, router).await.unwrap() });
-    let http = reqwest::Client::builder().no_proxy().build().unwrap();
-    let client = LineMessagingNotifier::new("token".into(), http).with_base_url(&base);
-    (line, client)
-}
 
 /// Hanako and Taro have joined with LINE.
 async fn album() -> AppState {

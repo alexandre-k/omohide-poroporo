@@ -30,6 +30,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Daily Database Backup** — With `gdrive`, a checked copy of the database goes to Google Drive every night ([details and restore](#database-backup)).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **On This Day** — A LINE message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
+- **Alerts for Owners** — When the backup, Google Drive or the server's disk stays broken, owners hear of it [once on LINE](#when-something-breaks), and again when it works.
 - **Revocable Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public.
 - **Minimal Footprint** — One container: a tiny Rust (`axum`) binary that serves the API and the built SPA, backed by SQLite (WAL mode). The SPA can also be hosted on a CDN.
 
@@ -310,6 +311,44 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 
 ---
 
+## When Something Breaks
+
+Every ten minutes the server looks for problems that nobody would notice. Owners who have joined with LINE get one message when a problem lasts, and one when it is solved. While it is there, owners also see it at the top of the album, with the same explanation. Other members see and hear nothing.
+
+| Problem | Told after | What to do |
+|---|---|---|
+| Google does not accept the token | 15 minutes | [Make a new token](#a-new-google-token) |
+| Google Drive does not answer | 3 hours | Wait if Google has an outage; otherwise look at the server's network and log |
+| Less than 5 GB left in Google Drive | 1 hour | Free some space, also in Gmail and the trash, or get more |
+| Today's [backup](#database-backup) is not in Drive | 6 hours, so 09:00 | Look for `database backup FAILED` in the log. The next try is within an hour |
+| Less than 1 GB (or a tenth) left on the disk with the database | 15 minutes | Free some space on the server |
+| LINE does not accept the access token | 15 minutes, album only | Issue a new channel access token in LINE Developers and replace `LINE_MESSAGING_CHANNEL_ACCESS_TOKEN` |
+| LINE does not answer | 3 hours, album only | Wait, or look at the server's network and log |
+| The month's LINE messages do not reach for one more post | at once, album only | Wait for the next month, or change the plan |
+| An owner has not added the album's LINE account as a friend, or blocked it | 1 hour, album only | Add it. If that does not help, the Messaging API channel and the LINE Login channel are not under the same provider |
+
+- LINE messages go out between 08:00 and 21:00 Japanese time. What is solved during the night is not mentioned. Each one counts once per owner towards the month's messages.
+- The switches under 通知 are for new photos and do not turn these messages off.
+- If LINE does not take a message, the server tries again every ten minutes without sending it twice. Restarts repeat nothing.
+- With `s3`, only the disk and LINE are checked.
+- **Not covered:** a server that is off or has no internet cannot tell anyone. That takes a check from outside, such as an uptime monitor that opens `/healthz`. The server also does not check whether every single photo is still in Drive.
+
+### A new Google token
+
+1. Make one, signed in with the Google account that holds the album:
+
+   ```bash
+   cd server
+   GDRIVE_CLIENT_ID=... GDRIVE_CLIENT_SECRET=... cargo run -- gdrive-auth
+   ```
+
+2. Put it in as `GDRIVE_REFRESH_TOKEN`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml` in `homelab-gitops`, and push.
+3. The server reads it when it starts. If the pod does not restart by itself: `kubectl -n omohide-poroporo rollout restart deploy/omohide-poroporo`.
+
+If this happens every week, the OAuth consent screen is still in *Testing*. Switch it to *In production* first.
+
+---
+
 ## Project Layout
 
 ```text
@@ -322,6 +361,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │   ├── migrations/       # Single-family SQLite schema
 │   └── src/
 │       ├── backup.rs     # Daily copy of the database
+│       ├── problems/     # Tells owners when something stays broken
 │       ├── on_this_day.rs # Daily LINE message with photos from past years
 │       ├── auth/         # LINE Login v2.1 PKCE + HttpOnly session cookies
 │       ├── family.rs     # FAMILY_MEMBERS parser
