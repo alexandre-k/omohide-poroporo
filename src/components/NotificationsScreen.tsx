@@ -2,9 +2,11 @@ import { useState } from 'react';
 import { notificationDeletion } from '../deletion';
 import { useFamily } from '../family';
 import type { DeleteRequest, FamilyMember, NotificationItem, SubscriberDevice } from '../types';
+import { EncryptionSection } from './EncryptionSection';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
 import { ShareLinksSection } from './ShareLinksSection';
+import { Switch } from './Switch';
 
 interface NotificationsScreenProps {
   currentUser: FamilyMember;
@@ -21,31 +23,6 @@ interface NotificationsScreenProps {
   onLogout: () => void;
 }
 
-interface SwitchProps {
-  checked: boolean;
-  label: string;
-  disabled?: boolean;
-  onToggle: () => void;
-}
-
-function Switch({ checked, label, disabled = false, onToggle }: SwitchProps) {
-  return (
-    <button
-      type="button"
-      role="switch"
-      aria-checked={checked}
-      aria-label={label}
-      disabled={disabled}
-      onClick={onToggle}
-      className={`w-11 h-6 rounded-full p-gutter-xs flex items-center transition-colors shrink-0 disabled:opacity-45 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary ${
-        checked ? 'bg-light-primary justify-end' : 'bg-light-outline-variant justify-start'
-      }`}
-    >
-      <span className="w-4 h-4 rounded-full bg-light-on-primary block" />
-    </button>
-  );
-}
-
 export function NotificationsScreen({
   currentUser,
   notifications,
@@ -59,7 +36,7 @@ export function NotificationsScreen({
   onToggleMemories,
   onLogout,
 }: NotificationsScreenProps) {
-  const { name: familyName } = useFamily();
+  const { name: familyName, me } = useFamily();
   const [showPopupPreview, setShowPopupPreview] = useState(true);
   const unreadCount = notifications.filter((n) => n.unread).length;
   const canNotify = channels.line_messaging || channels.ntfy;
@@ -275,6 +252,8 @@ export function NotificationsScreen({
           </section>
 
           <ShareLinksSection onRequestDelete={onRequestDelete} />
+
+          {me.isOwner && <EncryptionSection />}
 
           {/* Signed-in Account Switcher (gives mobile users direct path to Login OAuth screen) */}
           <section className="lg:hidden bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md">

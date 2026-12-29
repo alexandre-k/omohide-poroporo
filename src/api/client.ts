@@ -10,6 +10,7 @@ import type {
   Reactions,
   SubscriberDevice,
 } from '../types';
+import type { FileKey } from '../upload/encrypt';
 import { mapSlideshowItem, type SlideshowItemDto } from '../slideshow/items';
 import { formatMomentDates } from '../utils/dates';
 import type { Direction, MomentPage, MomentQuery } from '../utils/momentPages';
@@ -257,7 +258,10 @@ export interface UploadTarget {
   mode: 'proxy' | 'presigned_put' | 'direct';
   upload_url: string;
   content_type?: string;
+  /** Takes the file as it is, also when `encryption` is set. */
   fallback_url?: string;
+  /** Google gets the file encrypted. */
+  encryption?: FileKey;
 }
 
 export interface ResumeUploadResponse {
@@ -295,6 +299,25 @@ export interface Problem {
   fix: string;
   help_url: string;
 }
+
+/** Whether Google can look into the files. For owners. */
+export type Encryption =
+  /** The server has no key. */
+  | { available: false }
+  | {
+      available: true;
+      /** For new files. */
+      enabled: boolean;
+      /** Older files are being brought in line with `enabled`. */
+      converting: boolean;
+      /** Tells which key it is, and opens nothing. */
+      key: string;
+      total: number;
+      encrypted: number;
+      /** Photos and videos that are not in line with `enabled`. */
+      left: number;
+      trouble: 'space' | 'drive' | null;
+    };
 
 export interface ShareResponse {
   token: string;
@@ -427,7 +450,7 @@ export function uploadBlobWithProgress(
   blob: Blob,
   contentType: string,
   onProgress?: (sentBytes: number) => void,
-  options: { contentRange?: string; signal?: AbortSignal } = {},
+  options: { contentRange?: string; partial?: boolean; signal?: AbortSignal } = {},
 ): Promise<void> {
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
@@ -461,7 +484,8 @@ export function uploadBlobWithProgress(
       onProgress?.(blob.size);
     };
     xhr.onload = () => {
-      if (xhr.status >= 200 && xhr.status < 300) {
+      // 308 is Drive's way to say that it waits for the next part.
+      if ((xhr.status >= 200 && xhr.status < 300) || (options.partial && xhr.status === 308)) {
         clearTimeout(timer);
         resolve();
       } else {
@@ -534,6 +558,7 @@ export const api = {
     thumb_mime_type?: string;
     media_type: MediaType;
     size_bytes: number;
+    can_encrypt: boolean;
   }) =>
     requestJson<InitUploadResponse>('/api/uploads/init', {
       method: 'POST',
@@ -558,6 +583,8 @@ export const api = {
     /** Only the date of the file, which is good for sorting but is no memory. */
     date_is_guess?: boolean;
     notify_subscribers: boolean;
+    /** Of a file that was encrypted: Drive does not know what is inside. */
+    md5?: string;
   }) =>
     mapMomentDto(
       await requestJson<MomentDto>('/api/moments', {
@@ -617,6 +644,9 @@ export const api = {
       method: 'PATCH',
       body: JSON.stringify({ enabled }),
     }),
+  getEncryption: () => requestJson<Encryption>('/api/encryption'),
+  updateEncryption: (change: { enabled?: boolean; converting?: boolean }) =>
+    requestJson<Encryption>('/api/encryption', { method: 'PATCH', body: JSON.stringify(change) }),
   getProblems: () => requestJson<Problem[]>('/api/problems'),
   getNotifications: async () =>
     (await requestJson<NotificationDto[]>('/api/notifications')).map(mapNotificationDto),

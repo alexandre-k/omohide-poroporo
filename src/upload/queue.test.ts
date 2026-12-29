@@ -4,6 +4,7 @@ import { ApiError } from '../api/client';
 import type { MomentItem } from '../types';
 import { MAX_BATCH, UploadQueue, similarPost, type BatchResult, type QueueDeps } from './queue';
 import type { DuplicateMatches } from '../api/client';
+import type { FileKey } from './encrypt';
 import { isFinal } from './sendFile';
 
 type Commit = Parameters<QueueDeps['api']['commitMoment']>[0];
@@ -17,6 +18,7 @@ class World {
   running = new Map<string, { done: () => void; fail: (err: Error) => void }>();
   mostAtOnce = 0;
   autoSend = true;
+  encryption?: FileKey;
   offline = false;
   refuse: (name: string) => Error | undefined = () => undefined;
   refuseCommit: () => Error | undefined = () => undefined;
@@ -37,7 +39,11 @@ class World {
       initUpload: async () => ({
         upload_id: `u-${this.inits++}`,
         backend: 'gdrive',
-        media: { mode: 'direct', upload_url: 'https://drive.example' },
+        media: {
+          mode: 'direct',
+          upload_url: 'https://drive.example',
+          encryption: this.encryption,
+        },
         thumb: { mode: 'proxy', upload_url: '/thumb' },
       }),
       commitMoment: async (commit) => {
@@ -407,4 +413,24 @@ test('without the switch nobody is told, now or later', async () => {
   await world.queue().announceLeftOver();
   assert.equal(world.announced.length, 0);
   assert.equal(world.finished[0].notification, 'off');
+});
+
+test('a file that is encrypted is posted with its MD5, to be found again', async () => {
+  const world = new World();
+  world.encryption = { header: '', key: '' };
+  const queue = world.queue();
+  queue.add([photo(1)]);
+  await settle();
+  queue.post();
+  await settle();
+  assert.equal(world.commits[0].md5, 'md5 of photo 1');
+
+  const plain = new World();
+  const other = plain.queue();
+  other.add([photo(1)]);
+  await settle();
+  other.post();
+  await settle();
+  assert.equal(plain.commits[0].md5, undefined);
+  assert.deepEqual(plain.hashed, []);
 });
