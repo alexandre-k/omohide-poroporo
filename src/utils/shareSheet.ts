@@ -15,7 +15,7 @@ async function shareSheet(
     const until = `${lastDayLabel(expires_at)}まで`;
     return {
       title: words.title,
-      subtitle: `リンクを知っている人は誰でも、${until}見られます。${words.hint}`,
+      subtitle: `リンクを知っている人は、LINEでログインすると${until}見られます。${words.hint}`,
       link: url,
       message: `${words.what}を共有します（${until}見られます）`,
       thumbnails,

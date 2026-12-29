@@ -1,10 +1,6 @@
 //! Hearts and comments: who may see, give and delete them, and the news they make.
 
-use axum::{
-    Router,
-    body::Body,
-    http::{Request, StatusCode},
-};
+use axum::{Router, body::Body, http::StatusCode};
 use serde_json::{Value, json};
 
 use super::{
@@ -180,7 +176,7 @@ async fn strangers_and_share_links_get_nothing() {
     let token = share["token"].as_str().unwrap();
     let shared = call(
         &album.app,
-        Request::builder().uri(format!("/api/s/{token}")),
+        request("GET", &format!("/api/s/{token}"), &stranger),
         Body::empty(),
     )
     .await;

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { api } from '../api/client';
 import { SharedView, type SharedState } from './SharedPage';
 import { itemsLabel, lastDayLabel, type SharedMoment } from './sharedLink';
 
@@ -22,7 +23,17 @@ test('a visitor sees every shared photo and until when', () => {
   assert.equal(html.match(/<img /g)?.length, 2);
   assert.match(html, /src="\/api\/media\/b\?share=t&amp;variant=thumb"/);
   // Only pictures and buttons: nothing leads into the album.
-  assert.doesNotMatch(html, /<a |ログイン|家族/);
+  assert.doesNotMatch(html, /<a |家族/);
+});
+
+test('a visitor logs in first, and is told when that did not work', () => {
+  const url = api.lineLoginUrl('a-b_c');
+  assert.equal(url, '/api/auth/line/start?share=a-b_c');
+  const first = page({ step: 'login', url, failed: false });
+  assert.match(first, /href="\/api\/auth\/line\/start\?share=a-b_c"/);
+  assert.match(first, /LINEでログインしてください/);
+  assert.doesNotMatch(first, /ログインできませんでした|<img /);
+  assert.match(page({ step: 'login', url, failed: true }), /ログインできませんでした/);
 });
 
 test('a visitor is told what is wrong with a link', () => {

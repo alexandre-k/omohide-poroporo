@@ -10,6 +10,7 @@ use axum::{
     http::{HeaderMap, HeaderValue, header},
     response::Response,
 };
+use axum_extra::extract::cookie::CookieJar;
 use bytes::Bytes;
 use futures_util::{StreamExt, stream};
 use tokio::sync::Semaphore;
@@ -41,13 +42,14 @@ pub struct CleanedVideos(Mutex<HashMap<String, Arc<Vec<Patch>>>>);
 
 pub async fn get(
     state: &AppState,
+    jar: &CookieJar,
     token: &str,
     moment_id: &str,
     thumb: bool,
     headers: &HeaderMap,
 ) -> Result<Response, AppError> {
     let not_shared = || AppError::NotFound("この写真は見つかりません。".into());
-    let link = ShareLink::open(state, token).await?;
+    let link = ShareLink::open(state, jar, token).await?;
     if !link.covers(state, moment_id).await? {
         return Err(not_shared());
     }

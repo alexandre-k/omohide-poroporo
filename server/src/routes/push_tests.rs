@@ -534,6 +534,7 @@ async fn a_login_that_lands_in_another_browser_is_refused_but_can_be_tried_again
         nonce: String::new(),
         code_verifier: String::new(),
         exp: Utc::now().timestamp() + 600,
+        share: None,
     };
     let other_login = sign_oauth_payload(&album.state.config.session_secret, &started).unwrap();
     for cookie in ["".to_string(), format!("omohide_oauth={other_login}")] {

@@ -8,11 +8,13 @@ import { itemsLabel, lastDayLabel, type SharedMoments } from './sharedLink';
 export type SharedState =
   | { step: 'loading' }
   | { step: 'open'; shared: SharedMoments }
+  /** `failed`: they come back from a login that did not work. */
+  | { step: 'login'; url: string; failed: boolean }
   /** The link is unknown or has ended, and `message` says which. */
   | { step: 'closed'; message: string }
   | { step: 'failed' };
 
-/** What someone outside the family sees of a share link: no login, no names, nothing else. */
+/** What someone outside the family sees of a share link: after a LINE login, only the photos. */
 export function SharedPage({ token }: { token: string }) {
   const [state, setState] = useState<SharedState>({ step: 'loading' });
 
@@ -21,8 +23,15 @@ export function SharedPage({ token }: { token: string }) {
     try {
       setState({ step: 'open', shared: await api.getShared(token) });
     } catch (err) {
-      const closed = err instanceof ApiError && (err.status === 403 || err.status === 404);
-      setState(closed ? { step: 'closed', message: err.message } : { step: 'failed' });
+      const status = err instanceof ApiError ? err.status : 0;
+      if (status === 401) {
+        const failed = new URLSearchParams(window.location.search).has('auth_error');
+        setState({ step: 'login', url: api.lineLoginUrl(token), failed });
+      } else if (err instanceof ApiError && (status === 403 || status === 404)) {
+        setState({ step: 'closed', message: err.message });
+      } else {
+        setState({ step: 'failed' });
+      }
     }
   }, [token]);
 
@@ -48,6 +57,23 @@ export function SharedView({ state, onRetry }: { state: SharedState; onRetry: ()
         <p role="status" className="m-auto font-body text-body-md text-light-on-surface-variant">
           読み込み中...
         </p>
+      )}
+      {state.step === 'login' && (
+        <Notice icon="lock" title="写真が共有されています。">
+          見るには、LINEでログインしてください。
+          {state.failed && (
+            <span role="alert" className="block mt-gutter-md text-light-error">
+              ログインできませんでした。もう一度お試しください。
+            </span>
+          )}
+          <a
+            href={state.url}
+            className="mt-gutter-lg w-full inline-flex items-center justify-center gap-gutter-sm h-14 px-gutter-lg rounded-full bg-[#06C755] text-white font-label text-[17px] font-bold shadow-sm hover:opacity-95 transition-opacity focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-primary focus-visible:ring-offset-2"
+          >
+            <Icon name="chat_bubble" size={22} filled />
+            LINEでログイン
+          </a>
+        </Notice>
       )}
       {state.step === 'closed' && (
         <Notice icon="link_off" title={state.message}>
@@ -143,7 +169,7 @@ function SharedGallery({ shared }: { shared: SharedMoments }) {
       </ul>
 
       <p className="mt-auto pt-gutter-lg font-body text-body-sm text-light-on-surface-variant text-center text-pretty">
-        リンクを知っている人は誰でも見られます。ほかの人には送らないでください。
+        リンクを知っている人は、LINEでログインすると見られます。ほかの人には送らないでください。
       </p>
 
       {open !== null && (
