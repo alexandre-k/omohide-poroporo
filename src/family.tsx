@@ -1,4 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react';
+import { ReactionsProvider } from './reactions';
 import type { Family, FamilyMember, MemberId } from './types';
 
 interface FamilyContextValue extends Family {
@@ -12,7 +13,11 @@ export function FamilyProvider({ family, children }: { family: Family; children:
     () => ({ ...family, byId: new Map(family.members.map((m) => [m.id, m])) }),
     [family],
   );
-  return <FamilyContext.Provider value={value}>{children}</FamilyContext.Provider>;
+  return (
+    <FamilyContext.Provider value={value}>
+      <ReactionsProvider>{children}</ReactionsProvider>
+    </FamilyContext.Provider>
+  );
 }
 
 /** The signed-in person's family, as the server returned it. */

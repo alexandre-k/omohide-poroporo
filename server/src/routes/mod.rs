@@ -2,6 +2,7 @@ pub mod auth;
 pub mod media;
 pub mod moments;
 pub mod notifications;
+pub mod reactions;
 pub mod shares;
 
 #[cfg(test)]
@@ -12,6 +13,8 @@ mod backup_tests;
 mod drive_tests;
 #[cfg(test)]
 mod family_tests;
+#[cfg(test)]
+mod reaction_tests;
 #[cfg(test)]
 mod test_app;
 #[cfg(test)]
@@ -66,12 +69,21 @@ pub fn build_router(state: AppState) -> Router {
             "/api/albums/{member_id}/subscription",
             patch(moments::toggle_album_subscription),
         )
-        // Moments & uploads
+        // Moments
         .route(
             "/api/moments",
             get(moments::list_moments).post(moments::commit_moment),
         )
         .route("/api/moments/{id}", delete(moments::delete_moment))
+        // Hearts & comments
+        .route("/api/reactions", get(reactions::list_reactions))
+        .route(
+            "/api/moments/{id}/heart",
+            put(reactions::give_heart).delete(reactions::take_back_heart),
+        )
+        .route("/api/moments/{id}/comments", post(reactions::add_comment))
+        .route("/api/comments/{id}", delete(reactions::delete_comment))
+        // Uploads
         .route("/api/uploads/init", post(moments::init_upload))
         .route(
             "/api/uploads/{id}/content",
