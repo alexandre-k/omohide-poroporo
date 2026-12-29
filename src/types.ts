@@ -21,6 +21,8 @@ export interface Family {
   name: string;
   members: FamilyMember[];
   momentCount: number;
+  /** Google Drive keeps a deleted file in its trash for a while. S3 does not. */
+  storesInDrive: boolean;
 }
 
 export interface JoinOption {
@@ -54,8 +56,27 @@ export interface MomentItem {
   createdAt: number;
 }
 
+export interface MomentComment {
+  id: string;
+  authorName: string;
+  authorAvatar: string;
+  body: string;
+  timestampLabel: string;
+  canDelete: boolean;
+}
+
+export interface Reactions {
+  /** The signed-in person gave a heart. */
+  hearted: boolean;
+  /** Everyone else who did. */
+  heartNames: string[];
+  comments: MomentComment[];
+}
+
 export interface NotificationItem {
   id: string;
+  /** A new photo, or an answer to the signed-in person's own photo. */
+  kind: 'added' | 'comment' | 'hearts';
   momentId?: string;
   authorName: string;
   authorAvatar: string;
@@ -63,7 +84,11 @@ export interface NotificationItem {
   mediaLabel: string;
   timestampLabel: string;
   thumbnailUrl: string;
+  comment?: string;
+  /** How many gave a heart besides the author. */
+  otherHearts: number;
   unread: boolean;
+  canDelete: boolean;
 }
 
 export interface SubscriberDevice {
@@ -93,6 +118,16 @@ export interface LightboxPayload {
   /** The list to page through. A post that isn't loaded in it is shown on its own. */
   pager: MomentPager;
   titleOverride?: string;
+  showComments?: boolean;
+}
+
+/** What the confirmation says, and what happens once it is given. */
+export interface DeleteRequest {
+  title: string;
+  details: string[];
+  confirmLabel: string;
+  /** Throws an error whose message is meant for the person. */
+  run: () => Promise<void>;
 }
 
 export interface ToastBanner {

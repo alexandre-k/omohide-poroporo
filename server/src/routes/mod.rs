@@ -1,14 +1,19 @@
 pub mod auth;
+pub mod deletes;
+pub mod edits;
 pub mod media;
 pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
+pub mod reactions;
 pub mod shares;
 
 #[cfg(test)]
 mod album_folder_tests;
 #[cfg(test)]
 mod backup_tests;
+#[cfg(test)]
+mod change_tests;
 #[cfg(test)]
 mod direct_upload_tests;
 #[cfg(test)]
@@ -17,6 +22,8 @@ mod drive_tests;
 mod family_tests;
 #[cfg(test)]
 mod on_this_day_tests;
+#[cfg(test)]
+mod reaction_tests;
 #[cfg(test)]
 mod test_app;
 #[cfg(test)]
@@ -27,7 +34,7 @@ mod timeline_tests;
 use axum::{
     Json, Router,
     http::{HeaderValue, Method, header},
-    routing::{get, patch, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use serde_json::json;
 use tower::ServiceBuilder;
@@ -55,7 +62,8 @@ pub fn build_router(state: AppState) -> Router {
             Method::DELETE,
             Method::OPTIONS,
         ])
-        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::RANGE]);
+        .allow_headers([header::CONTENT_TYPE, header::AUTHORIZATION, header::RANGE])
+        .expose_headers([header::CONTENT_DISPOSITION]);
 
     let router = Router::new()
         .route("/healthz", get(healthz))
@@ -68,21 +76,39 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/logout", post(auth::logout))
         // Family & albums
         .route("/api/family", get(moments::get_family))
-        .route("/api/albums/{member_id}", get(moments::get_album))
+        .route(
+            "/api/albums/{member_id}",
+            get(moments::get_album).delete(deletes::delete_album),
+        )
+        .route(
+            "/api/albums/{member_id}/deletion",
+            get(deletes::preview_album_deletion),
+        )
         .route(
             "/api/albums/{member_id}/subscription",
             patch(moments::toggle_album_subscription),
         )
-        // Moments & uploads
+        // Moments
         .route(
             "/api/moments",
             get(moments::list_moments).post(moments::commit_moment),
         )
         .route(
             "/api/moments/{id}",
-            get(moments::get_moment).delete(moments::delete_moment),
+            get(moments::get_moment)
+                .patch(edits::update_moment)
+                .delete(deletes::delete_moment),
         )
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
+        // Hearts & comments
+        .route("/api/reactions", get(reactions::list_reactions))
+        .route(
+            "/api/moments/{id}/heart",
+            put(reactions::give_heart).delete(reactions::take_back_heart),
+        )
+        .route("/api/moments/{id}/comments", post(reactions::add_comment))
+        .route("/api/comments/{id}", delete(reactions::delete_comment))
+        // Uploads
         .route("/api/uploads/init", post(moments::init_upload))
         .route(
             "/api/uploads/{id}/content",
@@ -99,6 +125,10 @@ pub fn build_router(state: AppState) -> Router {
             post(notifications::mark_all_read),
         )
         .route(
+            "/api/notifications/{id}",
+            delete(deletes::delete_notification),
+        )
+        .route(
             "/api/notifications/{id}/read",
             post(notifications::mark_one_read),
         )
@@ -108,7 +138,11 @@ pub fn build_router(state: AppState) -> Router {
             patch(notifications::update_subscriber),
         )
         // Share links
-        .route("/api/shares", post(shares::create_share))
+        .route(
+            "/api/shares",
+            get(shares::list_shares).post(shares::create_share),
+        )
+        .route("/api/shares/{token}", delete(deletes::delete_share))
         .route("/api/s/{token}", get(shares::resolve_share))
         .layer(cors);
 
