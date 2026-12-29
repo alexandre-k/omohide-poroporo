@@ -552,11 +552,25 @@ async fn an_edit_changes_what_it_names_and_the_file_follows() {
     assert_eq!(edited["people"].as_array().unwrap().len(), 2);
     album.assert_settled().await;
 
+    let guessed = async || -> bool {
+        sqlx::query_scalar("SELECT date_is_guess FROM moments")
+            .fetch_one(&album.state.db)
+            .await
+            .unwrap()
+    };
+    sqlx::query("UPDATE moments SET date_is_guess = 1")
+        .execute(&album.state.db)
+        .await
+        .unwrap();
+    edit(&album, &m, json!({ "caption": "運動会" })).await;
+    assert!(guessed().await);
+
     // 2 May 2019, 10:00 in Japan.
     let changed = json!({ "people": ["hanako", "nobody"], "captured_at": 1_556_758_800 });
     let edited = edit(&album, &m, changed).await;
     assert_eq!(edited["people"], json!(["hanako"]));
     assert_eq!(edited["captured_at"], 1_556_758_800);
+    assert!(!guessed().await);
     assert_eq!(edited["caption"], "運動会");
     album.sync().await;
     let file = format!(

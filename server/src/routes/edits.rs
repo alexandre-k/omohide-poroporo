@@ -42,7 +42,7 @@ pub async fn update_moment(
         if !(EARLIEST..=Utc::now().timestamp() + 86_400).contains(&captured_at) {
             return Err(AppError::BadRequest("The date is out of range".into()));
         }
-        sqlx::query("UPDATE moments SET captured_at = ? WHERE id = ?")
+        sqlx::query("UPDATE moments SET captured_at = ?, date_is_guess = 0 WHERE id = ?")
             .bind(captured_at)
             .bind(&moment_id)
             .execute(&mut *tx)

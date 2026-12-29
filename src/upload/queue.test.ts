@@ -142,6 +142,7 @@ test('every picked file is posted, with one notification', async () => {
     ['運動会', 'お弁当', '運動会'],
   );
   assert.equal(world.commits[7].captured_at, 7);
+  assert.equal(world.commits[7].date_is_guess, false);
   assert.ok(world.commits.every((c) => !c.notify_subscribers && c.has_thumb));
   assert.deepEqual(world.announced, [world.posted]);
   assert.deepEqual(world.finished, [{ photos: 30, videos: 1, notification: 'told' }]);
@@ -149,6 +150,17 @@ test('every picked file is posted, with one notification', async () => {
   assert.equal(queue.getState().caption, '');
   assert.equal(live.size, 0, 'no preview is left in memory');
   assert.equal(world.saved.size, 0);
+});
+
+test('a date that only the file had is sent as a guess', async () => {
+  const world = new World();
+  world.deps.readTakenAt = async () => ({ at: 7, source: 'file' });
+  const queue = world.queue();
+  queue.add(photos(1));
+  queue.post();
+  await settle();
+  assert.equal(world.commits[0].captured_at, 7);
+  assert.equal(world.commits[0].date_is_guess, true);
 });
 
 test('two files are sent at a time, and people can be tagged meanwhile', async () => {
