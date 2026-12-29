@@ -2,6 +2,8 @@ import { useLayoutEffect, useRef, type ReactNode } from 'react';
 
 interface TopDialogProps {
   labelledBy: string;
+  /** Something is under way that closing by accident would hide. */
+  busy?: boolean;
   onClose: () => void;
   children: ReactNode;
 }
@@ -11,7 +13,7 @@ interface TopDialogProps {
  * browser moves the focus in and back out, blocks what is below, and gives Escape to the topmost
  * dialog. Mount it to open, unmount it to close.
  */
-export function TopDialog({ labelledBy, onClose, children }: TopDialogProps) {
+export function TopDialog({ labelledBy, busy = false, onClose, children }: TopDialogProps) {
   const ref = useRef<HTMLDialogElement>(null);
 
   useLayoutEffect(() => {
@@ -27,8 +29,11 @@ export function TopDialog({ labelledBy, onClose, children }: TopDialogProps) {
       ref={ref}
       aria-labelledby={labelledBy}
       onClose={onClose}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
       onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target === e.currentTarget && !busy) onClose();
       }}
       className="fixed inset-0 w-full h-full max-w-none max-h-none bg-light-on-surface/40 backdrop:bg-transparent backdrop-blur-[2px] flex items-end sm:items-center justify-center p-gutter-md"
     >

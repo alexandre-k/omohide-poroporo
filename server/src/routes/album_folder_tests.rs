@@ -22,17 +22,17 @@ use crate::{
 /// 22:32 on 29 December in Japan, and still the 29th in UTC.
 const EVENING: i64 = 1_798_551_120;
 
-struct Album {
+pub struct Album {
     base: String,
-    drive: Drive,
-    state: AppState,
-    app: Router,
-    cookie: String,
+    pub drive: Drive,
+    pub state: AppState,
+    pub app: Router,
+    pub cookie: String,
 }
 
 impl Album {
     /// Signed in as hanako.
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         let (base, drive) = start_fake_drive().await;
         let state = test_state(&base, None).await;
         let cookie = session_cookie(&state, Some("hanako"), "U1").await;
@@ -46,13 +46,13 @@ impl Album {
         }
     }
 
-    async fn init(&self) -> Value {
+    pub async fn init(&self) -> Value {
         let init = json!({ "mime_type": "image/jpeg", "thumb_mime_type": "image/webp", "media_type": "photo" });
         let req = request("POST", "/api/uploads/init", &self.cookie);
         json_of(call(&self.app, req, Body::from(init.to_string())).await).await
     }
 
-    async fn upload(&self) -> String {
+    pub async fn upload(&self) -> String {
         let init = self.init().await;
         for part in ["media", "thumb"] {
             let url = init[part]["upload_url"].as_str().unwrap();
@@ -62,7 +62,7 @@ impl Album {
         init["upload_id"].as_str().unwrap().to_string()
     }
 
-    async fn commit(&self, upload_id: &str, people: &[&str]) -> Moment {
+    pub async fn commit(&self, upload_id: &str, people: &[&str]) -> Moment {
         let commit = json!({
             "upload_id": upload_id, "people": people, "caption": "",
             "notify_subscribers": false, "captured_at": EVENING,
@@ -77,48 +77,48 @@ impl Album {
     }
 
     /// Posts a photo and files it.
-    async fn post(&self, people: &[&str]) -> Moment {
+    pub async fn post(&self, people: &[&str]) -> Moment {
         let moment = self.commit(&self.upload().await, people).await;
         self.sync().await;
         moment
     }
 
-    async fn sync(&self) {
+    pub async fn sync(&self) {
         self.state.storage.sync_album().await.unwrap();
     }
 
     /// The photos and links, without the thumbnails.
-    fn photos(&self) -> Vec<String> {
+    pub fn photos(&self) -> Vec<String> {
         let mut files = self.drive.lock().files();
         files.retain(|p| !p.contains("/サムネイル/"));
         files
     }
 
-    async fn sql(&self, sql: &str) {
+    pub async fn sql(&self, sql: &str) {
         sqlx::raw_sql(sql).execute(&self.state.db).await.unwrap();
     }
 
-    async fn plays(&self, moment: &Moment) -> bool {
+    pub async fn plays(&self, moment: &Moment) -> bool {
         let uri = format!("/api/media/{}", moment.id);
         let res = call(&self.app, request("GET", &uri, &self.cookie), Body::empty()).await;
         res.status() == StatusCode::OK && to_bytes(res.into_body(), 100).await.unwrap() == "media"
     }
 
-    async fn delete(&self, moment: &Moment) {
+    pub async fn delete(&self, moment: &Moment) {
         let uri = format!("/api/moments/{}", moment.id);
         let req = request("DELETE", &uri, &self.cookie);
         json_of(call(&self.app, req, Body::empty()).await).await;
     }
 
     /// The server after a restart.
-    fn restarted(&self) -> GDriveStorage {
+    pub fn restarted(&self) -> GDriveStorage {
         let cfg = self.state.config.gdrive.clone().unwrap();
         GDriveStorage::new(cfg, self.state.http.clone(), self.state.db.clone())
             .with_base_url(&self.base)
     }
 
     /// Everything is filed, so neither another pass nor a restart asks Drive for anything.
-    async fn assert_settled(&self) {
+    pub async fn assert_settled(&self) {
         self.drive.lock().calls.clear();
         self.sync().await;
         self.restarted().sync_album().await.unwrap();
@@ -126,7 +126,7 @@ impl Album {
     }
 
     /// How many photos Drive holds, in the trash or not.
-    fn stored_photos(&self) -> usize {
+    pub fn stored_photos(&self) -> usize {
         let drive = self.drive.lock();
         drive
             .nodes
@@ -136,13 +136,13 @@ impl Album {
     }
 }
 
-struct Moment {
-    id: String,
+pub struct Moment {
+    pub id: String,
     /// The name its file should have.
-    file: String,
+    pub file: String,
 }
 
-fn at(person: &str, m: &Moment) -> String {
+pub fn at(person: &str, m: &Moment) -> String {
     format!("おもひでぽろぽろ/{person}/2026-12/{}", m.file)
 }
 

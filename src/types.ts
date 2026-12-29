@@ -21,6 +21,8 @@ export interface Family {
   name: string;
   members: FamilyMember[];
   momentCount: number;
+  /** Google Drive keeps a deleted file in its trash for a while. S3 does not. */
+  storesInDrive: boolean;
 }
 
 export interface JoinOption {
@@ -86,6 +88,7 @@ export interface NotificationItem {
   /** How many gave a heart besides the author. */
   otherHearts: number;
   unread: boolean;
+  canDelete: boolean;
 }
 
 export interface SubscriberDevice {
@@ -116,6 +119,15 @@ export interface LightboxPayload {
   pager: MomentPager;
   titleOverride?: string;
   showComments?: boolean;
+}
+
+/** What the confirmation says, and what happens once it is given. */
+export interface DeleteRequest {
+  title: string;
+  details: string[];
+  confirmLabel: string;
+  /** Throws an error whose message is meant for the person. */
+  run: () => Promise<void>;
 }
 
 export interface ToastBanner {
