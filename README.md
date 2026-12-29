@@ -30,7 +30,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **Add Up to 100 at Once** — Files start sending as soon as they are picked. Meanwhile, pick a name and tap everything that person is in. Each file keeps the date it was taken, and the family gets one notification for the whole batch.
 - **No Duplicates** — A picked file that is byte for byte in the album already is left out, with a way to add it anyway. A post from the same second is only marked, because phones often convert a video each time it is picked.
 - **Edit & Delete** — Correct a caption, the people in a photo or its date, and delete photos, albums, share links and news entries, always after a confirmation ([details](#editing-and-deleting)).
-- **Optional Encryption** — With your own key, Google stores the photos, videos and backups but cannot look into them ([details](#encryption)).
+- **Optional Encryption** — With your own key, Google stores the photos, videos and backups but cannot look into them ([setting it up](#encryption), [how it works](docs/encryption.md)).
 - **Swappable Media Storage (`STORAGE_BACKEND`)** —
   - **`gdrive` (default)**: Uses a personal **Google AI Pro** account's Drive quota via a one-time OAuth refresh token (`drive.file` least-privilege scope), [uploads straight from the browser to Drive](#how-uploads-travel), and HTTP `Range` streaming for smooth video seeking. Files are sorted into [a folder per person](#folders-in-google-drive).
   - **`s3`**: Direct browser-to-S3 presigned `PUT`/`GET` URLs — works with AWS S3, Cloudflare R2, MinIO, or Backblaze B2 with zero pod bandwidth.
@@ -407,6 +407,8 @@ Google encrypts what it stores, but holds the key. With this turned on, the albu
 
 Each file is an ordinary [age](https://age-encryption.org/v1) file with a random key of its own, so the [`age`](https://github.com/FiloSottile/age) tool opens it [without the album](#without-the-album).
 
+[How the encryption works](docs/encryption.md) explains the rest, with pictures: the keys, what happens to a photo on its way, and what it does not protect from.
+
 ### Making the key
 
 1. Make it on your own computer (`age-keygen` comes with `age`):
@@ -584,6 +586,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── routes/       # REST API endpoints + Range media streaming
 │       └── storage/      # StorageProvider trait (Google Drive + AWS S3), folders in Drive
 ├── deploy/k3s/           # Standalone Kustomize manifests
+├── docs/encryption.md    # How the encryption works
 ├── docs/assets/          # README screenshots & animated demo GIF
 └── Dockerfile            # Minimal non-root container (API + SPA)
 ```
