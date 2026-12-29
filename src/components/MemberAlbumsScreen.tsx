@@ -1,6 +1,7 @@
 import { useLayoutEffect, useState } from 'react';
 import { useFamily } from '../family';
 import type { FamilyMember, MemberId, MomentItem } from '../types';
+import { YearBookButton } from '../yearbook/YearBookButton';
 import type { MomentPager } from '../utils/momentPages';
 import { useMomentPages } from '../utils/useMomentPages';
 import { Icon } from './Icon';
@@ -157,6 +158,8 @@ export function MemberAlbumsScreen({
             共有中
           </span>
         </div>
+
+        <YearBookButton />
       </section>
     );
   }

@@ -373,11 +373,16 @@ export const api = {
     }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getFamily: () => requestJson<FamilyResponse>('/api/family'),
-  getMomentPage: async (query: MomentQuery, cursor: string | null): Promise<MomentPage> => {
+  getMomentPage: async (
+    query: MomentQuery,
+    cursor: string | null,
+    limit?: number,
+  ): Promise<MomentPage> => {
     const params = new URLSearchParams({ order: query.order });
     if (query.people.length > 0) params.set('person', query.people.join(','));
     if (query.type) params.set('type', query.type);
     if (cursor) params.set('cursor', cursor);
+    if (limit) params.set('limit', String(limit));
     const page = await requestJson<MomentPageDto>(`/api/moments?${params}`);
     return {
       moments: page.moments.map(mapMomentDto),
