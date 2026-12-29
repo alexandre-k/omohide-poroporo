@@ -9,7 +9,6 @@ export type MediaType = 'photo' | 'video';
 export interface FamilyMember {
   id: MemberId;
   shortName: string;
-  fullName: string;
   avatar: string;
   coverImage: string;
   albumLink: string;

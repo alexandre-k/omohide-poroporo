@@ -229,6 +229,7 @@ pub async fn get_family(
             let subscribed = sub_map.get(&m.id).copied().unwrap_or(true);
             let album_link = format!("{}/?album={}", state.config.frontend_origin, m.id);
             MemberDto {
+                full_name: m.full_or_short_name().to_string(),
                 photo_count: photo_counts.get(&m.id).copied().unwrap_or(0),
                 video_count: video_counts.get(&m.id).copied().unwrap_or(0),
                 subscribed,
@@ -242,7 +243,6 @@ pub async fn get_family(
                 can_login: m.can_login,
                 id: m.id,
                 short_name: m.short_name,
-                full_name: m.full_name,
             }
         })
         .collect();
@@ -896,7 +896,7 @@ pub async fn create_and_dispatch_notifications(
     let event = MomentCreatedEvent {
         deep_link: format!("{}/?moment={moment_id}", state.config.frontend_origin),
         moment_id,
-        author_name: auth.member.full_name.clone(),
+        author_name: auth.member.short_name.clone(),
         target_label,
         media_label,
         is_video,
@@ -978,7 +978,7 @@ pub async fn hydrate_moments(
         result.push(MomentDto {
             id: row.id.clone(),
             author_id: row.author_id,
-            author_name: author.map(|m| m.full_name.clone()).unwrap_or_default(),
+            author_name: author.map(|m| m.short_name.clone()).unwrap_or_default(),
             author_avatar: author.map(|m| m.avatar_url.clone()).unwrap_or_default(),
             people: people.remove(&row.id).unwrap_or_default(),
             duration_sec: row.duration_sec,

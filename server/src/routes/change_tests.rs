@@ -414,7 +414,7 @@ async fn a_deleted_share_link_opens_nothing_and_the_photo_stays() {
     let list = json_of(call(&album.app, list, Body::empty()).await).await;
     assert_eq!(list.as_array().unwrap().len(), 1);
     assert_eq!(list[0]["token"], of_taro.as_str());
-    assert_eq!(list[0]["album_name"], "見本 そら");
+    assert_eq!(list[0]["album_name"], "そら");
     assert_eq!(
         get(&album, "/api/shares").await.as_array().unwrap().len(),
         2

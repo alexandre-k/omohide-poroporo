@@ -56,7 +56,7 @@ pub async fn list_notifications(
     auth: AuthMember,
 ) -> Result<Json<Vec<NotificationDto>>, AppError> {
     let items = sqlx::query_as::<_, NotificationDto>(
-        "SELECT n.id, n.kind, n.moment_id, m.full_name AS author_name, m.avatar_url AS author_avatar,
+        "SELECT n.id, n.kind, n.moment_id, m.short_name AS author_name, m.avatar_url AS author_avatar,
                 n.target_label, n.media_label, n.thumbnail_url, c.body AS comment,
                 (SELECT COUNT(*) FROM hearts h
                  WHERE n.kind = 'hearts' AND h.moment_id = n.moment_id
@@ -119,7 +119,7 @@ pub async fn list_subscribers(
     _auth: AuthMember,
 ) -> Result<Json<Vec<SubscriberDto>>, AppError> {
     let rows: Vec<SubscriberRow> = sqlx::query_as(
-        "SELECT m.id, m.full_name, s.role_label, m.avatar_url, s.enabled, s.notify_line, s.notify_ntfy, s.notify_memories
+        "SELECT m.id, m.short_name, s.role_label, m.avatar_url, s.enabled, s.notify_line, s.notify_ntfy, s.notify_memories
          FROM subscriber_settings s
          JOIN members m ON m.id = s.member_id
          WHERE m.retired = 0 AND m.can_login = 1

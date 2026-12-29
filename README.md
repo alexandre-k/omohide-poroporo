@@ -118,12 +118,12 @@ cp .env.example .env
 
 #### Your family
 
-`FAMILY_MEMBERS` lists the people in the album, one per line, as `id, role, short name, full name`:
+`FAMILY_MEMBERS` lists the people in the album, one per line, as `id, role, short name`. A full name can follow, but does not have to:
 
 ```text
 hanako, owner, はなこ, 見本 花子
 taro, member, たろう, 見本 太郎
-sora, album, そら, 見本 そら
+sora, album, そら
 ```
 
 | Role | Logs in with LINE | Has an album, can be tagged |
@@ -133,6 +133,7 @@ sora, album, そら, 見本 そら
 | `album` | no (a small child, for example) | yes |
 
 - The `id` (`a-z`, `0-9`, `-`) ties photos to a person, so keep it once it is in use. Names and roles can change at any time; the server applies the list when it starts.
+- The album shows the short name everywhere. The full name helps people find themselves when they join, and the search finds it too.
 - Someone taken off the list can no longer log in, and their photos stay. If they join again under another `id`, their uploads move with them.
 - Names are shown only after the invite code, so keep `FAMILY_MEMBERS`, `FAMILY_NAME` and `FAMILY_INVITE_CODE` in a secret and out of this public repository. The server does not start without `FAMILY_MEMBERS` and `FAMILY_INVITE_CODE`.
 

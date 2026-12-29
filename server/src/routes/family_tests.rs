@@ -122,3 +122,28 @@ async fn wrong_codes_are_limited_per_line_account() {
     let (req, body) = options(&relative, INVITE_CODE);
     assert_eq!(call(&app, req, body).await.status(), StatusCode::OK);
 }
+
+#[tokio::test]
+async fn the_short_name_stands_in_for_a_full_name_nobody_gave() {
+    let state = test_state("http://unused", None).await;
+    sqlx::query("UPDATE members SET full_name = '' WHERE id = 'taro'")
+        .execute(&state.db)
+        .await
+        .unwrap();
+    let me = session_cookie(&state, Some("taro"), "U-me").await;
+    let new = session_cookie(&state, None, "U-new").await;
+    let app = build_router(state);
+
+    let options = request("POST", "/api/auth/join/options", &new);
+    let options = json_of(call(&app, options, code_body(INVITE_CODE)).await).await;
+    let mut names = vec![options["members"][1]["full_name"].clone()];
+    let profile = request("GET", "/api/auth/me", &me);
+    names.push(
+        json_of(call(&app, profile, Body::empty()).await).await["member"]["full_name"].clone(),
+    );
+    let family = request("GET", "/api/family", &me);
+    names.push(
+        json_of(call(&app, family, Body::empty()).await).await["members"][1]["full_name"].clone(),
+    );
+    assert_eq!(names, ["たろう", "たろう", "たろう"]);
+}

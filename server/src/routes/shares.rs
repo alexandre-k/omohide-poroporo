@@ -95,7 +95,7 @@ pub async fn list_shares(
 ) -> Result<Json<Vec<ShareDto>>, AppError> {
     type Row = (String, String, String, String, i64, i64);
     let rows: Vec<Row> = sqlx::query_as(
-        "SELECT s.token, s.scope, s.target_ids_json, m.full_name, s.created_at, s.expires_at
+        "SELECT s.token, s.scope, s.target_ids_json, m.short_name, s.created_at, s.expires_at
          FROM share_links s
          JOIN members m ON m.id = s.created_by
          WHERE s.revoked_at IS NULL AND s.expires_at > ?
@@ -111,7 +111,7 @@ pub async fn list_shares(
     let names: HashMap<String, String> = db::list_members_with_retired(&state.db)
         .await?
         .into_iter()
-        .map(|m| (m.id, m.full_name))
+        .map(|m| (m.id, m.short_name))
         .collect();
     let moments: HashSet<String> = sqlx::query_scalar("SELECT id FROM moments")
         .fetch_all(&state.db)
