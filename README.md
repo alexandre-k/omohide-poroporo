@@ -315,7 +315,7 @@ https://app.example.com/?memories=2026-12-29
 | | |
 |---|---|
 | **When** | From 09:00 Japanese time, at most once a day. If the server was down then, later that day until 20:00. Restarts never send it again. |
-| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. |
+| **Which photos** | Taken on this date in an earlier year (`moments.captured_at`, Japanese time). A post without a known date has the time it was posted in both `captured_at` and `created_at`, and does not count. Neither does a date taken only from the file (`date_is_guess`), until someone corrects it. |
 | **LINE's monthly limit** | LINE counts every recipient. The server asks LINE for the limit and what is used. Memories take at most a quarter of the month's messages, spread over the month, and pause when new photos have used more than their even pace. If LINE does not answer, nothing is sent. |
 | **Turning it off** | Each person has a switch under 通知. |
 | **The pictures** | Not in the message: LINE could only show them from an address that is open to everyone. The message links to the album, which asks for the login. |
@@ -413,6 +413,17 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 
 ---
 
+## Slideshow on a TV or Tablet
+
+**アルバム → スライドショー** plays the album's videos and photos full screen, one after another, for one person, one year or everything. `/?slideshow` opens it directly, for a shortcut on a tablet's home screen.
+
+- **Keys:** left and right for the previous and next one, OK to pause, back to end. Media keys work too.
+- **On a TV:** the easiest way is to play it on an iPad or iPhone and send the screen to an Apple TV or AirPlay TV, or to connect a computer or tablet with a cable. Nobody has to log in on the TV then.
+- **In a TV's own browser:** the app needs a Chrome 111 or Safari 16.4 generation browser (Tailwind v4), which Samsung and LG TVs have from their 2025 models on. Someone has to log in with LINE there.
+- A video that the device cannot play (HEVC from an iPhone, in some browsers) is shown as a picture for a few seconds, and the show goes on.
+
+---
+
 ## Project Layout
 
 ```text
@@ -420,6 +431,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 ├── src/                  # React 19 + Vite + Tailwind v4 SPA
 │   ├── api/client.ts     # Typed API client + XHR upload progress
 │   ├── components/       # Timeline, Albums, Upload, Login, Notifications, Modals
+│   ├── slideshow/        # Full-screen slideshow for a TV or tablet
 │   └── utils/media.ts    # Client-side WebP thumbnailing & video duration extraction
 ├── server/               # Rust (axum) backend
 │   ├── migrations/       # Single-family SQLite schema

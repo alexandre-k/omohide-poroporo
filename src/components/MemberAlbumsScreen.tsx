@@ -18,6 +18,7 @@ interface MemberAlbumsScreenProps {
   onOpenLightbox: (moment: MomentItem, titleOverride?: string) => void;
   onDeleteMoments: (items: MomentItem[]) => void;
   onDeleteAlbum: (member: FamilyMember) => Promise<void>;
+  onOpenSlideshow: () => void;
 }
 
 export function MemberAlbumsScreen({
@@ -31,6 +32,7 @@ export function MemberAlbumsScreen({
   onOpenLightbox,
   onDeleteMoments,
   onDeleteAlbum,
+  onOpenSlideshow,
 }: MemberAlbumsScreenProps) {
   const { name: familyName, members, momentCount, byId, me, canChange } = useFamily();
   const [mediaFilter, setMediaFilter] = useState<'all' | 'photo' | 'video'>('all');
@@ -107,12 +109,22 @@ export function MemberAlbumsScreen({
         className="flex flex-col gap-gutter-lg animate-surface-enter"
       >
         <div className="flex flex-col gap-gutter-xs">
-          <h2
-            id="albums-heading"
-            className="font-headline text-headline-md text-light-on-surface"
-          >
-            家族ごとのアルバム
-          </h2>
+          <div className="flex items-center justify-between gap-gutter-sm">
+            <h2
+              id="albums-heading"
+              className="font-headline text-headline-md text-light-on-surface"
+            >
+              家族ごとのアルバム
+            </h2>
+            <button
+              type="button"
+              onClick={onOpenSlideshow}
+              className="shrink-0 inline-flex items-center gap-gutter-xs px-gutter-md py-gutter-xs rounded-full bg-light-surface-container-low text-light-primary border border-light-outline-variant hover:border-light-primary transition-colors whitespace-nowrap"
+            >
+              <Icon name="slideshow" size={16} />
+              <span className="font-label text-label-md">スライドショー</span>
+            </button>
+          </div>
           <p className="font-body text-body-md text-light-on-surface-variant text-pretty">
             {familyName}のメンバーごとに、タイムラインの思い出が自動で整理されます。
           </p>

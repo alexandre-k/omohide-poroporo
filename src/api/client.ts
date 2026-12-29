@@ -10,6 +10,7 @@ import type {
   Reactions,
   SubscriberDevice,
 } from '../types';
+import { mapSlideshowItem, type SlideshowItemDto } from '../slideshow/items';
 import { formatMomentDates } from '../utils/dates';
 import type { Direction, MomentPage, MomentQuery } from '../utils/momentPages';
 
@@ -522,6 +523,10 @@ export const api = {
         `/api/on-this-day${day ? `?day=${encodeURIComponent(day)}` : ''}`,
       ),
     ),
+  getSlideshow: async () =>
+    (await requestJson<SlideshowItemDto[]>('/api/slideshow')).map((dto) =>
+      mapSlideshowItem(dto, apiUrl),
+    ),
   initUpload: (payload: {
     mime_type: string;
     thumb_mime_type?: string;
@@ -548,6 +553,8 @@ export const api = {
     people: MemberId[];
     caption: string;
     captured_at?: number;
+    /** Only the date of the file, which is good for sorting but is no memory. */
+    date_is_guess?: boolean;
     notify_subscribers: boolean;
   }) =>
     mapMomentDto(

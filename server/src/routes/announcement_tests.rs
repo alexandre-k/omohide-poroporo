@@ -235,3 +235,37 @@ async fn a_photo_keeps_the_date_it_was_taken_unless_that_is_nonsense() {
         assert_eq!(moment["captured_at"] == json!(sent), kept, "{sent}");
     }
 }
+
+/// A copy saved on a phone carries the day it was saved. The family must not be told that
+/// something happened on that day.
+#[tokio::test]
+async fn a_date_that_only_the_file_had_is_no_memory_until_someone_corrects_it() {
+    let family = Family::new().await;
+    // 3 August 2024, 15:00 in Japan.
+    let taken = 1_722_664_800;
+    let day = "2026-08-03".parse().unwrap();
+    let memories = async || {
+        let found = crate::on_this_day::moments_on(&family.state.db, day).await;
+        found.unwrap().len()
+    };
+    for (is_guess, remembered) in [(true, 0), (false, 1)] {
+        let id = family.post("photo", &[], "", false).await;
+        let upload: String = sqlx::query_scalar("SELECT id FROM uploads ORDER BY rowid DESC")
+            .fetch_one(&family.state.db)
+            .await
+            .unwrap();
+        for sql in [
+            format!("DELETE FROM moments WHERE id = '{id}'"),
+            format!("UPDATE uploads SET status = 'uploaded' WHERE id = '{upload}'"),
+        ] {
+            sqlx::raw_sql(&sql).execute(&family.state.db).await.unwrap();
+        }
+        let commit = json!({
+            "upload_id": upload, "people": [], "caption": "", "notify_subscribers": false,
+            "captured_at": taken, "date_is_guess": is_guess,
+        });
+        let moment = json_of(family.send("/api/moments", commit).await).await;
+        assert_eq!(moment["captured_at"], taken, "the timeline sorts by it");
+        assert_eq!(memories().await, remembered);
+    }
+}

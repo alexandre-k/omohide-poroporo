@@ -212,7 +212,8 @@ pub fn by_year(moments: Vec<MomentRow>, day: NaiveDate) -> Vec<Year> {
 /// What was taken on this date in earlier years, oldest first, in Japanese time.
 ///
 /// A post without a known date carries the time it was posted in both columns. That is not a
-/// memory, and neither are the dates a camera writes when its clock was never set.
+/// memory, and neither is a date that only the file had, which can be a later copy, nor the one
+/// that a camera writes when its clock was never set.
 pub async fn moments_on(pool: &SqlitePool, day: NaiveDate) -> Result<Vec<MomentRow>, sqlx::Error> {
     // February 29 is remembered on the 28th when the year has no 29th.
     let leap_day = if (day.month(), day.day()) == (2, 28) && !day.leap_year() {
@@ -222,7 +223,7 @@ pub async fn moments_on(pool: &SqlitePool, day: NaiveDate) -> Result<Vec<MomentR
     };
     sqlx::query_as(
         "SELECT * FROM moments
-         WHERE captured_at != created_at
+         WHERE captured_at != created_at AND date_is_guess = 0
            AND strftime('%m-%d', captured_at, 'unixepoch', '+9 hours') IN (?, ?)
            AND CAST(strftime('%Y', captured_at, 'unixepoch', '+9 hours') AS INTEGER) < ?
            AND date(captured_at, 'unixepoch', '+9 hours') NOT IN ('1970-01-01', '1980-01-01')
