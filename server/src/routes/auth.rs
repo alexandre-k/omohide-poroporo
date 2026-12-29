@@ -12,8 +12,8 @@ use crate::{
         line::{build_authorize_url, exchange_code_and_verify, generate_pkce},
         session::{
             OAUTH_COOKIE_NAME, OAuthStatePayload, SESSION_COOKIE_NAME, SessionContext,
-            build_cookie, clear_cookie, create_session, hash_session_token, load_session_from_jar,
-            sign_oauth_payload, verify_oauth_payload,
+            build_cookie, clear_cookie, create_session, extend_session, hash_session_token,
+            load_session_from_jar, sign_oauth_payload, verify_oauth_payload,
         },
     },
     config::hash_invite_code,
@@ -124,18 +124,16 @@ pub async fn line_callback(
             .into_response());
     }
 
-    let oauth_cookie = jar
+    let started_here = jar
         .get(OAUTH_COOKIE_NAME)
-        .ok_or_else(|| AppError::Unauthorized("Missing OAuth state cookie".into()))?;
-    let oauth_state = verify_oauth_payload(&state.config.session_secret, oauth_cookie.value())?;
-
-    let incoming_state = query
-        .state
-        .as_deref()
-        .ok_or_else(|| AppError::BadRequest("Missing OAuth state parameter".into()))?;
-    if incoming_state != oauth_state.state {
-        return Err(AppError::Unauthorized("OAuth state mismatch".into()));
-    }
+        .and_then(|cookie| verify_oauth_payload(&state.config.session_secret, cookie.value()).ok())
+        .filter(|started| query.state.as_ref() == Some(&started.state));
+    let Some(oauth_state) = started_here else {
+        // LINE came back to another browser than the one the login started in, for example from
+        // the album on an iPhone's home screen. Trying again from here works.
+        let redirect_url = format!("{}/?auth_error=browser", state.config.frontend_origin);
+        return Ok(Redirect::to(&redirect_url).into_response());
+    };
 
     let code = query
         .code
@@ -184,7 +182,7 @@ pub async fn line_callback(
 pub async fn me(
     State(state): State<AppState>,
     jar: CookieJar,
-) -> Result<Json<AuthMeResponse>, AppError> {
+) -> Result<(CookieJar, Json<AuthMeResponse>), AppError> {
     let session_ctx = load_session_from_jar(&state, &jar).await?;
     let channels = NotificationChannels {
         line_messaging: state.notifier.line_enabled,
@@ -192,15 +190,21 @@ pub async fn me(
     };
 
     let Some(ctx) = session_ctx else {
-        return Ok(Json(AuthMeResponse {
-            authenticated: false,
-            needs_onboarding: false,
-            storage_backend: state.config.storage_backend.as_str().to_string(),
-            notifications: channels,
-            line_profile: None,
-            member: None,
-        }));
+        return Ok((
+            jar,
+            Json(AuthMeResponse {
+                authenticated: false,
+                needs_onboarding: false,
+                storage_backend: state.config.storage_backend.as_str().to_string(),
+                notifications: channels,
+                line_profile: None,
+                member: None,
+            }),
+        ));
     };
+
+    // Whoever keeps visiting stays signed in.
+    let jar = extend_session(&state, jar, state.config.session_ttl_days).await?;
 
     let needs_onboarding = ctx.member.is_none();
     let member = ctx.member.map(|m| MemberSummaryDto {
@@ -215,17 +219,20 @@ pub async fn me(
         },
     });
 
-    Ok(Json(AuthMeResponse {
-        authenticated: true,
-        needs_onboarding,
-        storage_backend: state.config.storage_backend.as_str().to_string(),
-        notifications: channels,
-        line_profile: Some(LineProfileDto {
-            display_name: ctx.session.line_display_name,
-            picture_url: ctx.session.line_picture_url,
+    Ok((
+        jar,
+        Json(AuthMeResponse {
+            authenticated: true,
+            needs_onboarding,
+            storage_backend: state.config.storage_backend.as_str().to_string(),
+            notifications: channels,
+            line_profile: Some(LineProfileDto {
+                display_name: ctx.session.line_display_name,
+                picture_url: ctx.session.line_picture_url,
+            }),
+            member,
         }),
-        member,
-    }))
+    ))
 }
 
 fn check_invite_code(state: &AppState, ctx: &SessionContext, code: &str) -> Result<(), AppError> {

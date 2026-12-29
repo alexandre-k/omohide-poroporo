@@ -1,4 +1,5 @@
-//! "On this day": photos taken on the same date in past years, once a day on LINE.
+//! "On this day": photos taken on the same date in past years, once a day. Whoever takes the
+//! album's own notifications gets it there, everybody else on LINE.
 //!
 //! LINE counts every person a message goes to, and the free plan has 200 a month that new photos
 //! need too. So a message goes out only while memories stay within their share of the month
@@ -14,6 +15,7 @@ use uuid::Uuid;
 use crate::{
     db::MomentRow,
     notify::line_messaging::{Delivery, LineMessagingNotifier, MonthlyMessages},
+    push::Message,
     state::AppState,
 };
 
@@ -98,11 +100,16 @@ pub async fn run(
     if years.is_empty() {
         return Ok(Outcome::NoPhotos);
     }
-    let to = recipients(pool).await?;
-    if to.is_empty() {
-        return Ok(Outcome::NobodyToTell);
-    }
     let link = format!("{}/?memories={day}", state.config.frontend_origin);
+    let newly_reached = push(state, day, &years, &link).await?;
+    let to = recipients(pool, day).await?;
+    if to.is_empty() {
+        return Ok(match newly_reached {
+            0 if earlier_pushes(pool, day).await? => Outcome::AlreadySent,
+            0 => Outcome::NobodyToTell,
+            people => Outcome::Sent { people },
+        });
+    }
     let text = message_text(pool, day, &years, &link).await?;
 
     let retry_key = match earlier {
@@ -142,7 +149,9 @@ pub async fn run(
                 .bind(day.to_string())
                 .execute(pool)
                 .await?;
-            Ok(Outcome::Sent { people: to.len() })
+            Ok(Outcome::Sent {
+                people: to.len() + newly_reached,
+            })
         }
         Delivery::Refused(reason) => {
             // Nobody got it, so the next try starts over.
@@ -227,15 +236,60 @@ pub async fn moments_on(pool: &SqlitePool, day: NaiveDate) -> Result<Vec<MomentR
     .await
 }
 
-async fn recipients(pool: &SqlitePool) -> Result<Vec<String>, sqlx::Error> {
+/// Sends the album's own notification to everybody who was not handled yet, and returns how many
+/// it reached. These cost nothing, so they go out on every day with photos.
+async fn push(state: &AppState, day: NaiveDate, years: &[Year], link: &str) -> Result<usize> {
+    let pool = &state.db;
+    let people: Vec<String> = sqlx::query_scalar(
+        "SELECT m.id
+         FROM subscriber_settings s
+         JOIN members m ON m.id = s.member_id
+         WHERE s.enabled = 1 AND s.notify_memories = 1 AND m.retired = 0 AND m.can_login = 1
+           AND m.id NOT IN (SELECT member_id FROM on_this_day_pushes WHERE day = ?)",
+    )
+    .bind(day.to_string())
+    .fetch_all(pool)
+    .await?;
+    let message = Message {
+        title: format!("{}月{}日、あの日の思い出", day.month(), day.day()),
+        body: format!(
+            "過去の今日の{}があります。",
+            count_label(years.iter().flat_map(|y| &y.moments))
+        ),
+        url: link.to_string(),
+        tag: "memories".into(),
+    };
+    let reached = state.notifier.push.send_to(&people, &message).await?;
+    for person in &people {
+        sqlx::query("INSERT INTO on_this_day_pushes (day, member_id, reached) VALUES (?, ?, ?)")
+            .bind(day.to_string())
+            .bind(person)
+            .bind(reached.contains(person))
+            .execute(pool)
+            .await?;
+    }
+    Ok(reached.len())
+}
+
+async fn earlier_pushes(pool: &SqlitePool, day: NaiveDate) -> Result<bool, sqlx::Error> {
+    sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM on_this_day_pushes WHERE day = ? AND reached)")
+        .bind(day.to_string())
+        .fetch_one(pool)
+        .await
+}
+
+/// Who gets the message on LINE.
+async fn recipients(pool: &SqlitePool, day: NaiveDate) -> Result<Vec<String>, sqlx::Error> {
     sqlx::query_scalar(
         "SELECT m.line_user_id
          FROM subscriber_settings s
          JOIN members m ON m.id = s.member_id
          WHERE s.enabled = 1 AND s.notify_line = 1 AND s.notify_memories = 1
            AND m.retired = 0 AND m.can_login = 1 AND m.line_user_id IS NOT NULL
+           AND m.id NOT IN (SELECT member_id FROM on_this_day_pushes WHERE day = ? AND reached)
          ORDER BY m.sort_order ASC",
     )
+    .bind(day.to_string())
     .fetch_all(pool)
     .await
 }
@@ -287,9 +341,10 @@ async fn message_text(
     Ok(parts.join("\n\n"))
 }
 
-fn count_label(moments: &[MomentRow]) -> String {
-    let videos = moments.iter().filter(|m| m.media_type == "video").count();
-    let photos = moments.len() - videos;
+fn count_label<'a>(moments: impl IntoIterator<Item = &'a MomentRow>) -> String {
+    let (videos, photos): (Vec<_>, Vec<_>) =
+        moments.into_iter().partition(|m| m.media_type == "video");
+    let (photos, videos) = (photos.len(), videos.len());
     match (photos, videos) {
         (_, 0) => format!("写真{photos}枚"),
         (0, _) => format!("動画{videos}本"),

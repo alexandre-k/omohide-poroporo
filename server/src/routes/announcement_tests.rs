@@ -12,7 +12,7 @@ use super::{
     test_drive::start_fake_drive,
 };
 use crate::{
-    notify::{MomentCreatedEvent, NotificationDispatcher, Notifier, NotifyTargets},
+    notify::{MomentCreatedEvent, Notifier, NotifyTargets},
     state::AppState,
 };
 
@@ -50,7 +50,9 @@ impl Family {
         let (base, _) = start_fake_drive().await;
         let mut state = test_state(&base, None).await;
         let outbox = Arc::new(Outbox::default());
-        state.notifier = Arc::new(NotificationDispatcher::only(outbox.clone()));
+        Arc::get_mut(&mut state.notifier)
+            .unwrap()
+            .replace_notifiers(outbox.clone());
         for (member, line) in [("hanako", "U1"), ("taro", "U2")] {
             sqlx::query("UPDATE members SET line_user_id = ? WHERE id = ?")
                 .bind(line)

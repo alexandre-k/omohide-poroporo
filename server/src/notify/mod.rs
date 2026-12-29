@@ -4,8 +4,9 @@ pub mod ntfy;
 use std::sync::Arc;
 
 use async_trait::async_trait;
+use sqlx::SqlitePool;
 
-use crate::config::Config;
+use crate::{config::Config, push::Push};
 
 #[derive(Debug, Clone)]
 pub struct MomentCreatedEvent {
@@ -33,13 +34,21 @@ pub trait Notifier: Send + Sync {
 
 pub struct NotificationDispatcher {
     notifiers: Vec<Arc<dyn Notifier>>,
+    /// The album's own notifications. Whoever gets those needs no LINE message.
+    pub push: Push,
     pub line_enabled: bool,
     pub ntfy_enabled: bool,
 }
 
 impl NotificationDispatcher {
-    pub fn from_config(config: &Config, http: reqwest::Client) -> Self {
+    pub fn from_config(config: &Config, http: reqwest::Client, db: SqlitePool) -> Self {
         let mut notifiers: Vec<Arc<dyn Notifier>> = Vec::new();
+        let push = Push::new(
+            db,
+            http.clone(),
+            &config.session_secret,
+            &config.frontend_origin,
+        );
         let mut line_enabled = false;
         let mut ntfy_enabled = false;
 
@@ -58,23 +67,25 @@ impl NotificationDispatcher {
 
         Self {
             notifiers,
+            push,
             line_enabled,
             ntfy_enabled,
         }
     }
 
     #[cfg(test)]
-    pub fn only(notifier: Arc<dyn Notifier>) -> Self {
-        Self {
-            notifiers: vec![notifier],
-            line_enabled: true,
-            ntfy_enabled: false,
-        }
+    pub fn replace_notifiers(&mut self, notifier: Arc<dyn Notifier>) {
+        self.notifiers = vec![notifier];
     }
 
-    pub fn spawn_send(self: &Arc<Self>, event: MomentCreatedEvent, targets: NotifyTargets) {
+    pub fn spawn_send(self: &Arc<Self>, event: MomentCreatedEvent, mut targets: NotifyTargets) {
         let dispatcher = Arc::clone(self);
         tokio::spawn(async move {
+            let reached = dispatcher
+                .push
+                .announce(&event.moment_id, &event.media_label, &event.deep_link)
+                .await;
+            targets.line_user_ids.retain(|id| !reached.contains(id));
             for notifier in &dispatcher.notifiers {
                 if let Err(err) = notifier.send(&event, &targets).await {
                     tracing::warn!(

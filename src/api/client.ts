@@ -49,7 +49,7 @@ export function changeError(err: unknown, fallback: string): string {
   return err instanceof Error ? err.message : fallback;
 }
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
   try {
