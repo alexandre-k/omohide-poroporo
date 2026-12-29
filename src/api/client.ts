@@ -33,7 +33,7 @@ const UPLOAD_STALL_MS = 60_000;
 /** How long the server may take to answer once it has everything. */
 const UPLOAD_ANSWER_MS = 180_000;
 
-async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
+export async function requestJson<T>(path: string, init?: RequestInit): Promise<T> {
   const timeout = new AbortController();
   const timer = setTimeout(() => timeout.abort(), REQUEST_TIMEOUT_MS);
   try {

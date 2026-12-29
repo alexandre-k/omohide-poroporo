@@ -11,6 +11,9 @@ import { OnThisDaySection } from './components/OnThisDaySection';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { FamilyProvider } from './family';
+import { NotifyInvitation, NotifySetting } from './notify/NotifyCards';
+import { NotifyGuide } from './notify/NotifyGuide';
+import { useNotify } from './notify/useNotify';
 import type {
   Family,
   FamilyMember,
@@ -48,6 +51,8 @@ export default function App() {
   const [toastBanner, setToastBanner] = useState<ToastBanner | null>(null);
   const [sharePayload, setSharePayload] = useState<ShareSheetPayload | null>(null);
   const [lightboxPayload, setLightboxPayload] = useState<LightboxPayload | null>(null);
+
+  const notify = useNotify(authenticated ? currentUserId : null);
 
   const loadAppData = useCallback(async () => {
     const [loadedFamily, loadedMoments, loadedNotifs, loadedSubs] = await Promise.all([
@@ -376,6 +381,8 @@ export default function App() {
           ) : undefined
         }
       >
+        {screen === 'timeline' && <NotifyInvitation notify={notify} />}
+
         {screen === 'timeline' && selectedPeopleFilter.length === 0 && (
           <OnThisDaySection onOpenLightbox={handleOpenLightbox} />
         )}
@@ -421,6 +428,8 @@ export default function App() {
           />
         )}
 
+        {screen === 'notifications' && <NotifySetting notify={notify} />}
+
         {screen === 'notifications' && (
           <NotificationsScreen
             currentUser={currentUser}
@@ -435,6 +444,8 @@ export default function App() {
           />
         )}
       </AppShell>
+
+      {notify && <NotifyGuide notify={notify} />}
 
       <ShareSheetModal
         payload={sharePayload}

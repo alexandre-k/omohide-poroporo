@@ -1,5 +1,7 @@
 import { useState } from 'react';
 import { api } from '../api/client';
+import { SavedAlbumLogin } from '../notify/SavedAlbumLogin';
+import { browserFacts, isSavedOnApple } from '../notify/place';
 import type { JoinOption, MemberId } from '../types';
 import { FamilyPrints } from './FamilyPrints';
 import { Icon } from './Icon';
@@ -25,6 +27,7 @@ export function LoginScreen({
   const [selectedAccountId, setSelectedAccountId] = useState<MemberId | null>(null);
   const [inviteCode, setInviteCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [savedOnApple] = useState(() => isSavedOnApple(browserFacts()));
   const [errorMsg, setErrorMsg] = useState<string | null>(authError ?? null);
 
   const handleLineLogin = () => {
@@ -108,7 +111,9 @@ export function LoginScreen({
             aria-label="ログイン方法"
             className="lg:col-span-5 self-center w-full bg-light-surface-container-lowest border border-light-outline-variant rounded-lg p-gutter-lg shadow-sm flex flex-col gap-gutter-md"
           >
-            {!needsOnboarding ? (
+            {!needsOnboarding && savedOnApple ? (
+              <SavedAlbumLogin onSignedIn={onJoinSuccess} />
+            ) : !needsOnboarding ? (
               <>
                 <div className="flex flex-col gap-gutter-xs">
                   <h2 className="font-title text-title-md text-light-on-surface">
