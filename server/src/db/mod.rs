@@ -66,6 +66,11 @@ pub struct MomentRow {
     pub mime_type: String,
     pub captured_at: i64,
     pub created_at: i64,
+    pub date_is_guess: bool,
+    pub place: Option<String>,
+    pub latitude: Option<f64>,
+    pub longitude: Option<f64>,
+    pub camera: Option<String>,
 }
 
 pub async fn init_pool(database_url: &str, family: &[FamilyMember]) -> Result<SqlitePool> {

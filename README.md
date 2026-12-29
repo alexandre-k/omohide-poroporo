@@ -39,6 +39,7 @@ LINE Login · Google Drive (AI Pro) or AWS S3 · LINE Messaging & ntfy Alerts ·
 - **The Album's Own Notifications** — Free and without a monthly limit, on iPhone, Android and computers. A picture guide in Japanese leads the way, and whoever does nothing [keeps getting LINE messages](#the-albums-own-notifications).
 - **Dual Push Notifications** — Async best-effort fan-out to both **LINE Messaging API** (multicast) and **ntfy** (with deep links back to the moment).
 - **Hearts & Comments** — Relatives answer a photo right in the album. The poster sees it in the in-app news (no LINE message, so it never counts toward the monthly limit), and share links never show any of it.
+- **When and Where** — The timeline goes by the date in the photo itself, and shows the town it was taken in with a small map ([where that comes from](#dates-and-places)).
 - **On This Day** — A message in the morning with what was photographed on the same date in past years, kept within a [share of the free messages](#on-this-day).
 - **Share Links** — Share an individual moment, a 1–5 photo bundle, or a whole member album without making your bucket or Drive public. Whoever has the link logs in with LINE and needs no invite code ([what they can see](#share-links)).
 - **Year Book as a PDF** — Stills taken from the year's videos, photos and captions on A4 pages, ready to print, with a QR code beside each video that plays it for signed-in family. The browser makes it from the originals, so the server only streams files (with `s3`, the bucket's CORS rules must let the album's site read them).
@@ -196,6 +197,15 @@ The "…" on a photo or video saves the original, edits its caption, the people 
 - A person disappears from the album list only when `FAMILY_MEMBERS` no longer lists them.
 - Taking a file out of Drive's trash does not put it back in the app. Post it again.
 - With `STORAGE_BACKEND=s3` there is no trash, and a deleted file is gone at once.
+
+#### Dates and places
+
+After a photo or video is posted, the server reads its file once: the date, the position and the phone or camera (`server/src/details/`). Those that were in the album before are read the same way at the next start. A date that someone corrected by hand always stays.
+
+- **Nobody outside is asked.** The place names and the two maps come with the album, because a map service would learn where the family has been. `server/places/build.py` makes them from [国土数値情報（行政区域データ）](https://nlftp.mlit.go.jp/ksj/) (国土交通省) by way of [japan-topography](https://github.com/smartnews-smri/japan-topography), and from [Natural Earth](https://www.naturalearthdata.com/).
+- **How exact:** 市区町村 in Japan, the country and the nearest larger town abroad. The borders are simplified, so right beside one the name can be the neighbour's. Only the position to about a kilometre is stored.
+- **Who sees it:** the family. Share links never show a place.
+- **When it is missing:** the file says nothing. Chat apps such as LINE take the date and the position out of photos they send, and some phones leave out the position when a photo is picked for a website. The card then says 撮影日の記録なし, and the date can be set with 編集.
 
 ### 3. Run the Rust API server
 

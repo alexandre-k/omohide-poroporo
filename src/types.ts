@@ -55,6 +55,20 @@ export interface MomentItem {
   /** Milliseconds, like `createdAt`: when it was taken, and when it was added to the album. */
   capturedAt: number;
   createdAt: number;
+  /** False: nobody knows when it was taken, and `capturedAt` is only good to sort by. */
+  dateKnown: boolean;
+  /** Where it was taken, when the file says so. */
+  place?: Place;
+  /** The phone or camera, like "iPhone 15 Pro". */
+  camera?: string;
+}
+
+export interface Place {
+  /** Like 京都府 京都市左京区, or フランス パリ. */
+  name: string;
+  /** To about a kilometre. */
+  latitude: number;
+  longitude: number;
 }
 
 export interface MomentComment {

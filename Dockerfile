@@ -13,6 +13,7 @@ FROM rust:1.100-bookworm AS builder
 WORKDIR /app/server
 COPY server/Cargo.toml server/Cargo.lock ./
 COPY server/migrations ./migrations
+COPY server/places ./places
 COPY server/src ./src
 RUN cargo build --release --locked
 

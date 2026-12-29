@@ -21,7 +21,11 @@ pub struct Album {
 
 impl Album {
     pub async fn new() -> Self {
-        let state = test_state("http://unused", None).await;
+        Self::with_drive("http://unused").await
+    }
+
+    pub async fn with_drive(url: &str) -> Self {
+        let state = test_state(url, None).await;
         let cookie = session_cookie(&state, Some("hanako"), "U1").await;
         let app = build_router(state.clone());
         Album { state, app, cookie }
