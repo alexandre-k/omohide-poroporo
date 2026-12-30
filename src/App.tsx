@@ -27,13 +27,14 @@ import { albumDeletion, momentsDeletion } from './deletion';
 import { FamilyProvider } from './family';
 import { NotifyInvitation, NotifySetting } from './notify/NotifyCards';
 import { NotifyGuide } from './notify/NotifyGuide';
-import { useFreshAlbum } from './notify/useFreshAlbum';
 import { useNotify } from './notify/useNotify';
+import { rememberPlace, takePlace } from './place';
 import { enterFullscreen } from './slideshow/screen';
 import { Slideshow } from './slideshow/Slideshow';
 import { countLabel, notificationLabel } from './upload/labels';
 import type { BatchResult } from './upload/queue';
 import { useUploadQueue } from './upload/useUploadQueue';
+import { useFreshPage } from './useFreshPage';
 import { albumShareSheet, momentShareSheet } from './utils/shareSheet';
 import type {
   DeleteRequest,
@@ -94,14 +95,26 @@ export default function App() {
   const uploadQueue = useUploadQueue();
 
   const notify = useNotify(authenticated ? currentUserId : null);
-  const isViewing = slideshow !== null || lightboxPayload !== null;
-  const newVersion = useFreshAlbum(
-    // The frame looks for new photos itself.
-    useCallback(
-      () => isViewing || uploadQueue.getState().items.length > 0,
-      [uploadQueue, isViewing],
-    ),
-  );
+  const keepPlace = () => {
+    if (!authenticated) return;
+    rememberPlace({
+      screen,
+      albumId: activeAlbumMemberId,
+      view: timelineView,
+      toast: toastBanner,
+    });
+  };
+  const waitsWithNewVersion = useFreshPage({
+    // On a phone, choosing photos for the upload leaves the page, and it must still be there after.
+    isBusy: () =>
+      slideshow !== null ||
+      lightboxPayload !== null ||
+      screen === 'upload' ||
+      needsOnboarding ||
+      uploadQueue.getState().items.length > 0,
+    screen: `${screen} ${activeAlbumMemberId ?? ''}`,
+    onLoad: keepPlace,
+  });
 
   const loadAppData = useCallback(async () => {
     const [loadedFamily, loadedNotifs, loadedSubs] = await Promise.all([
@@ -157,7 +170,13 @@ export default function App() {
         setIsOwner(me.member.role === 'owner');
         await loadAppData();
         setAuthenticated(true);
-        setScreen('timeline');
+        const place = takePlace();
+        setScreen(place?.screen ?? 'timeline');
+        if (place) {
+          setActiveAlbumMemberId(place.albumId);
+          setTimelineView(place.view);
+          setToastBanner(place.toast);
+        }
         void uploadQueue.announceLeftOver();
         // The link in a LINE notification.
         const momentId = params.get('moment');
@@ -496,7 +515,11 @@ export default function App() {
         {screen !== 'upload' && (
           // Under the bar for what is selected, which takes the same place.
           <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-md z-20 pointer-events-none">
-            <NewVersionNotice show={newVersion} queue={uploadQueue} />
+            <NewVersionNotice
+              show={waitsWithNewVersion}
+              queue={uploadQueue}
+              onLoad={keepPlace}
+            />
             <ConnectionNotice queue={uploadQueue} />
           </div>
         )}

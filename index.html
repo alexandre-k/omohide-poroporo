@@ -17,6 +17,25 @@
     <meta property="og:description" content="家族の思い出を、ひとつのアルバムに。タイムラインと家族ごとのアルバムを安全に共有。" />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      // A page that the phone kept from before an update asks for files that are gone. The page
+      // that the server has now asks for the right ones. Once a minute, or it might never end.
+      addEventListener(
+        'error',
+        ({ target }) => {
+          const file = target.src || target.href || '';
+          if (!file.startsWith(location.origin + '/assets/')) return;
+          try {
+            if (Date.now() - sessionStorage.getItem('omohide.repaired') < 60000) return;
+            sessionStorage.setItem('omohide.repaired', Date.now());
+          } catch {
+            return;
+          }
+          location.reload();
+        },
+        true,
+      );
+    </script>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&family=Zen+Maru+Gothic:wght@700&display=swap" rel="stylesheet" />
