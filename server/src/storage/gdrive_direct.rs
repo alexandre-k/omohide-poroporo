@@ -123,7 +123,8 @@ impl GDriveStorage {
 
     async fn trash_unless_posted(&self, id: &str) -> Result<(), AppError> {
         let posted: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM moments WHERE object_key = ?1 OR thumb_object_key = ?1)",
+            "SELECT EXISTS (SELECT 1 FROM moments
+             WHERE object_key = ?1 OR thumb_object_key = ?1 OR screen_object_key = ?1)",
         )
         .bind(id)
         .fetch_one(&self.db)

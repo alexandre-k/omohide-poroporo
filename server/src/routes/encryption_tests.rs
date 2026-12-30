@@ -581,6 +581,35 @@ async fn converting_loses_nothing_when_something_goes_wrong() {
 }
 
 #[tokio::test]
+async fn the_copy_of_a_photo_for_the_screen_is_encrypted_like_the_photo() {
+    let album = Album::new().await;
+    let copy = |name: &str| [b"\xFF\xD8\xFF", name.as_bytes()].concat();
+    let mut photos = Vec::new();
+    for encrypt in [false, true] {
+        album.change(json!({ "enabled": encrypt })).await;
+        let id = album.add(b"the original", "preview", json!([])).await;
+        sqlx::query("UPDATE moments SET media_type = 'photo'")
+            .execute(&album.state.db)
+            .await
+            .unwrap();
+        let url = json!(format!("/api/moments/{id}/screen"));
+        album.put(&url, copy(&id)).await;
+        photos.push(id);
+    }
+    album.settle().await;
+
+    album.assert_all_encrypted();
+    assert_eq!(album.files().len(), 6);
+    for id in photos {
+        let (_, headers, body) = album
+            .read(&format!("/api/media/{id}?variant=screen"), None)
+            .await;
+        assert_eq!(headers[header::CONTENT_TYPE], "image/jpeg");
+        assert_eq!(body, copy(&id));
+    }
+}
+
+#[tokio::test]
 async fn turning_it_off_stops_converting() {
     let album = Album::new().await;
     album.add(b"video", "preview", json!([])).await;

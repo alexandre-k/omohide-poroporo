@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import { afterEach, beforeEach, test } from 'node:test';
-import { createMediaThumbnail, createVideoPreview, drawFrame, isBlank } from './media';
+import {
+  createMediaThumbnail,
+  createVideoPreview,
+  drawFrame,
+  drawScreenCopy,
+  isBlank,
+} from './media';
 
 // Just enough of a browser: a <video> whose events each test decides, and a <canvas> that
 // writes a picture.
@@ -202,4 +208,28 @@ test('a video on the screen gives its frame once it shows one', async () => {
   assert.equal((await frame())?.type, 'image/webp');
   brightness = 0;
   assert.equal(await frame(), null);
+});
+
+test('a photo gets a copy for the screen only when that is much smaller', async () => {
+  const photo = (naturalWidth: number, naturalHeight: number) =>
+    ({ naturalWidth, naturalHeight }) as HTMLImageElement;
+  const canvases: Array<{ width: number; height: number }> = [];
+  const { createElement } = document;
+  document.createElement = ((tag: string) => {
+    const canvas = createElement(tag) as HTMLCanvasElement;
+    const { toBlob } = canvas;
+    canvas.toBlob = (done, type) => {
+      canvases.push({ width: canvas.width, height: canvas.height });
+      toBlob.call(canvas, done, type);
+    };
+    return canvas;
+  }) as typeof document.createElement;
+
+  assert.ok(await drawScreenCopy(photo(3024, 4032)));
+  assert.deepEqual(canvases, [{ width: 1536, height: 2048 }]);
+  // What a chat app sent is small already.
+  assert.equal(await drawScreenCopy(photo(1920, 1440)), null);
+  // A phone that is short of memory draws black.
+  brightness = 0;
+  assert.equal(await drawScreenCopy(photo(3024, 4032)), null);
 });

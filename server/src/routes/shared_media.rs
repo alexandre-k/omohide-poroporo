@@ -26,7 +26,12 @@ use crate::{
     },
 };
 
-use super::shares::ShareLink;
+use super::{file_version::FileVersion, shares::ShareLink};
+
+/// Short, so that a link that ended does not live on in the browser.
+const CACHING: &str = "private, max-age=600";
+/// Goes up when `without_metadata` takes out something else, so that no browser keeps the old one.
+const CLEANED_LIKE: &str = "1";
 
 const MAX_PHOTO_BYTES: usize = 40 * 1024 * 1024;
 /// The description of a video, not the video: a few hundred bytes for each second.
@@ -60,9 +65,20 @@ pub async fn get(
         .await?
         .ok_or_else(not_shared)?;
 
+    let version = FileVersion::new(&[
+        "shared",
+        CLEANED_LIKE,
+        if thumb { "thumb" } else { "whole" },
+        &moment.object_key,
+        moment.screen_object_key.as_deref().unwrap_or_default(),
+        moment.thumb_object_key.as_deref().unwrap_or_default(),
+    ]);
+    if let Some(unchanged) = version.unchanged(headers, CACHING) {
+        return Ok(unchanged);
+    }
+
     let response = if moment.media_type == "video" && !thumb {
-        let range = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-        video(state, &moment, range).await
+        video(state, &moment, version.range(headers)).await
     } else {
         picture(state, &moment, thumb).await
     };
@@ -71,12 +87,9 @@ pub async fn get(
         AppError::Storage(e) | AppError::External(e) => AppError::Internal(anyhow::anyhow!(e)),
         e => e,
     })?;
+    version.mark(&mut response);
     let headers = response.headers_mut();
-    // Short, so that a link that ended does not live on in the browser.
-    headers.insert(
-        header::CACHE_CONTROL,
-        HeaderValue::from_static("private, max-age=600"),
-    );
+    headers.insert(header::CACHE_CONTROL, HeaderValue::from_static(CACHING));
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
@@ -84,15 +97,16 @@ pub async fn get(
     Ok(response)
 }
 
-/// The preview or the whole photo. Each stands in for the other when it is missing or, like
-/// HEIC, of a kind that cannot be cleaned.
+/// The preview or the photo, in the size of a screen when there is that. Each stands in for the
+/// other when it is missing or, like HEIC, of a kind that cannot be cleaned.
 async fn picture(state: &AppState, moment: &MomentRow, thumb: bool) -> Result<Response, AppError> {
     let preview = moment.thumb_object_key.as_deref();
     let original = (moment.media_type == "photo").then_some(moment.object_key.as_str());
+    let screen = moment.screen_object_key.as_deref();
     let keys = if thumb {
-        [preview, original]
+        [preview, screen, original]
     } else {
-        [original, preview]
+        [screen, original, preview]
     };
     for key in keys.into_iter().flatten() {
         let _permit = match Some(key) == original {

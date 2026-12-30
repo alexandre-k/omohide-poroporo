@@ -64,6 +64,8 @@ pub struct MomentDto {
     /// False for a video whose phone could not make one: `image_url` has nothing to show then.
     pub has_preview: bool,
     pub media_url: String,
+    /// A photo in the size of a screen, once a phone has made that.
+    pub screen_url: Option<String>,
     pub captured_at: i64,
     /// False: nobody knows when it was taken, and `captured_at` is only good to sort by.
     pub date_known: bool,
@@ -1000,6 +1002,9 @@ pub async fn hydrate_moments(
             },
             media_type: row.media_type,
             media_url: format!("{api}/api/media/{}", row.id),
+            screen_url: row
+                .screen_object_key
+                .map(|_| format!("{api}/api/media/{}?variant=screen", row.id)),
             captured_at: row.captured_at,
             // A post from before the album read dates has the time it was posted in both.
             date_known: !row.date_is_guess && row.captured_at != row.created_at,

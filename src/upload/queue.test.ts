@@ -30,6 +30,8 @@ class World {
   matches: DuplicateMatches[] | Error = [];
   asked: Array<{ size_bytes: number; captured_at?: number }> = [];
   hashed: string[] = [];
+  /** Post and file of each photo that a smaller copy was made of. */
+  copied: Array<[string, string]> = [];
 
   readonly deps: QueueDeps = {
     api: {
@@ -87,6 +89,7 @@ class World {
     createThumbnail: async () => ({ blob: new Blob(['small'], { type: 'image/webp' }) }),
     thumbnailMimeType: () => 'image/webp',
     readTakenAt: async (file) => ({ at: file.lastModified / 1000, source: 'camera' }),
+    makeScreenCopy: async (id, file) => void this.copied.push([id, file.name]),
     md5: async (file) => {
       this.hashed.push((file as File).name);
       return `md5 of ${await file.text()}`;
@@ -144,6 +147,8 @@ test('every picked file is posted, with one notification', async () => {
   await settle();
 
   assert.equal(world.commits.length, 31);
+  assert.equal(world.copied.length, 30, 'every photo, and not the video');
+  assert.deepEqual(world.copied[0], [world.posted[0], '0.jpg']);
   assert.deepEqual(world.commits[0].people, ['sora', 'taro']);
   assert.deepEqual(world.commits[1].people, []);
   assert.deepEqual(

@@ -1,19 +1,24 @@
 use axum::{
     extract::{Path, Query, State},
-    http::{HeaderMap, header},
+    http::HeaderMap,
     response::Response,
 };
 use serde::Deserialize;
 
 use crate::{
-    auth::session::load_session_from_jar, db::MomentRow, error::AppError, state::AppState, storage,
+    auth::session::load_session_from_jar, config::StorageBackendKind, db::MomentRow,
+    error::AppError, state::AppState, storage,
 };
 use axum_extra::extract::cookie::CookieJar;
 
-use super::shared_media;
+use super::{file_version::FileVersion, shared_media};
+
+/// As the storage providers say it for the files themselves.
+const CACHING: &str = "private, max-age=86400";
 
 #[derive(Debug, Deserialize)]
 pub struct MediaQuery {
+    /// `thumb`: the small preview. `screen`: a photo in the size of a screen.
     pub variant: Option<String>,
     pub share: Option<String>,
     /// Present: as a file to save instead of something to show.
@@ -47,8 +52,13 @@ pub async fn get_media(
         .ok_or_else(|| AppError::NotFound("Moment not found".into()))?;
 
     let is_thumb = query.variant.as_deref() == Some("thumb");
-    let (key, mime) = if is_thumb && let Some(thumb_key) = &moment.thumb_object_key {
-        (thumb_key.as_str(), "image/webp")
+    let smaller = match query.variant.as_deref() {
+        Some("thumb") => moment.thumb_object_key.as_deref(),
+        Some("screen") => moment.screen_object_key.as_deref(),
+        _ => None,
+    };
+    let (key, mime) = if let Some(key) = smaller {
+        (key, "image/webp")
     } else if is_thumb && moment.media_type == "video" {
         // The video in place of its preview would be a large download that shows as black.
         return Err(AppError::NotFound("This video has no preview".into()));
@@ -61,10 +71,25 @@ pub async fn get_media(
         .is_some()
         .then(|| storage::file_name(moment.captured_at, &moment.id, mime));
 
-    let range_header = headers.get(header::RANGE).and_then(|v| v.to_str().ok());
-
-    state
+    // S3 sends the browser to an address of its own, which handles all this.
+    if state.storage.backend_kind() == StorageBackendKind::S3 {
+        return state
+            .storage
+            .read_object_response(key, mime, None, file_name.as_deref())
+            .await;
+    }
+    // An original never changes, also when it gets another key because it was encrypted.
+    let version = match smaller {
+        Some(key) => FileVersion::new(&["smaller", key]),
+        None => FileVersion::new(&["original", &moment.id]),
+    };
+    if let Some(unchanged) = version.unchanged(&headers, CACHING) {
+        return Ok(unchanged);
+    }
+    let mut response = state
         .storage
-        .read_object_response(key, mime, range_header, file_name.as_deref())
-        .await
+        .read_object_response(key, mime, version.range(&headers), file_name.as_deref())
+        .await?;
+    version.mark(&mut response);
+    Ok(response)
 }

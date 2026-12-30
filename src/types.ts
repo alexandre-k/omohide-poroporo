@@ -75,7 +75,10 @@ export interface MomentItem {
   caption: string;
   /** The small preview picture. Null for a video that has none. */
   imageUrl: string | null;
+  /** The original. */
   mediaUrl: string;
+  /** The photo in the size of a screen, once there is that. */
+  screenUrl?: string;
   shareLink: string;
   /** Milliseconds, like `createdAt`: when it was taken, and when it was added to the album. */
   capturedAt: number;

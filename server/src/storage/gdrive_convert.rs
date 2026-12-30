@@ -171,7 +171,10 @@ const FILES: &str = "SELECT m.id AS moment_id, m.created_at, m.object_key AS id 
      WHERE m.storage_backend = 'gdrive' AND m.object_key NOT LIKE '%/%'
      UNION ALL
      SELECT m.id, m.created_at, m.thumb_object_key FROM moments m
-     WHERE m.storage_backend = 'gdrive' AND m.thumb_object_key NOT LIKE '%/%'";
+     WHERE m.storage_backend = 'gdrive' AND m.thumb_object_key NOT LIKE '%/%'
+     UNION ALL
+     SELECT m.id, m.created_at, m.screen_object_key FROM moments m
+     WHERE m.storage_backend = 'gdrive' AND m.screen_object_key NOT LIKE '%/%'";
 
 impl GDriveStorage {
     /// How many photos and videos are not as the setting wants them.
@@ -430,6 +433,7 @@ impl GDriveStorage {
         for sql in [
             "UPDATE moments SET object_key = ?2 WHERE object_key = ?1",
             "UPDATE moments SET thumb_object_key = ?2 WHERE thumb_object_key = ?1",
+            "UPDATE moments SET screen_object_key = ?2 WHERE screen_object_key = ?1",
         ] {
             let done = sqlx::query(sql)
                 .bind(old_id)

@@ -93,6 +93,8 @@ pub struct MomentRow {
     pub storage_backend: String,
     pub object_key: String,
     pub thumb_object_key: Option<String>,
+    /// The photo in the size of a screen.
+    pub screen_object_key: Option<String>,
     pub mime_type: String,
     pub captured_at: i64,
     pub created_at: i64,

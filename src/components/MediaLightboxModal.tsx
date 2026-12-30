@@ -1,14 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import type { LightboxPayload, MomentItem } from '../types';
 import { neighbour } from '../utils/momentPages';
 import { useMomentPages } from '../utils/useMomentPages';
 import { Icon } from './Icon';
+import { LightboxPhoto } from './LightboxPhoto';
 import { LightboxReactions } from './LightboxReactions';
 import { LightboxVideo } from './LightboxVideo';
 import { MomentMenu } from './MomentMenu';
 import { PlaceButton } from './PlaceButton';
-import { PreviewNote } from './PreviewNote';
-import { SafeImage } from './SafeImage';
 import { isTopDialogOpen } from './TopDialog';
 
 interface MediaLightboxModalProps {
@@ -31,35 +30,6 @@ const BUTTON =
   'inline-flex items-center justify-center h-11 rounded-full text-light-inverse-on-surface hover:bg-light-inverse-on-surface/25 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-light-inverse-primary';
 const ROUND_BUTTON = `${BUTTON} w-11 bg-light-inverse-on-surface/15`;
 const STEP_BUTTON = `${BUTTON} gap-gutter-xs px-gutter-lg font-label text-label-lg disabled:opacity-40`;
-
-/** The small picture from the timeline fills the wait for the original, and stands in for one
- * that this browser cannot show. */
-function Photo({ moment }: { moment: MomentItem }) {
-  const [failed, setFailed] = useState(false);
-  const [seen, setSeen] = useState(false);
-  const layer = 'absolute inset-0 w-full h-full object-contain';
-  return (
-    <div className="relative w-full h-full lg:max-w-5xl">
-      <SafeImage
-        src={moment.imageUrl}
-        alt={failed ? moment.title : ''}
-        onLoad={() => setSeen(true)}
-        className={layer}
-      />
-      {!failed && (
-        <img
-          src={moment.mediaUrl}
-          alt={moment.title}
-          referrerPolicy="no-referrer"
-          onLoad={() => setSeen(true)}
-          onError={() => setFailed(true)}
-          className={layer}
-        />
-      )}
-      {!seen && !failed && <PreviewNote about="photo" />}
-    </div>
-  );
-}
 
 export function MediaLightboxModal({
   payload,
@@ -162,7 +132,7 @@ export function MediaLightboxModal({
         {activeItem.type === 'video' ? (
           <LightboxVideo key={activeItem.id} moment={activeItem} onPreviewMade={onPreviewMade} />
         ) : (
-          <Photo key={activeItem.id} moment={activeItem} />
+          <LightboxPhoto key={activeItem.id} moment={activeItem} />
         )}
       </div>
 

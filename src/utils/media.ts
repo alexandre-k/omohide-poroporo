@@ -1,9 +1,13 @@
+import { COPY_EDGE } from './screenSize';
+
 export interface PreparedThumbnail {
   blob: Blob | null;
   durationSec?: number;
 }
 
 const MAX_THUMB_DIM = 640;
+/** Below this the original is not much larger than a copy would be. */
+const COPY_FROM_DIM = 2560;
 /** After this long the file goes without a preview picture. */
 const PHOTO_TIMEOUT_MS = 15_000;
 const VIDEO_TIMEOUT_MS = 10_000;
@@ -60,17 +64,20 @@ export async function drawFrame(video: HTMLVideoElement): Promise<Blob | null> {
   return drawThumbnail(video, video.videoWidth, video.videoHeight);
 }
 
+/** Reads the picture before it returns, so the element can show something else right after. */
 async function drawThumbnail(
   source: HTMLImageElement | HTMLVideoElement,
   width: number,
   height: number,
+  longest = MAX_THUMB_DIM,
 ): Promise<Blob | null> {
-  const scale = Math.min(1, MAX_THUMB_DIM / Math.max(width, height, 1));
+  const scale = Math.min(1, longest / Math.max(width, height, 1));
   const canvas = document.createElement('canvas');
   canvas.width = Math.max(1, Math.round(width * scale));
   canvas.height = Math.max(1, Math.round(height * scale));
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
+  ctx.imageSmoothingQuality = 'high';
   ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
   return new Promise((resolve) => {
     canvas.toBlob(
@@ -85,14 +92,35 @@ async function drawThumbnail(
   });
 }
 
-async function photoThumbnail(url: string): Promise<PreparedThumbnail> {
+async function loadImage(url: string): Promise<HTMLImageElement> {
   const img = new Image();
   await new Promise((resolve, reject) => {
     img.onload = resolve;
     img.onerror = reject;
     img.src = url;
   });
+  return img;
+}
+
+async function photoThumbnail(url: string): Promise<PreparedThumbnail> {
+  const img = await loadImage(url);
   return { blob: await drawThumbnail(img, img.width, img.height) };
+}
+
+/** A photo in the size of a screen. Null when that is hardly smaller, or shows nothing. */
+export async function drawScreenCopy(photo: HTMLImageElement): Promise<Blob | null> {
+  const { naturalWidth: width, naturalHeight: height } = photo;
+  if (Math.max(width, height) <= COPY_FROM_DIM || isBlank(photo)) return null;
+  return drawThumbnail(photo, width, height, COPY_EDGE);
+}
+
+export async function screenCopyOf(file: File): Promise<Blob | null> {
+  const url = URL.createObjectURL(file);
+  try {
+    return await drawScreenCopy(await loadImage(url));
+  } finally {
+    URL.revokeObjectURL(url);
+  }
 }
 
 function videoThumbnail(

@@ -71,6 +71,8 @@ pub struct FakeDrive {
     pub asked_for_space: usize,
     /// Bytes read in part.
     pub downloaded: usize,
+    /// How often the content of a file was asked for.
+    pub reads: usize,
     /// Does not know about folders with limited access.
     pub cannot_limit: bool,
     sessions: HashMap<String, Session>,
@@ -445,6 +447,8 @@ async fn read(
         if drive.broken.contains(&id) {
             return StatusCode::SERVICE_UNAVAILABLE.into_response();
         }
+    } else {
+        drive.reads += 1;
     }
     let Some(node) = drive.nodes.get(&id) else {
         return StatusCode::NOT_FOUND.into_response();

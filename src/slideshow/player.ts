@@ -38,6 +38,8 @@ export interface PlayerOptions {
   /** TVs can only have one video open at a time. */
   loadVideosAhead: boolean;
   onChange: (view: PlayerView) => void;
+  /** A photo has loaded. It may be the next one, which nobody sees yet. */
+  onPhoto?: (item: SlideshowItem, picture: HTMLImageElement) => void;
 }
 
 /** 1: the next one, -1: the one before. */
@@ -105,6 +107,8 @@ export class Player {
         if (this.states[d].still !== 'ready') paintBackdrop(deck.backdrop, deck.photo);
         setFit(deck.mount, deck.photo.naturalWidth, deck.photo.naturalHeight);
         if (d === this.active) this.showLoaded();
+        const { item } = this.states[d];
+        if (item) this.options.onPhoto?.(item, deck.photo);
       });
       this.listen(deck.photo, 'error', () => (this.states[d].photo = 'failed'));
       this.listen(deck.video, 'playing', () => {

@@ -77,6 +77,8 @@ export interface QueueDeps {
   createThumbnail: (file: File) => Promise<PreparedThumbnail>;
   thumbnailMimeType: () => string;
   readTakenAt: (file: File) => Promise<TakenAt>;
+  /** A smaller copy to look at, after the photo is posted. Nothing waits for it. */
+  makeScreenCopy: (momentId: string, file: File) => Promise<void>;
   md5: typeof md5;
   storage: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>;
 }
@@ -535,6 +537,7 @@ export class UploadQueue {
       this.drop(item.id);
       this.set({ postedCount: this.state.postedCount + 1 });
       this.onPosted(moment);
+      if (item.type === 'photo') void this.deps.makeScreenCopy(moment.id, item.file);
     } catch (err) {
       if (this.deps.isFinal(err)) this.startOver(job);
       // Stopped while it waited for the network. It is sent, and posting it later goes on from here.
