@@ -187,6 +187,7 @@ This check needs no server and none of the album's code. It is what you would do
 When all is well, it looks like this:
 
 ```text
+-   Your key is age1...
 OK  Key: your key opens the album's keys (album-keys.age).
 OK  Backup: omohide-2026-12-30.db.age is whole and has the family and 1,204 posts.
 OK  Photos and videos: 86 files opened, each the same as the original.
@@ -195,7 +196,7 @@ OK  Photos and videos: 86 files opened, each the same as the original.
 All that was checked is good.
 ```
 
-A line with `NO` says what is wrong. The exit status is 1 then, and 2 when it could not check at all.
+The first line is the public part of your key, which the album shows too when you turn encryption on. A line with `NO` says what is wrong. The exit status is 1 then, and 2 when it could not check at all.
 
 **Only a database copy.** Give it the two files instead of a folder:
 

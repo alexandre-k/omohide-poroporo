@@ -59,6 +59,14 @@ def keys_in(text):
     return words
 
 
+def public_part(key):
+    """How age-keygen names it. Tells keys apart and opens nothing."""
+    made = subprocess.run(["age-keygen", "-y"], input=f"{key}\n", capture_output=True, text=True)
+    if made.returncode != 0:
+        raise CannotCheck("A character in that key is wrong or missing. Copy it again.")
+    return made.stdout.strip()
+
+
 def opened(path, keys):
     """The content of a file as `age -d` gives it, part by part."""
     with subprocess.Popen(
@@ -292,7 +300,7 @@ def main():
     try:
         if sys.version_info < (3, 11):
             raise CannotCheck("This needs Python 3.11 or newer.")
-        if not shutil.which("age"):
+        if not (shutil.which("age") and shutil.which("age-keygen")):
             raise CannotCheck("The age tool is not installed: https://age-encryption.org")
         files = files_in(args.paths)
         named = [(BACKUP.search(name_of(f)), f) for f in files]
@@ -303,7 +311,10 @@ def main():
         plain = len(others) - len(key_files) - len(encrypted)
 
         text = args.key.read_text() if args.key else getpass.getpass("Your key (not shown): ")
-        keys = check_keys(key_files, encrypted or backups, keys_in(text), report)
+        owner = keys_in(text)
+        # A new kind of key has a public part of 1,900 characters. The album shows as much of it.
+        report.note(f"Your key is {', '.join(public_part(key)[:62] for key in owner)}")
+        keys = check_keys(key_files, encrypted or backups, owner, report)
         # Without the right key the same would be said again for every file.
         if keys:
             check_files(encrypted, keys, check_backup(backups, keys, report), report)
