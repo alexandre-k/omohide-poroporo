@@ -196,7 +196,7 @@ podman-compose up -d album https  # または album tunnel、または album
    ```
 
 - **ディスク**はブロックストレージにします。多くのクラスターでは、それが標準です（Amazon EBS、Google Persistent Disk、Azure Disk、k3sのlocal-pathなど）。`storageClassName`にEFS、Azure Files、NFSは選ばないでください。
-- **`replicas: 1`と`Recreate`**は変えないでください。そのため、更新のときは数秒だけアルバムが止まります。
+- **`replicas: 1`と`Recreate`は**変えないでください。そのため、更新のときは数秒だけアルバムが止まります。
 - **Ingressを使わない場合**は、Cloudflare TunnelやGatewayを、サービス`omohide-api`の80番に向けます。そのときは`kustomization.yaml`から`ingress.yaml`を外します。
 
 ## ホスティングサービス

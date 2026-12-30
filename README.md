@@ -26,7 +26,7 @@ Relatives log in with LINE, so nobody needs a new account or a password. The alb
 ## Contents
 
 - [What it does](#what-it-does) · [Screens](#screenshots) · [How it is built](#architecture)
-- **Setting it up:** [what you need](#what-you-need) · [deployment](#deployment) · [your family](#your-family) · [Google Drive](#google-drive) · [places for the long run](docs/storage.md) · [S3 instead](#switching-storage-to-aws-s3) · [local development](#local-development)
+- **Setting it up:** [what you need](#what-you-need) · [deployment](#deployment) · [**step by step on your own server**](docs/self-hosting.md) · [your family](#your-family) · [Google Drive](#google-drive) · [places for the long run](docs/storage.md) · [S3 instead](#switching-storage-to-aws-s3) · [local development](#local-development)
 - **Using it:** [editing and deleting](#editing-and-deleting) · [dates and places](#dates-and-places) · [on this day](#on-this-day) · [notifications](#the-albums-own-notifications) · [share links](#share-links) · [photo frame](#digital-photo-frame)
 - **Looking after it:** [when something breaks](#when-something-breaks) · [encryption](#encryption) · [database backup](#database-backup)
 
@@ -128,7 +128,7 @@ The server also serves the web app, so nothing else is needed. The web app can b
 
 | | |
 |---|---|
-| **A server** | Anything that runs a Linux container (x86-64), with a folder that lasts for the database. |
+| **A server** | Anything that runs a Linux container, with a real disk that lasts for the database. The image is for x86-64; for ARM you [build it yourself](docs/self-hosting.md#building-the-image-yourself). |
 | **An address with HTTPS** | Phones have to reach it. LINE sends people back to it after the login, and notifications work only over HTTPS. |
 | **A LINE Login channel** | Made in the [LINE Developers Console](https://developers.line.biz/en/docs/line-login/getting-started/), with **Web app** as its type. Enter `https://your-address/api/auth/line/callback` as the callback URL. Set the channel to **Published**; until then only its admins and testers can log in. |
 | **Storage** | A personal Google account, of which the album uses the Drive space, or an S3 bucket. |
@@ -141,14 +141,24 @@ Every setting is in [`.env.example`](.env.example), with a comment. The server d
 
 ## Deployment
 
-The album is one ordinary container, so it runs with Docker, Podman, Kubernetes or a platform that takes images. [`Dockerfile`](Dockerfile) builds it, and every version of `main` is at `ghcr.io/alexandre-k/omohide-poroporo` for x86-64.
+**[Running the album on your own server](docs/self-hosting.md)** goes through it step by step: LINE, Google Drive or S3, HTTPS, updates, backup and restore, and what to check when it does not start.
 
+The album is one ordinary container, so nothing ties it to one kind of server:
+
+| | Start from |
+|---|---|
+| **Docker** | [`deploy/compose`](deploy/compose), with HTTPS through Caddy or a Cloudflare Tunnel ([steps](docs/self-hosting.md#docker)) |
+| **Podman** | [`deploy/podman`](deploy/podman) as a service, or the same Compose file ([steps](docs/self-hosting.md#podman)) |
+| **Kubernetes** | [`deploy/kubernetes`](deploy/kubernetes) for any cluster, [`deploy/k3s`](deploy/k3s) for k3s with Traefik and cert-manager ([steps](docs/self-hosting.md#kubernetes)) |
+| **A hosting platform** | Fly.io, Railway and Render should fit. Platforms without a disk that lasts do not ([which and why](docs/self-hosting.md#hosting-platforms)) |
+
+If you build a setup of your own:
+
+- Every version of `main` is at `ghcr.io/alexandre-k/omohide-poroporo`, and [`Dockerfile`](Dockerfile) builds it.
 - It listens on port 8080. `/healthz` answers when it runs.
-- The database is in `/data`. Keep that folder, and let user `10001` write to it: the container does not run as root.
+- The database is in `/data`. Keep that folder on a real disk, not a network drive, and let user `10001` write to it: the container does not run as root.
 - Run **one** container at a time. SQLite wants a single writer.
-- `FRONTEND_ORIGIN` and `API_BASE_URL` are both the address that people open, exactly. Leave `COOKIE_DOMAIN` empty then; it is for an API on a subdomain of its own.
-
-**On Kubernetes**, [`deploy/k3s/`](deploy/k3s/) has manifests to start from: put in your address, the image and a copy of `secret.example.yaml`, then `kubectl apply -k deploy/k3s`. They are written for k3s with Traefik and cert-manager; elsewhere, change `ingress.yaml`.
+- `FRONTEND_ORIGIN` is the address that people open, exactly. `API_BASE_URL` follows it, and `COOKIE_DOMAIN` stays empty. Both are for an API on a subdomain of its own.
 
 ### How this repository deploys itself
 
@@ -217,7 +227,7 @@ The album works in a personal Google account through a token that you make once.
 
 1. In [Google Cloud](https://console.cloud.google.com/), make a project, turn on the **Google Drive API**, and set up the OAuth consent screen. Switch it to **In production**: while it is in *Testing*, the token ends after 7 days.
 2. Under Credentials, make an OAuth client of the type **Desktop app**.
-3. Run this with its ID and secret. It needs [Rust](https://rustup.rs/):
+3. Run this with its ID and secret. It needs [Rust](https://rustup.rs/); with Docker or Podman, [the image does it too](docs/self-hosting.md#google-drive):
 
    ```bash
    cd server
@@ -261,7 +271,7 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 
 ### How full Google Drive is
 
-<img src="docs/assets/13-owner.png" alt="The encryption switch and the space used in Google Drive, at the end of the news screen" width="360" />
+<img src="docs/assets/13-space.png" alt="The space used in Google Drive, at the end of the news screen" width="360" />
 
 Owners see it at the end of 通知: how much of the Drive's space is used, and how much of that is the album's photos and videos. Gmail and Google Photos use the same space. When the trash takes up much of it, the album says so, and when less than 5 GB is left, owners [get a message](#when-something-breaks).
 
@@ -312,7 +322,7 @@ You need [Bun](https://bun.sh/) and [Rust](https://rustup.rs/).
    LINE_REDIRECT_URI=http://localhost:3000/api/auth/line/callback
    ```
 
-   Then fill in `FAMILY_INVITE_CODE`, the LINE Login channel, which needs the same callback URL, and the [Google Drive token](#a-refresh-token).
+   Then fill in `SESSION_SECRET` (any long text), `FAMILY_INVITE_CODE`, the LINE Login channel, which needs the same callback URL, and the [Google Drive token](#a-refresh-token).
 
 3. Start the server. It answers at `http://127.0.0.1:8080/healthz`:
 
@@ -567,6 +577,14 @@ New photos also get a new album key from then on. So somebody who had the old ke
 
 Files that were encrypted before the album had `album-keys.age` (the first version, 29 December 2026) still open with the old key itself. To end that, turn encryption off, press 「元の形に戻す」, and turn it on again.
 
+### Checking that it works
+
+An owner opens 通知 and presses a button under 「きちんと守られているか確かめる」. The album then opens the keys, the newest backup, and photos and videos, and says for each whether it is as it should be. 「すぐに確かめる」 takes about ten of them, 「すべて確かめる」 takes them all (about four hours for 100 GB). It only reads, and changes nothing.
+
+Whether the key in your password manager is the right one, only a check on your own computer can show: it needs neither the server nor the album. Do both once after turning encryption on, and again after changing your key. [Checking that it works](docs/encryption.md#checking-that-it-works) has the steps and what each answer means.
+
+<img src="docs/assets/14-encryption.png" alt="The encryption switch and a finished check: the key, opening without the album, the backup and the photos are all fine" width="320" />
+
 ### Turning it off
 
 New files are stored as they are again. Encrypted ones still open in the album, **as long as the key stays where it is**; 「元の形に戻す」 turns them back into ordinary files, and can be stopped at any time. Encrypted database copies stay encrypted, so keep the key at least until they are gone (a year).
@@ -667,8 +685,9 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── problems/      # Tells owners when something stays broken
 │       ├── on_this_day.rs # The morning message
 │       └── backup.rs      # The daily copy of the database
-├── docs/                  # How the encryption works, where to keep the photos, and the pictures here
-├── deploy/k3s/            # Kubernetes manifests to start from
+├── docs/                  # Running it yourself, the encryption, where to keep the photos, the pictures here
+├── deploy/                # Files to start from: Docker, Podman, Kubernetes, k3s, Fly.io
+├── scripts/               # The check of the encryption that runs on your own computer
 └── Dockerfile             # Server and web app in one container
 ```
 
