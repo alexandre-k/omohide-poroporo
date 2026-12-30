@@ -1,6 +1,13 @@
 // Shows the album's notifications (server/src/push/mod.rs). It keeps no copies of pages or
 // photos, so the album always comes fresh from the server.
 
+try {
+  // Loads encrypted photos and videos from Google Drive (src/direct/worker.ts).
+  importScripts('/media-sw.js');
+} catch {
+  // Then they come through the server, and notifications work as ever.
+}
+
 self.addEventListener('install', () => self.skipWaiting());
 self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
 

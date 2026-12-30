@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api/client';
+import { useVideoSource } from '../direct/useVideoSource';
 import type { MomentItem } from '../types';
 import { LatePreview } from '../utils/latePreview';
 import { createVideoPreview, drawFrame } from '../utils/media';
@@ -16,6 +17,7 @@ const TOOLS = { fromFile: createVideoPreview, fromScreen: drawFrame, store: api.
 
 /** The open video. When it has no preview, or one that shows nothing, it gets one now. */
 export function LightboxVideo({ moment, onPreviewMade }: LightboxVideoProps) {
+  const { src, ...watching } = useVideoSource(moment.mediaUrl);
   const picture = usePicture(moment.imageUrl);
   const missing = picture === 'blank' || picture === 'failed';
   const [givenUp, setGivenUp] = useState(false);
@@ -51,10 +53,16 @@ export function LightboxVideo({ moment, onPreviewMade }: LightboxVideoProps) {
 
   return (
     <PreviewVideo
-      src={moment.mediaUrl}
+      // From another place, it is another video element.
+      key={src}
+      src={src}
+      {...watching}
       poster={moment.imageUrl}
       status={missing && !givenUp ? 'making' : previewStatus(moment.imageUrl, picture)}
-      onTimeUpdate={(e) => void late.current?.offer(e.currentTarget)}
+      onTimeUpdate={(e) => {
+        watching.onTimeUpdate(e);
+        void late.current?.offer(e.currentTarget);
+      }}
       className="w-full h-full lg:max-w-5xl object-contain"
     />
   );

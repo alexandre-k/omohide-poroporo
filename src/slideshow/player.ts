@@ -1,3 +1,4 @@
+import { fromServer, isFromDrive, noteTrouble, videoSource } from '../direct/device';
 import type { SlideshowItem } from './items';
 
 /** Everything one item needs on the screen. Two of these take turns. */
@@ -110,14 +111,20 @@ export class Player {
         const { item } = this.states[d];
         if (item) this.options.onPhoto?.(item, deck.photo);
       });
-      this.listen(deck.photo, 'error', () => (this.states[d].photo = 'failed'));
+      this.listen(deck.photo, 'error', () => {
+        const src = deck.photo.getAttribute('src') ?? '';
+        if (isFromDrive(src)) deck.photo.src = fromServer(src);
+        else this.states[d].photo = 'failed';
+      });
       this.listen(deck.video, 'playing', () => {
         // With a picture format it does not know, a browser may play the sound alone.
         this.states[d].video = deck.video.videoWidth > 0 ? 'ready' : 'failed';
         setFit(deck.mount, deck.video.videoWidth, deck.video.videoHeight);
+        this.compareWays(d);
         if (d === this.active) this.showLoaded();
       });
       this.listen(deck.video, 'error', () => {
+        if (this.loadFromServer(d)) return;
         this.states[d].video = 'failed';
         if (d === this.active) this.showLoaded();
       });
@@ -268,6 +275,8 @@ export class Player {
         this.nudged = true;
         this.stuck = 0;
         this.startOver();
+      } else if (this.loadFromServer(this.active)) {
+        this.stuck = 0;
       } else {
         this.states[this.active].video = 'failed';
         this.showLoaded();
@@ -413,8 +422,26 @@ export class Player {
     if (item === null || video.hasAttribute('src')) return;
     video.preload = 'auto';
     video.muted = !this.sound || this.soundRefused;
-    video.setAttribute('src', item.mediaUrl);
+    video.setAttribute('src', videoSource(item.mediaUrl));
     video.load();
+  }
+
+  /** A video that did not come from Google Drive. False: it already came from the server. */
+  private loadFromServer(d: 0 | 1): boolean {
+    const { video } = this.decks[d];
+    const src = video.getAttribute('src') ?? '';
+    if (!isFromDrive(src)) return false;
+    video.setAttribute('src', fromServer(src));
+    video.load();
+    if (d === this.active && this.isVideoOn() && !this.paused) this.play();
+    return true;
+  }
+
+  /** Drive is not worth trying first when the same video then plays from the server. */
+  private compareWays(d: 0 | 1): void {
+    const url = this.states[d].item?.mediaUrl ?? '';
+    const src = this.decks[d].video.getAttribute('src') ?? '';
+    if (isFromDrive(url) && !isFromDrive(src) && this.states[d].video === 'ready') noteTrouble();
   }
 
   /** Gives the memory back: a TV or an old tablet has little. */
@@ -438,8 +465,9 @@ export class Player {
 
   private play(): void {
     const { video, item } = this;
+    const src = video.getAttribute('src');
     video.play()?.catch((err: unknown) => {
-      if (item !== this.item) return;
+      if (item !== this.item || video.getAttribute('src') !== src) return;
       const name = err instanceof Error ? err.name : '';
       if (name === 'NotAllowedError' && !video.muted) {
         this.soundRefused = true;

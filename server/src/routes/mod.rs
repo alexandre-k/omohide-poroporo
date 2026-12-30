@@ -275,6 +275,8 @@ pub fn build_router(state: AppState) -> Router {
 /// what is in them, so those never change.
 async fn set_page_headers(policy: HeaderValue, request: Request, next: Next) -> Response {
     let has_hash = request.uri().path().starts_with("/assets/");
+    // It asks Google Drive for files, and goes by its own headers and not by those of the page.
+    let is_worker = request.uri().path() == "/sw.js";
     let mut response = next.run(request).await;
     let is_page = response
         .headers()
@@ -289,7 +291,7 @@ async fn set_page_headers(policy: HeaderValue, request: Request, next: Next) -> 
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static(caching));
-    if is_page {
+    if is_page || is_worker {
         response
             .headers_mut()
             .insert(header::CONTENT_SECURITY_POLICY, policy);

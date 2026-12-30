@@ -16,6 +16,7 @@ use crate::{
     auth::session::AuthMember,
     db::{MemberRow, MomentRow},
     error::AppError,
+    routes::page_safety,
     state::AppState,
     storage::{self, DirectRead, DirectReads},
 };
@@ -52,24 +53,6 @@ pub async fn is_for(state: &AppState, member: &MemberRow) -> Result<bool, AppErr
         && AllowedFor::read(&state.db).await?.includes(member))
 }
 
-/// What the album shows. Anything else, which a page could take for a document or a script, goes
-/// the usual way.
-fn is_shown(mime: &str) -> bool {
-    matches!(
-        mime,
-        "image/jpeg"
-            | "image/png"
-            | "image/webp"
-            | "image/heic"
-            | "image/heif"
-            | "image/gif"
-            | "image/avif"
-            | "video/mp4"
-            | "video/quicktime"
-            | "video/webm"
-    )
-}
-
 /// Ask again after this many seconds.
 const SOON: u32 = 3;
 const LATER: u32 = 300;
@@ -94,7 +77,8 @@ pub async fn open_original(
         read = direct.open(&moment.object_key).await?;
     }
     let answer = match read {
-        DirectRead::Yes(file) if is_shown(&file.mime_type) => {
+        DirectRead::Yes(mut file) => {
+            file.mime_type = page_safety::shown_type(&file.mime_type).to_string();
             let name = storage::file_name(moment.captured_at, &moment.id, &file.mime_type);
             json!({ "file": file, "name": name })
         }

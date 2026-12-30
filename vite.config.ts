@@ -1,5 +1,6 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import {build as bundle} from 'esbuild';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
@@ -9,6 +10,25 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
+      // The part of the service worker that loads files from Google Drive. Its name has no hash,
+      // because public/sw.js, which the browser asks for under one name forever, asks for it.
+      {
+        name: 'build-media-worker',
+        apply: 'build',
+        async closeBundle(error?: Error): Promise<void> {
+          if (error) {
+            return;
+          }
+          await bundle({
+            entryPoints: [path.resolve(__dirname, 'src/direct/worker.ts')],
+            outfile: path.resolve(__dirname, 'dist/media-sw.js'),
+            bundle: true,
+            minify: true,
+            format: 'iife',
+            target: 'es2022',
+          });
+        },
+      },
       // Copies src/assets into dist/ so root-relative URLs like
       // "/src/assets/images/..." (e.g. generate_image output) still resolve
       // in production builds. Do not remove.
