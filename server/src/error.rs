@@ -51,6 +51,9 @@ impl IntoResponse for AppError {
 
         let message = match &self {
             AppError::Db(_) | AppError::Internal(_) => "Internal server error".to_string(),
+            // What the services answered is for the log.
+            AppError::Storage(_) => "Storage error".to_string(),
+            AppError::External(_) => "External API error".to_string(),
             other => other.to_string(),
         };
 
