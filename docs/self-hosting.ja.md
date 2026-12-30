@@ -22,7 +22,7 @@ DockerとPodmanの手順は、2026年12月30日に、架空の鍵を使って実
 | **HTTPSのアドレス** | スマホから開ける必要があります。ログインとお知らせにはHTTPSが必要です。 |
 | **外向きのHTTPS通信** | LINE、GoogleまたはS3、[お知らせの配信サービス](../README.ja.md#notifications)へつながる必要があります。 |
 
-写真と動画は、このディスクには入りません。GoogleドライブかS3に保存します。どこがよいかは「[写真と動画を長く残すための保存先](storage.ja.md)」で比べています。Googleドライブの場合、誰かが見る写真や動画は、毎回サーバーを通ります。外向きの通信量に料金がかかるサービスでは、動画の分も数えられます。S3の場合は、スマホへ直接届きます。
+写真と動画は、このディスクには入りません。GoogleドライブかS3に保存します。どこがよいかは「[写真と動画を長く残すための保存先](storage.ja.md)」で比べています。Googleドライブの場合、誰かが見る写真や動画は、毎回サーバーを通ります。外向きの通信量に料金がかかるサービスでは、動画の分も数えられます。暗号化を使っていれば、動画と元の画質の写真を[家族の端末がGoogleドライブから直接読み込む](direct-viewing.md)ようにもできます。S3の場合は、スマホへ直接届きます。
 
 **ARMのコンピューター**（Raspberry Pi、OracleやAmazonのARMサーバーなど）：公開しているイメージはx86-64用だけなので、[自分でビルド](#イメージを自分でビルドする)してください。
 
@@ -338,6 +338,7 @@ Podmanの場合は、間の2つのコマンドの`docker compose run --rm --no-d
 | `unable to open database file` | ユーザー10001が`/data`に書き込めません。ボリュームではなく自分のフォルダーを使っている場合は`sudo chown 10001:10001 フォルダー`、root権限なしのPodmanでは`podman unshare chown 10001:10001 フォルダー`を実行します。ホスティングサービスでは[`deploy/root-disk`](../deploy/root-disk/Dockerfile)を使います。 |
 | `exec format error` | ARMのコンピューターです。[イメージを自分でビルド](#イメージを自分でビルドする)します。 |
 | `DRIVE_ENCRYPTION_KEY cannot be used` | 鍵が途中で切れています。`AGE-SECRET-KEY-1`で始まる1行です。 |
+| `GDRIVE_VIEWER_KEY cannot be used` | [閲覧専用アカウント](direct-viewing.md#setting-it-up)の鍵のファイルが、途中で切れています。 |
 | `address already in use` | ほかのものがそのポートを使っています。8080番なら、`.env`の`ALBUM_PORT`を変えます。80番や443番なら、別のWebサーバーが動いているので、HTTPSはそちらに任せます。 |
 
 動いてはいるのに、うまくいかないとき：
