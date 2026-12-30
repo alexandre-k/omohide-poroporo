@@ -63,6 +63,10 @@ pub struct FakeDrive {
     pub token_revoked: bool,
     /// The account's space in bytes: (limit, used). None: no limit.
     pub space: Option<(u64, u64)>,
+    /// How much of the used space is in the trash.
+    pub in_trash: u64,
+    /// How often it was asked for the space.
+    pub asked_for_space: usize,
     /// Bytes read in part.
     pub downloaded: usize,
     /// Does not know about folders with limited access.
@@ -340,8 +344,9 @@ pub async fn start_fake_drive() -> (String, Drive) {
             "/drive/v3/about",
             get(|State(s): State<Drive>, Query(q): Q| async move {
                 // Real Drive refuses the request without it.
-                assert_eq!(q["fields"], "storageQuota(limit,usage)");
-                let drive = s.lock();
+                assert_eq!(q["fields"], "storageQuota(limit,usage,usageInDriveTrash)");
+                let mut drive = s.lock();
+                drive.asked_for_space += 1;
                 if drive.fault == Some(Fault::Refuse) {
                     return StatusCode::SERVICE_UNAVAILABLE.into_response();
                 }
@@ -349,6 +354,7 @@ pub async fn start_fake_drive() -> (String, Drive) {
                 if let Some((limit, used)) = drive.space {
                     quota = json!({ "limit": limit.to_string(), "usage": used.to_string() });
                 }
+                quota["usageInDriveTrash"] = drive.in_trash.to_string().into();
                 Json(json!({ "storageQuota": quota })).into_response()
             }),
         )

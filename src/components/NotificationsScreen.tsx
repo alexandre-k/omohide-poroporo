@@ -6,6 +6,7 @@ import { EncryptionSection } from './EncryptionSection';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
 import { ShareLinksSection } from './ShareLinksSection';
+import { SpaceSection } from './SpaceSection';
 import { Switch } from './Switch';
 
 interface NotificationsScreenProps {
@@ -223,6 +224,7 @@ export function NotificationsScreen({
           <ShareLinksSection onRequestDelete={onRequestDelete} />
 
           {me.isOwner && <EncryptionSection />}
+          {me.isOwner && <SpaceSection />}
 
           {/* Signed-in Account Switcher (gives mobile users direct path to Login OAuth screen) */}
           <section className="lg:hidden bg-light-surface-container-lowest border border-light-outline-variant rounded-md p-gutter-lg shadow-sm flex items-center justify-between gap-gutter-md">

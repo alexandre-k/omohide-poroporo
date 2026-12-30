@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, atomic::AtomicBool},
-    time::Duration as StdDuration,
+    time::{Duration as StdDuration, Instant},
 };
 
 use async_trait::async_trait;
@@ -24,8 +24,8 @@ use crate::{
 };
 
 use super::{
-    ConversionTrouble, DirectUploads, FileEncryption, StorageCheck, StorageProvider, UploadHint,
-    UploadTarget,
+    ConversionTrouble, DirectUploads, FileEncryption, Quota, StorageCheck, StorageProvider,
+    UploadHint, UploadTarget,
     gdrive_album::Folder,
     gdrive_convert::{Family, converted_name},
     gdrive_direct::Sessions,
@@ -110,6 +110,7 @@ pub struct GDriveStorage {
     pub(super) conversion_lock: Mutex<()>,
     pub(super) conversion_wake: Notify,
     pub(super) conversion_trouble: Mutex<Option<ConversionTrouble>>,
+    pub(super) last_quota: Mutex<Option<(Instant, Quota)>>,
 }
 
 impl GDriveStorage {
@@ -132,6 +133,7 @@ impl GDriveStorage {
             conversion_lock: Mutex::default(),
             conversion_wake: Notify::new(),
             conversion_trouble: Mutex::default(),
+            last_quota: Mutex::default(),
         }
     }
 
@@ -642,6 +644,10 @@ impl StorageProvider for GDriveStorage {
 
     async fn check(&self) -> Option<StorageCheck> {
         Some(self.check_drive().await)
+    }
+
+    async fn quota(&self) -> Result<Option<Quota>, AppError> {
+        self.recent_quota().await.map(Some)
     }
 }
 
