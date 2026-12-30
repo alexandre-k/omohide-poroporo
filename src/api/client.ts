@@ -332,6 +332,23 @@ export interface Problem {
   help_url: string;
 }
 
+/** How full the Google account is that holds the album, in bytes. For owners. */
+export type Space =
+  /** The album is not kept in Google Drive. */
+  | { available: false }
+  | {
+      available: true;
+      /** What the account's plan holds. */
+      limit: number | null;
+      /** By everything in the account, the trash included. */
+      used: number;
+      trash: number;
+      /** The album's photos and videos. */
+      album: number;
+      /** So little is left that the owners are warned. */
+      low: boolean;
+    };
+
 /** Whether Google can look into the files. For owners. */
 export type Encryption =
   /** The server has no key. */
@@ -735,6 +752,7 @@ export const api = {
   getEncryption: () => requestJson<Encryption>('/api/encryption'),
   updateEncryption: (change: { enabled?: boolean; converting?: boolean }) =>
     requestJson<Encryption>('/api/encryption', { method: 'PATCH', body: JSON.stringify(change) }),
+  getSpace: () => requestJson<Space>('/api/space'),
   getProblems: () => requestJson<Problem[]>('/api/problems'),
   getNotifications: async () =>
     (await requestJson<NotificationDto[]>('/api/notifications')).map(mapNotificationDto),
