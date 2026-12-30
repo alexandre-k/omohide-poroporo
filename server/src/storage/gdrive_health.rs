@@ -1,22 +1,30 @@
 //! Whether Google Drive works for the album, and how much room is left.
 
+use std::time::{Duration, Instant};
+
 use serde::Deserialize;
 
 use crate::error::AppError;
 
-use super::{StorageCheck, gdrive::GDriveStorage};
+use super::{Quota, StorageCheck, gdrive::GDriveStorage};
+
+/// Longer than the time between two checks for problems, so that a page with the numbers hardly
+/// ever waits for Google.
+const QUOTA_AGE: Duration = Duration::from_secs(15 * 60);
 
 #[derive(Deserialize)]
 struct About {
     #[serde(rename = "storageQuota")]
-    quota: Quota,
+    quota: AboutQuota,
 }
 
 /// In bytes. Drive writes them as text, and leaves the limit out when there is none.
 #[derive(Deserialize)]
-struct Quota {
+struct AboutQuota {
     limit: Option<String>,
     usage: Option<String>,
+    #[serde(rename = "usageInDriveTrash")]
+    trash: Option<String>,
 }
 
 impl GDriveStorage {
@@ -34,11 +42,31 @@ impl GDriveStorage {
         }
     }
 
+    /// Asked every time: a file is about to be stored, or somebody is to be warned.
     pub(super) async fn free_space(&self) -> Result<Option<u64>, AppError> {
+        let quota = self.ask_quota().await?;
+        *self.last_quota.lock().await = Some((Instant::now(), quota));
+        Ok(quota.free())
+    }
+
+    /// What Google said lately. Two pages that open at the same time ask it once.
+    pub(super) async fn recent_quota(&self) -> Result<Quota, AppError> {
+        let mut last = self.last_quota.lock().await;
+        if let Some((asked, quota)) = *last
+            && asked.elapsed() < QUOTA_AGE
+        {
+            return Ok(quota);
+        }
+        let quota = self.ask_quota().await?;
+        *last = Some((Instant::now(), quota));
+        Ok(quota)
+    }
+
+    async fn ask_quota(&self) -> Result<Quota, AppError> {
         let req = self
             .http
             .get(self.about_url())
-            .query(&[("fields", "storageQuota(limit,usage)")]);
+            .query(&[("fields", "storageQuota(limit,usage,usageInDriveTrash)")]);
         let invalid = |e: String| AppError::Storage(format!("Invalid Drive about response: {e}"));
         let about: About = self
             .request("about", req)
@@ -48,8 +76,11 @@ impl GDriveStorage {
             .await
             .map_err(|e| invalid(e.to_string()))?;
         let bytes = |text: Option<String>| text.and_then(|t| t.parse::<u64>().ok());
-        let used = bytes(about.quota.usage).unwrap_or(0);
-        Ok(bytes(about.quota.limit).map(|limit| limit.saturating_sub(used)))
+        Ok(Quota {
+            limit: bytes(about.quota.limit),
+            used: bytes(about.quota.usage).unwrap_or(0),
+            trash: bytes(about.quota.trash).unwrap_or(0),
+        })
     }
 }
 

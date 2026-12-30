@@ -48,7 +48,7 @@ const LAST_HOUR: u32 = 20;
 const BLIND_AFTER: TimeDelta = TimeDelta::minutes(60);
 
 const DISK_LOW: u64 = 1_000_000_000;
-const DRIVE_LOW: u64 = 5_000_000_000;
+pub const DRIVE_LOW: u64 = 5_000_000_000;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Space {
