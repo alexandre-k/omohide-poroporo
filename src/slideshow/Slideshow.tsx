@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { ApiError, api } from '../api/client';
 import { Icon } from '../components/Icon';
 import { useFamily } from '../family';
+import { screenCopies } from '../utils/screenCopy';
 import { AlbumWatch, type Link } from './albumWatch';
 import { ClockStrip } from './Clock';
 import { inOrder, refreshed, select, withItems, type SlideshowItem } from './items';
@@ -193,6 +194,13 @@ export function Slideshow({ startWith, onClose }: SlideshowProps) {
         sound,
         loadVideosAhead: !isTv(navigator.userAgent),
         onChange: setView,
+        // A TV has too little memory for this. Whatever else runs the frame goes through the whole
+        // album, also the photos that nobody opens.
+        onPhoto: isTv(navigator.userAgent)
+          ? undefined
+          : (item, picture) => {
+              if (item.lacksCopy) void screenCopies.fromScreen(item.id, item.mediaUrl, picture);
+            },
       });
       player.current.start({ id: startWith, kept: startWith !== undefined });
     },

@@ -110,6 +110,7 @@ test('photos from past years say how long ago and which year they are from', () 
             image_url: '/thumb',
             has_preview: true,
             media_url: '/full',
+            screen_url: '/screen',
             captured_at: taken,
             date_known: true,
             created_at: taken + 1,

@@ -431,7 +431,7 @@ pub fn spawn_check(storage: Arc<dyn StorageProvider>) {
 }
 
 /// Notes down a deleted moment's files, in the transaction that deletes it. `sync_album` then
-/// moves the photo to Drive's trash and deletes the thumbnail, and tries again what fails.
+/// moves the photo to Drive's trash and deletes its smaller copies, and tries again what fails.
 pub async fn queue_drive_removal(
     tx: &mut SqliteConnection,
     moment: &MomentRow,
@@ -439,7 +439,11 @@ pub async fn queue_drive_removal(
     if moment.storage_backend != StorageBackendKind::GDrive.as_str() {
         return Ok(());
     }
-    for key in [Some(&moment.object_key), moment.thumb_object_key.as_ref()] {
+    for key in [
+        Some(&moment.object_key),
+        moment.thumb_object_key.as_ref(),
+        moment.screen_object_key.as_ref(),
+    ] {
         // A key with a slash was reserved but never uploaded.
         if let Some(key) = key.filter(|k| !k.contains('/')) {
             sqlx::query("INSERT OR IGNORE INTO drive_pending_deletes (drive_id) VALUES (?)")
@@ -459,7 +463,10 @@ pub fn spawn_s3_removal(storage: Arc<dyn StorageProvider>, moments: &[MomentRow]
     let keys: Vec<String> = moments
         .iter()
         .filter(|m| m.storage_backend == StorageBackendKind::S3.as_str())
-        .flat_map(|m| [Some(m.object_key.clone()), m.thumb_object_key.clone()])
+        .flat_map(|m| {
+            let (thumb, screen) = (m.thumb_object_key.clone(), m.screen_object_key.clone());
+            [Some(m.object_key.clone()), thumb, screen]
+        })
         .flatten()
         .collect();
     tokio::spawn(async move {

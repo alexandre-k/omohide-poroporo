@@ -31,6 +31,8 @@ pub struct SlideshowItem {
     /// Without a preview, `?variant=thumb` has nothing for a video and the whole original for a
     /// photo.
     pub has_thumb: bool,
+    /// `?variant=screen` has the photo in the size of a screen.
+    pub has_screen: bool,
 }
 
 /// Oldest first.
@@ -58,7 +60,8 @@ pub async fn list_items(
                 date(mo.captured_at, 'unixepoch', '+9 hours') AS day,
                 strftime('%H:%M', mo.captured_at, 'unixepoch', '+9 hours') AS time,
                 mo.date_is_guess = 0 AND mo.captured_at != mo.created_at AS day_known,
-                mo.thumb_object_key IS NOT NULL AS has_thumb
+                mo.thumb_object_key IS NOT NULL AS has_thumb,
+                mo.screen_object_key IS NOT NULL AS has_screen
          FROM moments mo
          JOIN members m ON m.id = mo.author_id
          ORDER BY mo.captured_at, mo.created_at, mo.id",

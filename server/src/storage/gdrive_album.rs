@@ -380,6 +380,9 @@ impl GDriveStorage {
             "SELECT thumb_object_key FROM moments
              WHERE storage_backend = 'gdrive' AND thumb_object_key NOT LIKE '%/%'
              UNION
+             SELECT screen_object_key FROM moments
+             WHERE storage_backend = 'gdrive' AND screen_object_key NOT LIKE '%/%'
+             UNION
              SELECT thumb_object_key FROM uploads
              WHERE backend = 'gdrive' AND status != 'committed' AND thumb_object_key NOT LIKE '%/%'",
         )

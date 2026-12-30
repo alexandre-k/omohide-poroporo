@@ -5,6 +5,7 @@ pub mod duplicates;
 pub mod edits;
 pub mod encryption;
 pub mod family;
+mod file_version;
 pub mod media;
 pub mod moments;
 pub mod notifications;
@@ -13,6 +14,7 @@ pub mod previews;
 pub mod problems;
 pub mod push;
 pub mod reactions;
+pub mod screen_copies;
 pub mod shared_media;
 pub mod shares;
 pub mod slideshow;
@@ -38,6 +40,8 @@ mod encryption_check_tests;
 mod encryption_tests;
 #[cfg(test)]
 mod family_tests;
+#[cfg(test)]
+mod light_viewing_tests;
 #[cfg(test)]
 mod on_this_day_tests;
 #[cfg(test)]
@@ -156,6 +160,10 @@ pub fn build_router(state: AppState) -> Router {
                 .delete(deletes::delete_moment),
         )
         .route("/api/moments/{id}/preview", put(previews::store_preview))
+        .route(
+            "/api/moments/{id}/screen",
+            put(screen_copies::store_screen_copy),
+        )
         .route("/api/on-this-day", get(on_this_day::get_on_this_day))
         .route("/api/uploads/duplicates", post(duplicates::find_duplicates))
         // Hearts & comments

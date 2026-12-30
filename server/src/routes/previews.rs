@@ -87,7 +87,7 @@ pub async fn store_preview(
     Ok(Json(hydrated.pop().unwrap()))
 }
 
-async fn find(state: &AppState, moment_id: &str) -> Result<MomentRow, AppError> {
+pub(super) async fn find(state: &AppState, moment_id: &str) -> Result<MomentRow, AppError> {
     sqlx::query_as("SELECT * FROM moments WHERE id = ?")
         .bind(moment_id)
         .fetch_optional(&state.db)
@@ -95,7 +95,7 @@ async fn find(state: &AppState, moment_id: &str) -> Result<MomentRow, AppError> 
         .ok_or_else(|| AppError::NotFound("Moment not found".into()))
 }
 
-fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
+pub(super) fn picture_mime(bytes: &[u8]) -> Option<&'static str> {
     if bytes.starts_with(&[0xff, 0xd8, 0xff]) {
         Some("image/jpeg")
     } else if bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP") {

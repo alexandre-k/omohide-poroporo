@@ -16,6 +16,7 @@ import type {
 import type { FileKey } from '../upload/encrypt';
 import { mapSlideshowItem, type SlideshowItemDto } from '../slideshow/items';
 import { formatDuration, formatMomentDates } from '../utils/dates';
+import { needsOriginal } from '../utils/screenSize';
 import type { Direction, MomentPage, MomentQuery } from '../utils/momentPages';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
@@ -184,6 +185,7 @@ interface MomentDto {
   image_url: string;
   has_preview: boolean;
   media_url: string;
+  screen_url: string | null;
   captured_at: number;
   date_known: boolean;
   created_at: number;
@@ -432,6 +434,7 @@ export function mapMomentDto(dto: MomentDto): MomentItem {
     caption: dto.caption,
     imageUrl: dto.has_preview ? dto.image_url : null,
     mediaUrl: dto.media_url,
+    screenUrl: dto.screen_url ?? undefined,
     shareLink: `${window.location.origin}/?moment=${dto.id}`,
     capturedAt: capturedAt * 1000,
     createdAt: dto.created_at * 1000,
@@ -688,7 +691,7 @@ export const api = {
     ),
   getSlideshow: async () =>
     (await requestJson<SlideshowItemDto[]>('/api/slideshow')).map((dto) =>
-      mapSlideshowItem(dto, apiUrl),
+      mapSlideshowItem(dto, apiUrl, needsOriginal()),
     ),
   initUpload: (payload: {
     mime_type: string;
@@ -752,6 +755,13 @@ export const api = {
         body: preview,
       }),
     ),
+  /** A photo in the size of a screen. The first one that arrives is kept. */
+  storeScreenCopy: (id: string, copy: Blob) =>
+    requestJson<unknown>(`/api/moments/${id}/screen`, {
+      method: 'PUT',
+      headers: { 'Content-Type': copy.type },
+      body: copy,
+    }),
   deleteMoment: (id: string) =>
     requestJson<{ ok: boolean }>(`/api/moments/${id}`, { method: 'DELETE' }),
   getAlbumDeletion: (memberId: MemberId) =>

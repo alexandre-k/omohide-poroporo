@@ -15,6 +15,7 @@ export interface SlideshowItemDto {
   day_known: boolean;
   people: MemberId[];
   has_thumb: boolean;
+  has_screen: boolean;
 }
 
 export interface SlideshowItem {
@@ -30,7 +31,10 @@ export interface SlideshowItem {
   /** False when `day` is only good for sorting. */
   dayKnown: boolean;
   people: MemberId[];
+  /** What the frame shows: a video, or the photo as large as this screen needs it. */
   mediaUrl: string;
+  /** `mediaUrl` is an original, and there is no smaller copy of it. */
+  lacksCopy: boolean;
   /** The small preview picture, when there is one. */
   stillUrl: string | null;
 }
@@ -45,6 +49,8 @@ export type Order = 'newest' | 'oldest' | 'mixed';
 export function mapSlideshowItem(
   dto: SlideshowItemDto,
   apiUrl: (path: string) => string,
+  /** This screen is larger than the copies. */
+  fullSize = false,
 ): SlideshowItem {
   const mediaUrl = apiUrl(`/api/media/${dto.id}`);
   return {
@@ -58,7 +64,8 @@ export function mapSlideshowItem(
     time: dto.time,
     dayKnown: dto.day_known,
     people: dto.people,
-    mediaUrl,
+    mediaUrl: dto.has_screen && !fullSize ? `${mediaUrl}?variant=screen` : mediaUrl,
+    lacksCopy: dto.type === 'photo' && !dto.has_screen,
     stillUrl: dto.has_thumb ? `${mediaUrl}?variant=thumb` : null,
   };
 }

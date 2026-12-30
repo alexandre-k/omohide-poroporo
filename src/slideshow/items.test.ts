@@ -12,7 +12,7 @@ import {
   type SlideshowItemDto,
 } from './items';
 
-const dto = (id: string, over: Partial<SlideshowItemDto> = {}) =>
+const dto = (id: string, over: Partial<SlideshowItemDto> = {}, fullSize = false) =>
   mapSlideshowItem(
     {
       id,
@@ -26,9 +26,11 @@ const dto = (id: string, over: Partial<SlideshowItemDto> = {}) =>
       day_known: true,
       people: ['sora'],
       has_thumb: true,
+      has_screen: false,
       ...over,
     },
     (path) => `https://album.test${path}`,
+    fullSize,
   );
 
 const items = [
@@ -125,4 +127,16 @@ test('says how long a video is, when that is known', () => {
 test('without a preview it never asks for one, since the server would send the original', () => {
   assert.equal(dto('a').stillUrl, 'https://album.test/api/media/a?variant=thumb');
   assert.equal(dto('a', { has_thumb: false }).stillUrl, null);
+});
+
+test('takes the copy of a photo, unless there is none or the screen is larger', () => {
+  const original = 'https://album.test/api/media/a';
+  const photo = { type: 'photo', has_screen: true } as const;
+  assert.equal(dto('a', photo).mediaUrl, `${original}?variant=screen`);
+  assert.equal(dto('a', photo, true).mediaUrl, original);
+  assert.equal(dto('a', { type: 'photo' }).mediaUrl, original);
+  assert.deepEqual(
+    [dto('a', photo), dto('a', { type: 'photo' }), dto('a')].map((item) => item.lacksCopy),
+    [false, true, false],
+  );
 });

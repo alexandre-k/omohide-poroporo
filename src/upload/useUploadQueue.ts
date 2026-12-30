@@ -1,6 +1,7 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 import { api, uploadBlobWithProgress } from '../api/client';
 import { createMediaThumbnail, thumbnailMimeType } from '../utils/media';
+import { screenCopies } from '../utils/screenCopy';
 import { UploadQueue, type QueueState } from './queue';
 import { md5 } from './md5';
 import { isFinal, sendFile, withRetries } from './sendFile';
@@ -19,6 +20,7 @@ export function useUploadQueue(): UploadQueue {
         createThumbnail: createMediaThumbnail,
         thumbnailMimeType,
         readTakenAt,
+        makeScreenCopy: (id, file) => screenCopies.fromFile(id, file),
         md5,
         storage: window.localStorage,
       }),

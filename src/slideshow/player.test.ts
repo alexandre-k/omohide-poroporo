@@ -107,6 +107,7 @@ const item = (id: string, type: 'photo' | 'video'): SlideshowItem => ({
   dayKnown: true,
   people: [],
   mediaUrl: id,
+  lacksCopy: false,
   stillUrl: `${id}-still`,
 });
 
@@ -518,4 +519,16 @@ test('a square cuts little off a photo, and nothing off a wide or an upright vid
   Object.assign(on().photo, { naturalWidth: 3024, naturalHeight: 4032 });
   on().photo.fire('load');
   assert.equal(on().mount.fit, 'cover');
+});
+
+test('hands over each photo once it has loaded, also the next one', () => {
+  const loaded: string[] = [];
+  const [first, second, film] = [item('a', 'photo'), item('b', 'photo'), item('c', 'video')];
+  begin([first, second, film], {
+    onPhoto: (it, picture) => loaded.push(`${it.id} ${(picture as unknown as FakeElement).src}`),
+  });
+  on().photo.fire('load');
+  wait(1.5);
+  off().photo.fire('load');
+  assert.deepEqual(loaded, ['a a', 'b b']);
 });
