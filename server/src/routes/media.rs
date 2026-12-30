@@ -11,7 +11,7 @@ use crate::{
 };
 use axum_extra::extract::cookie::CookieJar;
 
-use super::{file_version::FileVersion, shared_media};
+use super::{file_version::FileVersion, page_safety, shared_media};
 
 /// As the storage providers say it for the files themselves.
 const CACHING: &str = "private, max-age=86400";
@@ -90,6 +90,7 @@ pub async fn get_media(
         .storage
         .read_object_response(key, mime, version.range(&headers), file_name.as_deref())
         .await?;
+    page_safety::name_type(&mut response);
     version.mark(&mut response);
     Ok(response)
 }

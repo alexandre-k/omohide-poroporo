@@ -10,6 +10,7 @@ pub mod media;
 pub mod moments;
 pub mod notifications;
 pub mod on_this_day;
+mod page_safety;
 pub mod previews;
 pub mod problems;
 pub mod push;
@@ -56,6 +57,8 @@ mod push_tests;
 mod reaction_tests;
 #[cfg(test)]
 mod search_tests;
+#[cfg(test)]
+mod security_tests;
 #[cfg(test)]
 mod share_tests;
 #[cfg(test)]
@@ -236,15 +239,20 @@ pub fn build_router(state: AppState) -> Router {
 
     // The UI only uses `/` plus query parameters, so unknown paths stay 404.
     let router = match &state.config.static_dir {
-        Some(dir) => router.fallback_service(
-            ServiceBuilder::new()
-                .layer(middleware::from_fn(set_page_caching))
-                .service(ServeDir::new(dir)),
-        ),
+        Some(dir) => {
+            let policy = page_safety::page_policy(&state.config, dir);
+            router.fallback_service(
+                ServiceBuilder::new()
+                    .layer(middleware::from_fn(move |request: Request, next: Next| {
+                        set_page_headers(policy.clone(), request, next)
+                    }))
+                    .service(ServeDir::new(dir)),
+            )
+        }
         None => router,
     };
 
-    router
+    page_safety::with_headers(router, &state.config)
         // Nothing here is for search engines, least of all what a share link opens.
         .layer(SetResponseHeaderLayer::if_not_present(
             HeaderName::from_static("x-robots-tag"),
@@ -257,7 +265,7 @@ pub fn build_router(state: AppState) -> Router {
 /// Every visit gets the newest page. A phone that restores a tab shows even a page that it should
 /// have asked about first, so the start page is not kept at all. The files it names have a hash of
 /// what is in them, so those never change.
-async fn set_page_caching(request: Request, next: Next) -> Response {
+async fn set_page_headers(policy: HeaderValue, request: Request, next: Next) -> Response {
     let has_hash = request.uri().path().starts_with("/assets/");
     let mut response = next.run(request).await;
     let is_page = response
@@ -273,6 +281,11 @@ async fn set_page_caching(request: Request, next: Next) -> Response {
     response
         .headers_mut()
         .insert(header::CACHE_CONTROL, HeaderValue::from_static(caching));
+    if is_page {
+        response
+            .headers_mut()
+            .insert(header::CONTENT_SECURITY_POLICY, policy);
+    }
     response
 }
 

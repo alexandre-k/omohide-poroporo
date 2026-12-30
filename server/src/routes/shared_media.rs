@@ -26,7 +26,7 @@ use crate::{
     },
 };
 
-use super::{file_version::FileVersion, shares::ShareLink};
+use super::{file_version::FileVersion, page_safety::shown_type, shares::ShareLink};
 
 /// Short, so that a link that ended does not live on in the browser.
 const CACHING: &str = "private, max-age=600";
@@ -153,7 +153,7 @@ async fn video(
 
     let file = open(state, key, range).await?;
     let mut response = Response::builder().status(file.status());
-    let mime = Some(moment.mime_type.as_str()).filter(|mime| mime.starts_with("video/"));
+    let mime = Some(shown_type(&moment.mime_type)).filter(|mime| mime.starts_with("video/"));
     response = response
         .header(header::CONTENT_TYPE, mime.unwrap_or("video/mp4"))
         .header(header::ACCEPT_RANGES, "bytes");
