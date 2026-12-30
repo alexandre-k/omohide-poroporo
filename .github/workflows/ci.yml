@@ -67,10 +67,18 @@ jobs:
         run: cargo test --locked
 
   manifests:
-    name: Kubernetes manifests
+    name: Kubernetes manifests & Compose file
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
       - name: Render kustomize manifests
-        run: kubectl kustomize deploy/k3s > /dev/null
+        run: |
+          kubectl kustomize deploy/kubernetes > /dev/null
+          kubectl kustomize deploy/k3s > /dev/null
+
+      - name: Check the Compose file
+        working-directory: deploy/compose
+        run: |
+          cp .env.example .env
+          docker compose --profile https --profile tunnel config --quiet

@@ -116,7 +116,9 @@ async fn run_gdrive_auth_helper() -> Result<()> {
             .await?;
 
     if let Some(refresh_token) = json.get("refresh_token").and_then(|v| v.as_str()) {
-        println!("\nSave this in your k3s Secret as GDRIVE_REFRESH_TOKEN:\n{refresh_token}\n");
+        println!(
+            "\nSave this in the server's settings as GDRIVE_REFRESH_TOKEN:\n{refresh_token}\n"
+        );
     } else {
         println!("\nResponse did not include refresh_token:\n{json}");
     }

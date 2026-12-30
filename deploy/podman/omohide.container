@@ -1,0 +1,30 @@
+# The album as a systemd service of your own user, with Podman 4.4 or newer.
+# Guide: docs/self-hosting.md
+[Unit]
+Description=Omohide Poroporo family album
+Wants=network-online.target
+After=network-online.target
+
+[Container]
+Image=ghcr.io/alexandre-k/omohide-poroporo:latest
+ContainerName=omohide
+# Lets `podman auto-update` fetch newer versions
+AutoUpdate=registry
+EnvironmentFile=%h/.config/omohide/album.env
+# Only this computer reaches it here. Put HTTPS in front of it
+PublishPort=127.0.0.1:8080:8080
+# The database
+Volume=omohide-data:/data
+ReadOnly=true
+DropCapability=all
+NoNewPrivileges=true
+# Passes on the signal to stop
+PodmanArgs=--init
+
+[Service]
+Restart=always
+# The first start downloads the image
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

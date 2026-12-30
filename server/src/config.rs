@@ -96,12 +96,15 @@ impl Config {
         let frontend_origin = env_or("FRONTEND_ORIGIN", "http://localhost:3000")
             .trim_end_matches('/')
             .to_string();
-        let api_base_url = env_or("API_BASE_URL", "http://localhost:8080")
-            .trim_end_matches('/')
-            .to_string();
+        let static_dir = opt_env("STATIC_DIR");
+        let api_base_url = api_base_url(
+            opt_env("API_BASE_URL"),
+            static_dir.is_some(),
+            &frontend_origin,
+        );
         let cookie_domain = opt_env("COOKIE_DOMAIN");
         let cookie_secure = env_bool("COOKIE_SECURE", frontend_origin.starts_with("https://"));
-        let session_secret = env::var("SESSION_SECRET")
+        let session_secret = opt_env("SESSION_SECRET")
             .context("SESSION_SECRET is required (use a long random string)")?;
         let session_ttl_days = env_or("SESSION_TTL_DAYS", "30")
             .parse::<i64>()
@@ -118,8 +121,8 @@ impl Config {
             StorageBackendKind::from_env_str(&env_or("STORAGE_BACKEND", "gdrive"))?;
 
         let line = LineConfig {
-            channel_id: env::var("LINE_CHANNEL_ID").context("LINE_CHANNEL_ID is required")?,
-            channel_secret: env::var("LINE_CHANNEL_SECRET")
+            channel_id: opt_env("LINE_CHANNEL_ID").context("LINE_CHANNEL_ID is required")?,
+            channel_secret: opt_env("LINE_CHANNEL_SECRET")
                 .context("LINE_CHANNEL_SECRET is required")?,
             redirect_uri: env_or(
                 "LINE_REDIRECT_URI",
@@ -130,11 +133,11 @@ impl Config {
 
         let gdrive = match storage_backend {
             StorageBackendKind::GDrive => Some(GDriveConfig {
-                client_id: env::var("GDRIVE_CLIENT_ID")
+                client_id: opt_env("GDRIVE_CLIENT_ID")
                     .context("GDRIVE_CLIENT_ID is required when STORAGE_BACKEND=gdrive")?,
-                client_secret: env::var("GDRIVE_CLIENT_SECRET")
+                client_secret: opt_env("GDRIVE_CLIENT_SECRET")
                     .context("GDRIVE_CLIENT_SECRET is required when STORAGE_BACKEND=gdrive")?,
-                refresh_token: env::var("GDRIVE_REFRESH_TOKEN")
+                refresh_token: opt_env("GDRIVE_REFRESH_TOKEN")
                     .context("GDRIVE_REFRESH_TOKEN is required when STORAGE_BACKEND=gdrive")?,
                 root_folder_id: env_or("GDRIVE_ROOT_FOLDER_ID", "root"),
                 encryption_keys: opt_env("DRIVE_ENCRYPTION_KEY")
@@ -147,7 +150,7 @@ impl Config {
 
         let s3 = match storage_backend {
             StorageBackendKind::S3 => Some(S3Config {
-                bucket: env::var("S3_BUCKET")
+                bucket: opt_env("S3_BUCKET")
                     .context("S3_BUCKET is required when STORAGE_BACKEND=s3")?,
                 region: env_or("S3_REGION", "ap-northeast-1"),
                 endpoint_url: opt_env("S3_ENDPOINT_URL"),
@@ -188,9 +191,19 @@ impl Config {
             gdrive,
             s3,
             ntfy,
-            static_dir: opt_env("STATIC_DIR"),
+            static_dir,
         })
     }
+}
+
+/// Where browsers reach the API. A server that serves the web UI as well has one address for both.
+fn api_base_url(setting: Option<String>, serves_ui: bool, frontend_origin: &str) -> String {
+    let url = match setting {
+        Some(url) => url,
+        None if serves_ui => frontend_origin.to_string(),
+        None => "http://localhost:8080".to_string(),
+    };
+    url.trim_end_matches('/').to_string()
 }
 
 fn resolve_invite_code_hash(hash: Option<String>, code: Option<String>) -> Result<String> {
@@ -249,6 +262,15 @@ mod tests {
             StorageBackendKind::S3
         );
         assert!(StorageBackendKind::from_env_str("dropbox").is_err());
+    }
+
+    #[test]
+    fn one_address_is_enough_when_the_server_has_the_ui() {
+        let site = "https://album.example.com";
+        assert_eq!(api_base_url(None, true, site), site);
+        assert_eq!(api_base_url(None, false, site), "http://localhost:8080");
+        let own = Some("https://api.example.com/".to_string());
+        assert_eq!(api_base_url(own, true, site), "https://api.example.com");
     }
 
     #[test]

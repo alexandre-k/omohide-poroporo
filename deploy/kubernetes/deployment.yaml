@@ -3,7 +3,8 @@ kind: Deployment
 metadata:
   name: omohide-api
 spec:
-  # SQLite WAL requires a single writer pod.
+  # SQLite takes one pod only. Never raise this, and keep Recreate: two pods at once can damage
+  # the database.
   replicas: 1
   strategy:
     type: Recreate
@@ -16,11 +17,22 @@ spec:
         app: omohide-api
     spec:
       securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
         fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
       containers:
         - name: api
-          image: ghcr.io/your-org/omohide-server:latest
-          imagePullPolicy: IfNotPresent
+          image: ghcr.io/alexandre-k/omohide-poroporo:latest
+          # With "latest", a restart fetches the newest version
+          imagePullPolicy: Always
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
           ports:
             - containerPort: 8080
           envFrom:
@@ -31,6 +43,8 @@ spec:
           volumeMounts:
             - name: sqlite-data
               mountPath: /data
+            - name: tmp
+              mountPath: /tmp
           readinessProbe:
             httpGet:
               path: /healthz
@@ -54,3 +68,5 @@ spec:
         - name: sqlite-data
           persistentVolumeClaim:
             claimName: omohide-sqlite-pvc
+        - name: tmp
+          emptyDir: {}

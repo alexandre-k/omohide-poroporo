@@ -1,0 +1,23 @@
+# HTTPS for the album (Caddy). Gets a certificate by itself; ports 80 and 443 have to be
+# reachable from the internet. Leave this file out when something else brings HTTPS.
+# Guide: docs/self-hosting.md
+[Unit]
+Description=HTTPS for the Omohide Poroporo family album
+Wants=network-online.target
+After=network-online.target omohide.service
+
+[Container]
+Image=docker.io/library/caddy:2
+ContainerName=omohide-https
+AutoUpdate=registry
+# Your own address here, the same as FRONTEND_ORIGIN
+Exec=caddy reverse-proxy --from https://album.example.com --to 127.0.0.1:8080
+Network=host
+Volume=omohide-certificates:/data
+
+[Service]
+Restart=always
+TimeoutStartSec=300
+
+[Install]
+WantedBy=default.target

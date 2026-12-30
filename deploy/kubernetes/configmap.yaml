@@ -3,12 +3,8 @@ kind: ConfigMap
 metadata:
   name: omohide-config
 data:
-  BIND_ADDR: "0.0.0.0:8080"
-  DATABASE_URL: "sqlite:///data/omohide.db?mode=rwc"
-  FRONTEND_ORIGIN: "https://app.example.com"
-  API_BASE_URL: "https://api.example.com"
-  COOKIE_DOMAIN: ".example.com"
-  COOKIE_SECURE: "true"
+  # The address people open: https, no slash at the end. The one in ingress.yaml has to match
+  FRONTEND_ORIGIN: "https://album.example.com"
   SESSION_TTL_DAYS: "30"
   # Switch between "gdrive" and "s3"
   STORAGE_BACKEND: "gdrive"
@@ -18,4 +14,3 @@ data:
   S3_FORCE_PATH_STYLE: "false"
   S3_PRESIGN_TTL_SECS: "900"
   NTFY_BASE_URL: "https://ntfy.sh"
-  LINE_REDIRECT_URI: "https://api.example.com/api/auth/line/callback"

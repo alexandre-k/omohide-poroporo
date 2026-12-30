@@ -1,0 +1,25 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: omohide-api
+  # Depends on the cluster: how the certificate gets into the secret below. With cert-manager:
+  # annotations:
+  #   cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  # Without this line the cluster's default class is used
+  # ingressClassName: traefik
+  tls:
+    - hosts:
+        - album.example.com
+      secretName: omohide-api-tls
+  rules:
+    - host: album.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: omohide-api
+                port:
+                  number: 80
