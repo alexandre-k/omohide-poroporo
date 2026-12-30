@@ -4,7 +4,7 @@ use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
-use crate::error::AppError;
+use crate::{error::AppError, metrics::METRICS};
 
 use super::{Quota, StorageCheck, gdrive::GDriveStorage};
 
@@ -76,11 +76,16 @@ impl GDriveStorage {
             .await
             .map_err(|e| invalid(e.to_string()))?;
         let bytes = |text: Option<String>| text.and_then(|t| t.parse::<u64>().ok());
-        Ok(Quota {
+        let quota = Quota {
             limit: bytes(about.quota.limit),
             used: bytes(about.quota.usage).unwrap_or(0),
             trash: bytes(about.quota.trash).unwrap_or(0),
-        })
+        };
+        let figures = &METRICS.drive_bytes;
+        figures.set("limit", quota.limit.map(|limit| limit as f64));
+        figures.set("used", Some(quota.used as f64));
+        figures.set("trash", Some(quota.trash as f64));
+        Ok(quota)
     }
 }
 

@@ -27,6 +27,7 @@ use uuid::Uuid;
 use crate::{
     backup::{self, japan},
     error::AppError,
+    metrics::METRICS,
     notify::line_messaging::{Delivery, LineMessagingNotifier, TokenRefused},
     state::AppState,
     storage::StorageCheck,
@@ -108,6 +109,7 @@ impl Watch {
             }
             self.tell(line, now).await?;
         }
+        METRICS.problems_checked.set_now();
         Ok(())
     }
 
@@ -167,6 +169,9 @@ impl Watch {
             }
         };
         let mut findings = vec![Works("line")];
+        let messages = &METRICS.line_messages;
+        messages.set("used", Some(month.used as f64));
+        messages.set("limit", month.limit.map(|limit| limit as f64));
 
         // A post goes to everybody but its author, and on LINE only to those whom the album's own
         // notifications do not reach.
@@ -308,6 +313,10 @@ struct Row {
 }
 
 impl Row {
+    fn is_open(&self) -> bool {
+        self.raised_at.is_some() && self.fixed_at.is_none()
+    }
+
     fn since(&self) -> DateTime<Utc> {
         DateTime::from_timestamp(self.since, 0).unwrap_or_default()
     }
@@ -417,17 +426,23 @@ async fn record_broken(pool: &SqlitePool, problem: Problem, now: i64) -> Result<
 
 /// What owners see in the album.
 pub async fn open(pool: &SqlitePool) -> Result<Vec<Explanation>, AppError> {
-    let open = rows(pool)
-        .await?
-        .into_iter()
-        .filter(|row| row.raised_at.is_some() && row.fixed_at.is_none());
+    let open = rows(pool).await?.into_iter().filter(Row::is_open);
     Ok(open
         .filter_map(|row| Some(Problem::from_code(&row.problem)?.explain(row.since())))
         .collect())
 }
 
+/// Every problem there can be, and whether the owners see it now.
+pub async fn all_with_state(pool: &SqlitePool) -> Result<Vec<(&'static str, bool)>, sqlx::Error> {
+    let rows = rows(pool).await?;
+    let is_open = |code: &str| rows.iter().any(|row| row.problem == code && row.is_open());
+    Ok(Problem::ALL
+        .map(|problem| (problem.code(), is_open(problem.code())))
+        .to_vec())
+}
+
 /// What is left on the disk that holds the database.
-fn disk_space(database: &Path) -> Option<Space> {
+pub fn disk_space(database: &Path) -> Option<Space> {
     let folder = CString::new(database.parent()?.as_os_str().as_bytes()).ok()?;
     let mut stat = std::mem::MaybeUninit::<libc::statvfs>::uninit();
     // SAFETY: `folder` ends in a zero byte, and `stat` is only read after the call filled it.

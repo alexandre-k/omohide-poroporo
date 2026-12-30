@@ -89,6 +89,10 @@ pub struct Config {
     pub ntfy: Option<NtfyConfig>,
     /// Built web UI to serve next to the API. Unset: API only (UI on a CDN).
     pub static_dir: Option<String>,
+    /// Where Prometheus reads the metrics, without a login. Unset: nowhere.
+    pub metrics_addr: Option<String>,
+    /// The image's tag, for the metrics.
+    pub version: String,
 }
 
 impl Config {
@@ -198,6 +202,8 @@ impl Config {
             s3,
             ntfy,
             static_dir,
+            metrics_addr: opt_env("METRICS_ADDR"),
+            version: env_or("ALBUM_VERSION", "unknown"),
         })
     }
 }

@@ -22,6 +22,7 @@ use futures_util::{Stream, StreamExt, stream::BoxStream};
 use crate::{
     encryption::{Seal, pieces::Stretch},
     error::AppError,
+    metrics::{SendTo, Service},
 };
 
 use super::{CheckReport, EncryptionStatus, FileEncryption, gdrive::GDriveStorage};
@@ -199,7 +200,7 @@ impl GDriveStorage {
                 header::RANGE,
                 format!("bytes={}-{}", range.start, range.end.saturating_sub(1)),
             )
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| failed(e.to_string()))?;
         if resp.status() != reqwest::StatusCode::PARTIAL_CONTENT {

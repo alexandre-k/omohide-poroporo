@@ -59,6 +59,8 @@ pub async fn test_state(drive_base: &str, static_dir: Option<&str>) -> AppState 
         s3: None,
         ntfy: None,
         static_dir: static_dir.map(str::to_string),
+        metrics_addr: None,
+        version: String::new(),
     });
     let http = reqwest::Client::builder().no_proxy().build().unwrap();
     let db_file = std::env::temp_dir().join(format!("omohide-{}.db", uuid::Uuid::new_v4()));

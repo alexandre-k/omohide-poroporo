@@ -34,5 +34,8 @@ ENV BIND_ADDR=0.0.0.0:8080
 ENV DATABASE_URL=sqlite:///data/omohide.db?mode=rwc
 # Unset or empty: API only, with the UI hosted elsewhere.
 ENV STATIC_DIR=/srv/web
+# Shown in the metrics. Down here, because everything after it is built anew each time.
+ARG VERSION=unknown
+ENV ALBUM_VERSION=$VERSION
 EXPOSE 8080
 CMD ["/usr/local/bin/omohide-server"]

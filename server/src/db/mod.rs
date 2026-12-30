@@ -457,6 +457,19 @@ pub async fn get_member_by_line_id(
     .await
 }
 
+/// The size of the photos and videos in the album, from what the browsers announced. Without
+/// previews, backups and the trash.
+pub async fn posted_bytes(pool: &SqlitePool, backend: &str) -> Result<i64, sqlx::Error> {
+    sqlx::query_scalar(
+        "SELECT COALESCE(SUM(u.size_bytes), 0) FROM moments m
+         JOIN uploads u ON u.object_key = m.object_key
+         WHERE m.storage_backend = ?",
+    )
+    .bind(backend)
+    .fetch_one(pool)
+    .await
+}
+
 /// The current family, in its order.
 pub async fn list_members(pool: &SqlitePool) -> Result<Vec<MemberRow>, sqlx::Error> {
     let mut members = list_members_with_retired(pool).await?;

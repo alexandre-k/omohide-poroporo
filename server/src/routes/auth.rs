@@ -21,6 +21,7 @@ use crate::{
     config::hash_invite_code,
     db::{self, Claim},
     error::AppError,
+    metrics::METRICS,
     state::AppState,
 };
 
@@ -178,6 +179,7 @@ pub async fn line_callback(
         });
 
     if let Some(err) = query.error {
+        METRICS.login("cancelled");
         let desc = query.error_description.unwrap_or(err);
         let desc = urlencoding::encode(&desc);
         let redirect_url = match link {
@@ -194,6 +196,7 @@ pub async fn line_callback(
     let Some(oauth_state) = started_here else {
         // LINE came back to another browser than the one the login started in, and there is no
         // way back, for example to a private tab. Trying again from here works.
+        METRICS.login("other_browser");
         let redirect_url = format!("{}/?auth_error=browser", state.config.frontend_origin);
         return Ok(Redirect::to(&redirect_url).into_response());
     };
@@ -210,7 +213,8 @@ pub async fn line_callback(
         &oauth_state.code_verifier,
         &oauth_state.nonce,
     )
-    .await?;
+    .await
+    .inspect_err(|_| METRICS.login("failed"))?;
 
     let existing_member = db::get_member_by_line_id(&state.db, &claims.sub).await?;
     let display_name = claims.name.unwrap_or_else(|| "LINE User".to_string());
@@ -224,6 +228,7 @@ pub async fn line_callback(
         &picture_url,
     )
     .await?;
+    METRICS.login("ok");
 
     let ttl_secs = state.config.session_ttl_days * 86_400;
     let session_cookie = build_cookie(&state.config, SESSION_COOKIE_NAME, session_token, ttl_secs);
@@ -322,6 +327,7 @@ async fn check_invite_code(
     }
     if hash_invite_code(code) != state.config.family_invite_code_hash {
         state.join_limiter.record_failure(line_user_id);
+        METRICS.wrong_code("invite");
         return Err(AppError::Forbidden("招待コードが正しくありません".into()));
     }
     if !db::may_join(&state.db, line_user_id).await? {

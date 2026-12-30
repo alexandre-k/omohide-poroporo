@@ -24,6 +24,8 @@ use crypto::{PhoneKeys, ServerKey};
 #[cfg(test)]
 pub use crypto::phone;
 
+use crate::metrics::{SendTo, Service};
+
 /// After this long without a confirmation, LINE takes over again.
 const CONFIRM_WITHIN_SECS: i64 = 24 * 3600;
 /// How long the push service keeps a notification for a phone that is off.
@@ -304,7 +306,7 @@ impl Push {
             .header("TTL", TTL_SECS)
             .header("Urgency", "high")
             .body(body)
-            .send()
+            .send_to(Service::Push)
             .await
             // The address is what lets somebody send to this phone.
             .map_err(reqwest::Error::without_url)?;

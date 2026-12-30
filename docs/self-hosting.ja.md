@@ -8,7 +8,7 @@
 2. [設定を用意する](#設定を用意する)
 3. 動かす：[Docker](#docker)、[Podman](#podman)、[Kubernetes](#kubernetes)、[ホスティングサービス](#ホスティングサービス)のどれか
 4. [最初にオーナーになる](#最初にオーナーになる)
-5. 動かし続ける：[更新](#更新)、[バックアップと復元](#バックアップと復元)、[動かないとき](#動かないとき)
+5. 動かし続ける：[更新](#更新)、[バックアップと復元](#バックアップと復元)、[動かないとき](#動かないとき)、[Prometheusで様子を見る](#prometheusで様子を見る)
 
 DockerとPodmanの手順は、2026年12月30日に、架空の鍵を使って実際に試しました。詳しくは「[試したこと、試していないこと](#試したこと試していないこと)」をご覧ください。
 
@@ -353,6 +353,40 @@ Podmanの場合は、間の2つのコマンドの`docker compose run --rm --no-d
 | 写真を追加できない | S3なら、バケットのCORSの設定です。Googleドライブなら、`FRONTEND_ORIGIN`が、みんなの開くアドレスと完全には同じでありません。 |
 
 動き出したあとは、Googleドライブ、バックアップ、ディスクに問題があると、[アルバムがオーナーに知らせます](../README.ja.md#when-something-breaks)。ただし、サーバーが止まっているときは知らせられません。外から`/healthz`を見る監視サービスを使うと安心です。
+
+## Prometheusで様子を見る
+
+[Prometheus](https://prometheus.io/)を使っているなら、アルバムの様子を数字で見られます。次の設定をするまでは、オフです。
+
+```env
+METRICS_ADDR=0.0.0.0:9090
+```
+
+数字は、このポートの`/metrics`だけに出ます。アルバムのアドレスには出ません。**ログインなしで見られるので、このポートには外から届かないようにしてください。** ポートは公開しないか、`127.0.0.1`だけに公開し、リバースプロキシやトンネルの行き先にもしません。名前、コメント、場所、IDは入っていませんが、アルバムがどのくらい使われているかは分かります。
+
+| Prometheusの場所 | 読む先 |
+|---|---|
+| 同じComposeのネットワーク | `album:9090`。ポートの公開はいりません。 |
+| 同じコンピューター | `compose.yaml`の`ports:`に`- "127.0.0.1:9091:9090"`を足すか、`omohide.container`に`PublishPort=127.0.0.1:9091:9090`と書きます。読む先は`127.0.0.1:9091`です。 |
+| Kubernetesのクラスター | Podの9090番です。Serviceにポートを足し、Ingressには入れず、NetworkPolicyでPrometheusだけが届くようにします。 |
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: omohide-poroporo
+    static_configs:
+      - targets: ["album:9090"]
+```
+
+おもな数字です。名前はどれも`omohide_`で始まります。
+
+| | |
+|---|---|
+| **動いているか** | `http_requests_total`、`http_request_duration_seconds`、`calls_total`と`call_duration_seconds`（Google、LINE、お知らせ）、`uploads_total`、`logins_total`、`wrong_codes_total` |
+| **手当てがいるか** | `problem`は、[オーナーにも知らせる問題](../README.ja.md#when-something-breaks)があるときに1になります。ほかに`backup_newest_timestamp_seconds`、`encryption_files`、`encryption_check_faults` |
+| **いっぱいになりそうか** | `drive_bytes`、`disk_bytes`、`database_bytes`、`posts`、`posts_bytes`、`line_messages`、`media_bytes_total` |
+
+まだ分からない数字は、0ではなく、何も出ません。作者のGrafanaのダッシュボードは、[作者のサーバーのダッシュボード](https://github.com/alexandre-k/homelab-gitops/tree/main/apps/monitoring/dashboards)の中の`omohide-poroporo.json`です。上のジョブ名で動き、最後の段だけはKubernetesのクラスターが必要です。
 
 ## イメージを自分でビルドする
 

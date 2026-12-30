@@ -16,6 +16,7 @@ use crate::{
     auth::session::AuthMember,
     db::{self, MomentRow, UploadRow},
     error::AppError,
+    metrics::METRICS,
     notify::{MomentCreatedEvent, NotifyTargets},
     search,
     state::AppState,
@@ -531,7 +532,8 @@ pub async fn init_upload(
     let media_target = match (direct_uploads, via_server) {
         (Some(direct), UploadTarget::Proxy { upload_url }) if size_bytes > 0 => {
             let upload = direct_upload(&state, &object_key, &req.mime_type, size_bytes);
-            match direct.open(&upload).await? {
+            let opened = direct.open(&upload).await;
+            match opened.inspect_err(|_| METRICS.upload(&req.media_type, "failed"))? {
                 DirectState::Open {
                     upload_url: direct_url,
                     seal,
@@ -567,6 +569,7 @@ pub async fn init_upload(
     .bind(now.timestamp())
     .execute(&state.db)
     .await?;
+    METRICS.upload(&req.media_type, "started");
 
     Ok(Json(InitUploadResponse {
         upload_id,
@@ -656,7 +659,8 @@ pub async fn upload_proxy_content(
             body,
             content_length(&headers),
         )
-        .await?;
+        .await
+        .inspect_err(|_| METRICS.upload(&upload.media_type, "failed"))?;
 
     sqlx::query("UPDATE uploads SET object_key = ?, status = 'uploaded' WHERE id = ? AND status != 'committed'")
         .bind(&stored_key)
@@ -729,11 +733,15 @@ pub async fn commit_moment(
             &upload.mime_type,
             upload.size_bytes,
         );
-        upload.object_key = direct.confirm(&expected).await?.ok_or_else(|| {
-            AppError::BadRequest(
-                "ファイルが最後まで届いていませんでした。もう一度お試しください。".into(),
-            )
-        })?;
+        let arrived = direct.confirm(&expected).await.and_then(|key| {
+            key.ok_or_else(|| {
+                AppError::BadRequest(
+                    "ファイルが最後まで届いていませんでした。もう一度お試しください。".into(),
+                )
+            })
+        });
+        upload.object_key =
+            arrived.inspect_err(|_| METRICS.upload(&upload.media_type, "failed"))?;
     }
 
     if let (Some(md5), Some(encryption)) = (&req.md5, state.storage.encryption()) {
@@ -805,6 +813,7 @@ pub async fn commit_moment(
     }
 
     tx.commit().await?;
+    METRICS.upload(&upload.media_type, "posted");
     state.album_sync.notify_one();
     state.new_files.notify_one();
 
