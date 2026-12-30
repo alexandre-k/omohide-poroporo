@@ -20,7 +20,10 @@ use axum::http::header;
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use serde_json::json;
 
-use crate::error::AppError;
+use crate::{
+    error::AppError,
+    metrics::{SendTo, Service},
+};
 
 use super::{
     DirectFile, DirectRead, DirectReads,
@@ -67,7 +70,7 @@ impl GDriveStorage {
             .bearer_auth(self.access_token().await?)
             .timeout(METADATA_TIMEOUT)
             .json(&json!({ "type": "user", "role": "reader", "emailAddress": viewer.key.email }))
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| AppError::Storage(format!("Drive share failed: {e}")))?;
         let status = resp.status();
@@ -174,7 +177,7 @@ impl DirectReads for GDriveStorage {
             .bearer_auth(&token.token)
             .header(header::RANGE, "bytes=0-0")
             .timeout(METADATA_TIMEOUT)
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| AppError::Storage(format!("Drive download failed: {e}")))?;
         let status = read.status();

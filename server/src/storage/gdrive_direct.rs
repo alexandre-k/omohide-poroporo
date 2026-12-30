@@ -15,7 +15,10 @@ use chrono::{TimeDelta, Utc};
 use reqwest::{StatusCode, header};
 use serde_json::json;
 
-use crate::error::AppError;
+use crate::{
+    error::AppError,
+    metrics::{SendTo, Service},
+};
 
 use super::{
     DirectState, DirectUpload, DirectUploads,
@@ -58,7 +61,7 @@ impl GDriveStorage {
             .header(header::CONTENT_RANGE, format!("bytes */{size}"))
             .header(header::CONTENT_LENGTH, 0)
             .timeout(METADATA_TIMEOUT)
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| failed(e.without_url().to_string()))?;
         match resp.status() {

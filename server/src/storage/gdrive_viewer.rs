@@ -19,7 +19,10 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::Mutex;
 
-use crate::error::AppError;
+use crate::{
+    error::AppError,
+    metrics::{SendTo, Service},
+};
 
 /// Reading, and nothing else.
 pub const VIEWER_SCOPE: &str = "https://www.googleapis.com/auth/drive.readonly";
@@ -161,7 +164,7 @@ impl Viewer {
             .post(token_url)
             .form(&[("grant_type", GRANT_TYPE), ("assertion", &assertion)])
             .timeout(super::gdrive::METADATA_TIMEOUT)
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| failed(e.to_string()))?;
         let status = answer.status();

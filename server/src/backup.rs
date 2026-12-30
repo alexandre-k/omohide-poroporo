@@ -17,7 +17,7 @@ use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode},
 };
 
-use crate::{error::AppError, state::AppState};
+use crate::{error::AppError, metrics::METRICS, state::AppState};
 
 /// Japan has no daylight saving time.
 const JST_OFFSET_SECS: i32 = 9 * 3600;
@@ -101,7 +101,7 @@ async fn run_and_log(state: &AppState, day: NaiveDate) -> bool {
 /// Makes the copy for `day` unless it is already stored, then clears out old copies.
 pub async fn run(pool: &SqlitePool, store: &dyn BackupStore, day: NaiveDate) -> Result<Outcome> {
     let name = file_name(day);
-    let mut stored = store.list_backups().await.context("list backups")?;
+    let mut stored = list(store).await.context("list backups")?;
     if stored.iter().any(|b| b.name == name) {
         return Ok(Outcome::AlreadyStored { name });
     }
@@ -117,6 +117,7 @@ pub async fn run(pool: &SqlitePool, store: &dyn BackupStore, day: NaiveDate) -> 
         id: String::new(),
         name: name.clone(),
     });
+    note_newest(&stored);
     let mut removed = 0;
     for old in expired(&stored) {
         match store.delete_backup(old).await {
@@ -132,7 +133,19 @@ pub async fn run(pool: &SqlitePool, store: &dyn BackupStore, day: NaiveDate) -> 
 /// Whether the copy that is due at `now` is there.
 pub async fn is_stored(store: &dyn BackupStore, now: DateTime<Utc>) -> Result<bool, AppError> {
     let name = file_name(backup_day(now));
-    Ok(store.list_backups().await?.iter().any(|b| b.name == name))
+    Ok(list(store).await?.iter().any(|b| b.name == name))
+}
+
+async fn list(store: &dyn BackupStore) -> Result<Vec<StoredBackup>, AppError> {
+    let stored = store.list_backups().await?;
+    note_newest(&stored);
+    Ok(stored)
+}
+
+fn note_newest(stored: &[StoredBackup]) {
+    let newest = stored.iter().filter_map(|b| day_of(&b.name)).max();
+    let since = newest.map(|day| start_of(day).timestamp() as f64);
+    METRICS.backup_newest.set(since);
 }
 
 /// A temporary file, removed when dropped.

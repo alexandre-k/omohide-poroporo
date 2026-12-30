@@ -35,7 +35,7 @@ pub struct Explanation {
 }
 
 impl Problem {
-    const ALL: [Problem; 9] = [
+    pub const ALL: [Problem; 9] = [
         Problem::DriveRefused,
         Problem::DriveUnreachable,
         Problem::DriveSpace,

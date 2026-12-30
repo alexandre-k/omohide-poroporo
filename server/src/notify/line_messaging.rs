@@ -5,6 +5,7 @@ use serde::Deserialize;
 use serde_json::json;
 
 use super::{MomentCreatedEvent, Notifier, NotifyTargets};
+use crate::metrics::{SendTo, Service};
 
 const LINE_API: &str = "https://api.line.me";
 
@@ -80,7 +81,7 @@ impl LineMessagingNotifier {
             .http
             .get(format!("{}/v2/bot/profile/{user_id}", self.base_url))
             .bearer_auth(&self.channel_access_token)
-            .send()
+            .send_to(Service::Line)
             .await
             .map_err(|e| e.without_url())?;
         match resp.status() {
@@ -95,7 +96,7 @@ impl LineMessagingNotifier {
             .http
             .get(format!("{}{path}", self.base_url))
             .bearer_auth(&self.channel_access_token)
-            .send()
+            .send_to(Service::Line)
             .await?;
         let status = resp.status();
         if status == StatusCode::UNAUTHORIZED {
@@ -123,7 +124,7 @@ impl LineMessagingNotifier {
             .bearer_auth(&self.channel_access_token)
             .header("X-Line-Retry-Key", retry_key)
             .json(&json!({ "to": to, "messages": [{ "type": "text", "text": text }] }))
-            .send()
+            .send_to(Service::LineMessage)
             .await?;
         let status = resp.status();
         // 409: an earlier call with this key went through.
@@ -182,7 +183,7 @@ impl Notifier for LineMessagingNotifier {
                 .post(format!("{}/v2/bot/message/multicast", self.base_url))
                 .bearer_auth(&self.channel_access_token)
                 .json(&payload)
-                .send()
+                .send_to(Service::LineMessage)
                 .await?;
             if !resp.status().is_success() {
                 let status = resp.status();

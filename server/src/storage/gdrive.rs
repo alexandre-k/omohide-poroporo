@@ -22,6 +22,7 @@ use crate::{
     config::{GDriveConfig, StorageBackendKind},
     encryption::{Keyring, pieces},
     error::AppError,
+    metrics::{SendTo, Service},
 };
 
 use super::{
@@ -198,7 +199,7 @@ impl GDriveStorage {
             .post(&self.token_url)
             .form(&form)
             .timeout(METADATA_TIMEOUT)
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| AppError::Storage(format!("Google token refresh failed: {e}")))?;
 
@@ -234,7 +235,7 @@ impl GDriveStorage {
         let resp = req
             .bearer_auth(&token)
             .timeout(METADATA_TIMEOUT)
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| AppError::Storage(format!("Drive {what} failed: {e}")))?;
         let status = resp.status();
@@ -374,7 +375,7 @@ impl GDriveStorage {
         }
         let resp = req
             .json(&file.metadata)
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| AppError::Storage(format!("Drive resumable init failed: {e}")))?;
 
@@ -419,11 +420,15 @@ impl GDriveStorage {
         if let Some(len) = content_length {
             put_req = put_req.header(header::CONTENT_LENGTH, len);
         }
-        let put_resp = put_req.body(body).send().await.map_err(|e| {
-            // The address would let anyone who reads the log send the file.
-            let e = e.without_url();
-            AppError::Storage(format!("Drive resumable upload failed: {e}"))
-        })?;
+        let put_resp = put_req
+            .body(body)
+            .send_file_to(Service::Google)
+            .await
+            .map_err(|e| {
+                // The address would let anyone who reads the log send the file.
+                let e = e.without_url();
+                AppError::Storage(format!("Drive resumable upload failed: {e}"))
+            })?;
 
         if !put_resp.status().is_success() {
             let status = put_resp.status();
@@ -571,7 +576,7 @@ impl StorageProvider for GDriveStorage {
         }
 
         let upstream = req
-            .send()
+            .send_to(Service::Google)
             .await
             .map_err(|e| AppError::Storage(format!("Drive media download failed: {e}")))?;
 

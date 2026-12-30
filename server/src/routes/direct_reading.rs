@@ -16,6 +16,7 @@ use crate::{
     auth::session::AuthMember,
     db::{MemberRow, MomentRow},
     error::AppError,
+    metrics::METRICS,
     routes::page_safety,
     state::AppState,
     storage::{self, DirectRead, DirectReads},
@@ -78,6 +79,7 @@ pub async fn open_original(
     }
     let answer = match read {
         DirectRead::Yes(mut file) => {
+            METRICS.given_to_drive(file.size);
             file.mime_type = page_safety::shown_type(&file.mime_type).to_string();
             let name = storage::file_name(moment.captured_at, &moment.id, &file.mime_type);
             json!({ "file": file, "name": name })

@@ -47,6 +47,8 @@ mod family_tests;
 #[cfg(test)]
 mod light_viewing_tests;
 #[cfg(test)]
+mod metrics_tests;
+#[cfg(test)]
 mod on_this_day_tests;
 #[cfg(test)]
 mod people_tests;
@@ -91,7 +93,7 @@ use tower_http::{
     cors::CorsLayer, services::ServeDir, set_header::SetResponseHeaderLayer, trace::TraceLayer,
 };
 
-use crate::state::AppState;
+use crate::{metrics, state::AppState};
 
 pub fn build_router(state: AppState) -> Router {
     let origin = state
@@ -267,6 +269,7 @@ pub fn build_router(state: AppState) -> Router {
             HeaderValue::from_static("noindex, nofollow"),
         ))
         .layer(TraceLayer::new_for_http())
+        .layer(middleware::from_fn(metrics::measure))
         .with_state(state)
 }
 

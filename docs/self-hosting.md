@@ -8,7 +8,7 @@ This guide takes you from nothing to an album that your family can open on their
 2. [Prepare the settings](#prepare-the-settings)
 3. Run it with [Docker](#docker), [Podman](#podman), [Kubernetes](#kubernetes) or on [a hosting platform](#hosting-platforms)
 4. [Become the owner](#become-the-owner)
-5. Keep it running: [updates](#updates), [backup and restore](#backup-and-restore), [when it does not start](#when-it-does-not-start)
+5. Keep it running: [updates](#updates), [backup and restore](#backup-and-restore), [when it does not start](#when-it-does-not-start), [metrics](#metrics-for-prometheus)
 
 The Docker and Podman steps were tried on 30 December 2026, with invented keys. [What was tried, and what was not](#what-was-tried) has the details.
 
@@ -353,6 +353,40 @@ It runs, but something is wrong:
 | Photos do not go up | With S3, the bucket's CORS setting. With Google Drive, `FRONTEND_ORIGIN` is not exactly the address that people open. |
 
 Later on, the album [tells its owners itself](../README.md#when-something-breaks) when Google Drive, the backup or the disk is in trouble. It cannot tell anyone when the server is off, so let an uptime monitor open `/healthz`.
+
+## Metrics for Prometheus
+
+If you run [Prometheus](https://prometheus.io/), the album can tell it how it is doing. This is off until you set it:
+
+```env
+METRICS_ADDR=0.0.0.0:9090
+```
+
+The metrics are then at `/metrics` on that port, and only there. The album's own address never shows them. **They need no login, so never make this port reachable from outside:** publish it nowhere, or only on `127.0.0.1`, and send neither your reverse proxy nor your tunnel to it. No names, captions, places or ids are in them, but they show how much the album is used.
+
+| Where Prometheus runs | What it reads |
+|---|---|
+| In the same Compose network | `album:9090`. There is no port to publish. |
+| On the same computer | Add `- "127.0.0.1:9091:9090"` under `ports:` in `compose.yaml`, or `PublishPort=127.0.0.1:9091:9090` in `omohide.container`. Then `127.0.0.1:9091`. |
+| In your Kubernetes cluster | Port 9090 of the pod. Give it a port in the service, leave it out of the ingress, and let only Prometheus reach it with a network policy. |
+
+```yaml
+# prometheus.yml
+scrape_configs:
+  - job_name: omohide-poroporo
+    static_configs:
+      - targets: ["album:9090"]
+```
+
+What to look at, all beginning with `omohide_`:
+
+| | |
+|---|---|
+| **Does it work?** | `http_requests_total`, `http_request_duration_seconds`, `calls_total` and `call_duration_seconds` (Google, LINE, notifications), `uploads_total`, `logins_total`, `wrong_codes_total` |
+| **Does it need you?** | `problem` is 1 for what the album also [tells its owners](../README.md#when-something-breaks). `backup_newest_timestamp_seconds`, `encryption_files`, `encryption_check_faults` |
+| **Is it filling up?** | `drive_bytes`, `disk_bytes`, `database_bytes`, `posts`, `posts_bytes`, `line_messages`, `media_bytes_total` |
+
+A figure that is not known yet is left out rather than zero. The author's Grafana dashboard is `omohide-poroporo.json` among [the dashboards of their own server](https://github.com/alexandre-k/homelab-gitops/tree/main/apps/monitoring/dashboards). It expects the job name above, and its last row needs a Kubernetes cluster.
 
 ## Building the image yourself
 

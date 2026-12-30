@@ -6,6 +6,7 @@ mod details;
 mod encryption;
 mod error;
 mod family;
+mod metrics;
 mod notify;
 mod on_this_day;
 mod problems;
@@ -83,6 +84,7 @@ async fn main() -> Result<()> {
     on_this_day::spawn(app_state.clone());
     problems::spawn(app_state.clone());
     details::spawn(app_state.clone());
+    metrics::spawn(app_state.clone()).await;
 
     let router = routes::build_router(app_state);
     let listener = tokio::net::TcpListener::bind(&config.bind_addr).await?;

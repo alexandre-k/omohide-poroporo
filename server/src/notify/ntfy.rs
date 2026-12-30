@@ -1,6 +1,9 @@
 use async_trait::async_trait;
 
-use crate::config::NtfyConfig;
+use crate::{
+    config::NtfyConfig,
+    metrics::{SendTo, Service},
+};
 
 use super::{MomentCreatedEvent, Notifier, NotifyTargets};
 
@@ -57,7 +60,7 @@ impl Notifier for NtfyNotifier {
             req = req.bearer_auth(token);
         }
 
-        let resp = req.send().await?;
+        let resp = req.send_to(Service::Ntfy).await?;
         if !resp.status().is_success() {
             let status = resp.status();
             let body = resp.text().await.unwrap_or_default();

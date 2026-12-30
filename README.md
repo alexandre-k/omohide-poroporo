@@ -689,6 +689,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── without_metadata/ # Takes the position out of what a share link shows
 │       ├── notify/, push/ # LINE and ntfy; the album's own notifications
 │       ├── problems/      # Tells owners when something stays broken
+│       ├── metrics/       # Figures for Prometheus, off unless it is set
 │       ├── on_this_day.rs # The morning message
 │       └── backup.rs      # The daily copy of the database
 ├── docs/                  # Running it yourself, the encryption, loading straight from Drive, where to keep the photos, the pictures here

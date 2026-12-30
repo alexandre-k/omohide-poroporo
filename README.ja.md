@@ -753,6 +753,7 @@ kubectl -n omohide-poroporo scale deploy/omohide-poroporo --replicas=1
 │       ├── without_metadata/ # 共有リンクで見せるものから位置を取り除く
 │       ├── notify/, push/ # LINEとntfy、アルバムのお知らせ
 │       ├── problems/      # 不調が続くとオーナーに知らせる
+│       ├── metrics/       # Prometheusのための数字（設定するまではオフ）
 │       ├── on_this_day.rs # あの日の思い出の朝のお知らせ
 │       └── backup.rs      # データベースの毎日の控え
 ├── docs/                  # サーバーでの動かし方、暗号化のしくみ、保存先のガイド、このページの画像

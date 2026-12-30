@@ -21,6 +21,7 @@ use crate::{
     },
     db,
     error::AppError,
+    metrics::METRICS,
     push::{NewSubscription, are_keys_valid, is_push_service},
     state::AppState,
 };
@@ -128,6 +129,7 @@ pub async fn redeem_number(
     let profile = state
         .pairing
         .redeem(req.number.trim())
+        .inspect_err(|_| METRICS.wrong_code("number"))
         .map_err(|refused| match refused {
             Refused::WrongNumber => AppError::Forbidden(
                 "番号が違うか、時間が過ぎています。新しい番号を出してください".into(),
@@ -147,6 +149,7 @@ pub async fn redeem_number(
         &profile.picture_url,
     )
     .await?;
+    METRICS.login("ok");
     let cookie = build_cookie(
         &state.config,
         SESSION_COOKIE_NAME,

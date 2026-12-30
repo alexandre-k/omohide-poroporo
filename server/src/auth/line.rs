@@ -6,7 +6,11 @@ use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
 use super::browser::Browser;
-use crate::{config::LineConfig, error::AppError};
+use crate::{
+    config::LineConfig,
+    error::AppError,
+    metrics::{SendTo, Service},
+};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -87,7 +91,7 @@ pub async fn exchange_code_and_verify(
     let resp = http
         .post(LINE_TOKEN_URL)
         .form(&form)
-        .send()
+        .send_to(Service::Line)
         .await
         .map_err(|e| AppError::External(format!("LINE token request failed: {e}")))?;
 
