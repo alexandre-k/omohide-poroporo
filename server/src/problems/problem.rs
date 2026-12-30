@@ -5,7 +5,8 @@ use serde::Serialize;
 
 use crate::backup::japan;
 
-const HELP_URL: &str = "https://github.com/alexandre-k/omohide-poroporo#when-something-breaks";
+const HELP_URL: &str =
+    "https://github.com/alexandre-k/omohide-poroporo/blob/main/README.ja.md#when-something-breaks";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Problem {

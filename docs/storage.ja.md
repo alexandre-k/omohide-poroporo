@@ -65,7 +65,7 @@
 
 ## S3互換のストレージ
 
-**本体の保存先として使えますが、制限があります。** `STORAGE_BACKEND=s3`にすると、写真と動画の保存先がAmazon S3になります。同じ方式で使えるCloudflare R2、Backblaze B2、Wasabi、MinIOなども選べます。設定は[READMEの説明](../README.md#switching-storage-to-aws-s3)（英語）にあります。
+**本体の保存先として使えますが、制限があります。** `STORAGE_BACKEND=s3`にすると、写真と動画の保存先がAmazon S3になります。同じ方式で使えるCloudflare R2、Backblaze B2、Wasabi、MinIOなども選べます。設定は[READMEの説明](../README.ja.md#s3)にあります。
 
 選ぶ前に、Googleドライブと比べて足りない点を確認してください。
 
@@ -145,8 +145,8 @@ rclone copy "gdrive:おもひでぽろぽろ" archive:your-bucket --drive-skip-s
 - `omohide-key.txt`はパスワード管理アプリに入れ、さらに紙に印刷して、封をした封筒に入れておきます。
 - 封筒とディスクは、別の場所に置きます。両方を手にした人は、全部を開けてしまいます。
 - 家族の大人もう1人に、置き場所を伝えておきます。
-- [鍵を変えた](../README.md#changing-the-key)（英語）あとは、もう一度コピーして、新しい`album-keys.age`をすべてのコピーに入れます。古いコピーは、そのときの鍵でしか開けません。
-- サーバーもGoogleも使えないときの開き方は、[アルバムを使わずに開く方法](../README.md#without-the-album)（英語）にあります。写真1枚で、一度試しておくと安心です。
+- [鍵を変えた](../README.ja.md#changing-the-key)あとは、もう一度コピーして、新しい`album-keys.age`をすべてのコピーに入れます。古いコピーは、そのときの鍵でしか開けません。
+- サーバーもGoogleも使えないときの開き方は、[アルバムを使わずに開く方法](../README.ja.md#without-the-album)にあります。写真1枚で、一度試しておくと安心です。
 
 ## これからのアイデア
 
