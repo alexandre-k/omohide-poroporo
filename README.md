@@ -26,7 +26,7 @@ Relatives log in with LINE, so nobody needs a new account or a password. The alb
 ## Contents
 
 - [What it does](#what-it-does) · [Screens](#screenshots) · [How it is built](#architecture)
-- **Setting it up:** [what you need](#what-you-need) · [deployment](#deployment) · [your family](#your-family) · [Google Drive](#google-drive) · [S3 instead](#switching-storage-to-aws-s3) · [local development](#local-development)
+- **Setting it up:** [what you need](#what-you-need) · [deployment](#deployment) · [your family](#your-family) · [Google Drive](#google-drive) · [places for the long run](docs/storage.md) · [S3 instead](#switching-storage-to-aws-s3) · [local development](#local-development)
 - **Using it:** [editing and deleting](#editing-and-deleting) · [dates and places](#dates-and-places) · [on this day](#on-this-day) · [notifications](#the-albums-own-notifications) · [share links](#share-links) · [photo frame](#digital-photo-frame)
 - **Looking after it:** [when something breaks](#when-something-breaks) · [encryption](#encryption) · [database backup](#database-backup)
 
@@ -55,6 +55,7 @@ Relatives log in with LINE, so nobody needs a new account or a password. The alb
 - **Your storage:** a personal [Google Drive](#google-drive), sorted into a folder per person, or [any S3 bucket](#switching-storage-to-aws-s3). Photos and videos go straight from the phone to it.
 - **[Optional encryption](#encryption):** with your own key, Google stores the photos, videos and backups but cannot look into them ([how it works](docs/encryption.md)).
 - **[Daily database backup](#database-backup)** to Google Drive, checked after each copy.
+- **[How full it is](#how-full-google-drive-is):** owners see how much of the Google Drive is used, and how much of that is the album. For the years ahead, [a guide compares places to keep the photos](docs/storage.md).
 - **[Alerts](#when-something-breaks):** owners hear once when the backup, Google Drive or the disk stays broken, and again when it works.
 - **Small:** one container with a Rust server, the web app and a SQLite database.
 
@@ -257,6 +258,14 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 - Files keep their Drive id, so you can rename or move files and folders in Drive yourself; the app still plays them and does not move them back. Moving a file to the trash removes it from the app too, once Drive empties the trash.
 - A photo deleted in the app goes to Drive's trash, where the owner of the Drive can get it back for 30 days.
 - The server never deletes a folder: with `drive.file` it cannot see what else is in there. Month folders that an older version left at the top of the Drive stay behind without the app's files, for you to delete.
+
+### How full Google Drive is
+
+<img src="docs/assets/13-owner.png" alt="The encryption switch and the space used in Google Drive, at the end of the news screen" width="360" />
+
+Owners see it at the end of 通知: how much of the Drive's space is used, and how much of that is the album's photos and videos. Gmail and Google Photos use the same space. When the trash takes up much of it, the album says so, and when less than 5 GB is left, owners [get a message](#when-something-breaks).
+
+[Keeping the photos for many years](docs/storage.md) compares what more space costs, other places for the photos, and ways to keep a second copy.
 
 ---
 
@@ -658,7 +667,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── problems/      # Tells owners when something stays broken
 │       ├── on_this_day.rs # The morning message
 │       └── backup.rs      # The daily copy of the database
-├── docs/                  # How the encryption works, and the pictures in this file
+├── docs/                  # How the encryption works, where to keep the photos, and the pictures here
 ├── deploy/k3s/            # Kubernetes manifests to start from
 └── Dockerfile             # Server and web app in one container
 ```
