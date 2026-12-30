@@ -1,5 +1,6 @@
-//! What the full-screen slideshow plays: every photo and video in the album, short enough to send
-//! in one answer. The browser picks the person and the year, so changing either needs no request.
+//! What the digital photo frame plays: every photo and video in the album, short enough to send
+//! in one answer. The browser picks the person, the year and the order, so changing them needs no
+//! request.
 
 use std::collections::HashMap;
 
@@ -12,12 +13,17 @@ use crate::{auth::session::AuthMember, error::AppError, state::AppState};
 #[derive(Debug, Serialize, FromRow)]
 pub struct SlideshowItem {
     pub id: String,
+    /// Who posted it. Someone who has left the family keeps their name on what they posted.
+    pub author_name: String,
+    pub author_avatar: String,
     #[serde(rename = "type")]
     pub media_type: String,
     pub duration_sec: Option<i64>,
     pub caption: String,
     /// The day in Japan, `YYYY-MM-DD`: a TV's own time zone is often wrong.
     pub day: String,
+    /// The time in Japan, `HH:MM`.
+    pub time: String,
     /// False when nobody knows the day it was taken, and `day` is only good for sorting.
     pub day_known: bool,
     #[sqlx(skip)]
@@ -47,12 +53,15 @@ pub async fn list_items(
     }
 
     let mut items: Vec<SlideshowItem> = sqlx::query_as(
-        "SELECT id, media_type, duration_sec, caption,
-                date(captured_at, 'unixepoch', '+9 hours') AS day,
-                date_is_guess = 0 AND captured_at != created_at AS day_known,
-                thumb_object_key IS NOT NULL AS has_thumb
-         FROM moments
-         ORDER BY captured_at, created_at, id",
+        "SELECT mo.id, m.short_name AS author_name, m.avatar_url AS author_avatar,
+                mo.media_type, mo.duration_sec, mo.caption,
+                date(mo.captured_at, 'unixepoch', '+9 hours') AS day,
+                strftime('%H:%M', mo.captured_at, 'unixepoch', '+9 hours') AS time,
+                mo.date_is_guess = 0 AND mo.captured_at != mo.created_at AS day_known,
+                mo.thumb_object_key IS NOT NULL AS has_thumb
+         FROM moments mo
+         JOIN members m ON m.id = mo.author_id
+         ORDER BY mo.captured_at, mo.created_at, mo.id",
     )
     .fetch_all(&state.db)
     .await?;

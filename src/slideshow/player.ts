@@ -3,7 +3,7 @@ import type { SlideshowItem } from './items';
 /** Everything one item needs on the screen. Two of these take turns. */
 export interface Deck {
   backdrop: HTMLCanvasElement;
-  /** Holds the three below. The picture's shape is set on it, for the frame around it. */
+  /** Holds the three below. How they fill it is set here, going by the picture's shape. */
   mount: HTMLElement;
   still: HTMLImageElement;
   photo: HTMLImageElement;
@@ -19,6 +19,8 @@ export interface PlayerView {
   shows: 'still' | 'photo' | 'video';
   /** Stays on this one until somebody lets it go. A video starts over at its end. */
   kept: boolean;
+  /** Somebody stopped the video. */
+  paused: boolean;
   sound: boolean;
   /** The browser plays no sound before somebody has touched the screen. */
   soundRefused: boolean;
@@ -31,7 +33,8 @@ export interface PlayerView {
 }
 
 export interface PlayerOptions {
-  clipLongVideos: boolean;
+  photoSeconds: number;
+  sound: boolean;
   /** TVs can only have one video open at a time. */
   loadVideosAhead: boolean;
   onChange: (view: PlayerView) => void;
@@ -40,11 +43,6 @@ export interface PlayerOptions {
 /** 1: the next one, -1: the one before. */
 export type Step = 1 | -1;
 
-export const PHOTO_SECONDS = 8;
-export const STILL_SECONDS = 5;
-export const CLIP_SECONDS = 60;
-/** A video a little longer than the clip plays to its end. */
-const CLIP_SLACK_SECONDS = 15;
 const LOAD_AHEAD_SECONDS = 15;
 export const STUCK_SECONDS = 25;
 export const MAX_MISSES = 5;
@@ -71,7 +69,8 @@ export class Player {
   private index = 0;
   private shows: PlayerView['shows'] = 'still';
   private kept = false;
-  private sound = true;
+  private paused = false;
+  private sound: boolean;
   private soundRefused = false;
   private failed = false;
   private unplayable = false;
@@ -91,26 +90,27 @@ export class Player {
     private items: SlideshowItem[],
     private options: PlayerOptions,
   ) {
+    this.sound = options.sound;
     decks.forEach((deck, i) => {
       const d = i as 0 | 1;
       this.listen(deck.still, 'load', () => {
         this.states[d].still = 'ready';
         paintBackdrop(deck.backdrop, deck.still);
-        setShape(deck.mount, deck.still.naturalWidth, deck.still.naturalHeight);
+        setFit(deck.mount, deck.still.naturalWidth, deck.still.naturalHeight);
         if (d === this.active) this.changed();
       });
       this.listen(deck.still, 'error', () => (this.states[d].still = 'failed'));
       this.listen(deck.photo, 'load', () => {
         this.states[d].photo = 'ready';
         if (this.states[d].still !== 'ready') paintBackdrop(deck.backdrop, deck.photo);
-        setShape(deck.mount, deck.photo.naturalWidth, deck.photo.naturalHeight);
+        setFit(deck.mount, deck.photo.naturalWidth, deck.photo.naturalHeight);
         if (d === this.active) this.showLoaded();
       });
       this.listen(deck.photo, 'error', () => (this.states[d].photo = 'failed'));
       this.listen(deck.video, 'playing', () => {
         // With a picture format it does not know, a browser may play the sound alone.
         this.states[d].video = deck.video.videoWidth > 0 ? 'ready' : 'failed';
-        setShape(deck.mount, deck.video.videoWidth, deck.video.videoHeight);
+        setFit(deck.mount, deck.video.videoWidth, deck.video.videoHeight);
         if (d === this.active) this.showLoaded();
       });
       this.listen(deck.video, 'error', () => {
@@ -124,13 +124,13 @@ export class Player {
   }
 
   /**
-   * Call this straight from the tap on the start button. The tap lets these two video elements
-   * play with sound from then on, whatever they are given to play; new elements would need a tap
-   * each.
+   * Called straight from a tap, it lets these two video elements play with sound from then on,
+   * whatever they are given to play; new elements would need a tap each. Without a tap the
+   * browser may refuse the sound until `setSound`.
    */
   start({ id, kept = false }: { id?: string; kept?: boolean } = {}): void {
     for (const { video } of this.decks) {
-      video.muted = false;
+      video.muted = !this.sound;
       video.load();
     }
     this.kept = kept;
@@ -159,7 +159,33 @@ export class Player {
   toggleKept(): void {
     this.kept = !this.kept;
     this.held = 0;
+    if (!this.kept && this.paused) this.togglePaused();
     this.changed();
+  }
+
+  /** Stops the video where it is, or lets it go on. The show waits with it. */
+  togglePaused(): void {
+    if (!this.isVideoOn()) return;
+    this.paused = !this.paused;
+    this.stuck = 0;
+    if (this.paused) this.video.pause();
+    else this.play();
+    this.changed();
+  }
+
+  /** For photos only: a video always plays to its end. */
+  setPhotoSeconds(seconds: number): void {
+    this.options.photoSeconds = seconds;
+    this.held = 0;
+  }
+
+  /** How much of the video or of the photo's time is over, from 0 to 1. */
+  progress(): number {
+    if (this.isVideoOn()) {
+      const { currentTime, duration } = this.video;
+      return duration > 0 && Number.isFinite(duration) ? Math.min(1, currentTime / duration) : 0;
+    }
+    return this.kept ? 0 : Math.min(1, this.held / this.options.photoSeconds);
   }
 
   /** Call this straight from a tap or a key. */
@@ -169,8 +195,15 @@ export class Player {
     this.mute(!on);
     // The other one needs the touch too, when the show began without one: see `start`.
     this.decks[this.active === 0 ? 1 : 0].video.load();
-    if (this.isVideoOn()) this.play();
+    if (this.isVideoOn() && !this.paused) this.play();
     this.changed();
+  }
+
+  /** Another choice of photos and videos, from the first of them. There is always at least one. */
+  switchTo(items: SlideshowItem[]): void {
+    this.items = items;
+    this.misses = 0;
+    this.show(0);
   }
 
   /** The album has changed. There is always at least one item. */
@@ -210,7 +243,7 @@ export class Player {
   }
 
   tick(seconds: number): void {
-    if (this.failed || this.pulled) return;
+    if (this.failed || this.pulled || this.paused) return;
     if (this.isVideoOn()) this.tickVideo(seconds);
     else this.tickPicture(seconds);
   }
@@ -241,11 +274,8 @@ export class Player {
     if (video.paused && !video.ended && this.stuck >= 1) this.play();
 
     const length = Number.isFinite(video.duration) ? video.duration : Infinity;
-    const clipped =
-      this.options.clipLongVideos && !this.kept && length > CLIP_SECONDS + CLIP_SLACK_SECONDS;
-    const end = clipped ? CLIP_SECONDS : length;
-    if (!this.kept && video.currentTime >= end) this.go(1);
-    else if (end - video.currentTime <= LOAD_AHEAD_SECONDS) this.prepareBeside(1);
+    if (!this.kept && video.currentTime >= length) this.go(1);
+    else if (length - video.currentTime <= LOAD_AHEAD_SECONDS) this.prepareBeside(1);
   }
 
   private tickPicture(seconds: number): void {
@@ -270,7 +300,7 @@ export class Player {
     this.misses = 0;
     this.stuck = 0;
     this.held += seconds;
-    if (!this.kept && this.held >= (isPhoto ? PHOTO_SECONDS : STILL_SECONDS)) this.go(1);
+    if (!this.kept && this.held >= this.options.photoSeconds) this.go(1);
     else if (this.held >= 1) this.prepareBeside(1);
   }
 
@@ -298,6 +328,7 @@ export class Player {
     }
     this.index = index;
     this.pulled = false;
+    this.paused = false;
     this.shows = 'still';
     this.failed = false;
     this.unplayable = false;
@@ -323,6 +354,7 @@ export class Player {
   private startOver(): void {
     this.video.currentTime = 0;
     this.lastTime = 0;
+    this.paused = false;
     this.play();
   }
 
@@ -334,6 +366,7 @@ export class Player {
     } else if (state.video === 'failed') {
       this.shows = 'still';
       this.unplayable = true;
+      this.paused = false;
       this.stuck = 0;
       this.video.pause();
     } else if (state.video === 'ready') {
@@ -386,7 +419,7 @@ export class Player {
     this.states[d] = { ...EMPTY };
     still.removeAttribute('src');
     photo.removeAttribute('src');
-    mount.style.removeProperty(SHAPE);
+    mount.style.removeProperty(FIT);
     backdrop.width = backdrop.height = 1;
     this.unloadVideo(d);
   }
@@ -445,6 +478,7 @@ export class Player {
       deck: this.active,
       shows: this.shows,
       kept: this.kept,
+      paused: this.paused,
       sound: this.sound && !this.soundRefused,
       soundRefused: this.soundRefused,
       unplayable: this.unplayable,
@@ -454,11 +488,15 @@ export class Player {
   }
 }
 
-/** Width over height, for the stylesheet. */
-const SHAPE = '--ss-shape';
+/** An object-fit, for the stylesheet. */
+const FIT = '--ss-fit';
+/** Up to 4:3, on its side or upright, a square takes little off a picture. */
+const NEARLY_SQUARE = 1.4;
 
-function setShape(mount: HTMLElement, width: number, height: number): void {
-  if (width > 0 && height > 0) mount.style.setProperty(SHAPE, String(width / height));
+function setFit(mount: HTMLElement, width: number, height: number): void {
+  if (width <= 0 || height <= 0) return;
+  const fills = Math.max(width / height, height / width) <= NEARLY_SQUARE;
+  mount.style.setProperty(FIT, fills ? 'cover' : 'contain');
 }
 
 /**

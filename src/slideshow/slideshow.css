@@ -1,6 +1,8 @@
 /*
- * Written by hand, outside Tailwind's layers: the browsers built into TVs are often years old and
- * ignore everything inside a layer. Sizes follow the screen, to be read from a sofa.
+ * The digital photo frame. On its page (.ss-page) it hangs above, or beside, everything there is
+ * to choose; .ss-full lays the same elements over the whole screen, and the screen itself becomes
+ * the frame. Written by hand and outside Tailwind's layers, so that it wins over the classes in
+ * the markup.
  */
 .ss {
   position: fixed;
@@ -11,37 +13,188 @@
   z-index: 60;
   overflow: hidden;
   outline: none;
-  background: #1d1412;
+  background: #fff8f6;
+  color: #241917;
+}
+
+.ss-page {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* On a TV the outline is the only pointer there is. */
+.ss button:focus-visible,
+.ss a:focus-visible {
+  outline: 3px solid #241917;
+  outline-offset: 2px;
+}
+
+.ss-scroll {
+  overflow-x: auto;
+  /* Room for the outline, which would be cut off. */
+  margin: 0 -5px;
+  padding-left: 5px;
+  padding-right: 5px;
+}
+
+/* The page */
+
+.ss-width {
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+}
+
+.ss-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 20px;
+}
+
+.ss-page .ss-show {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  width: 100%;
+  margin: 0 auto;
+}
+
+/* A tablet held upright shows the whole frame with its buttons. */
+@media (min-width: 600px) {
+  .ss-page .ss-show {
+    max-width: max(400px, calc(100svh - 330px));
+  }
+}
+
+/* A tablet on its side or a computer: the choices are beside the frame, which stays. */
+@media (min-width: 900px) and (min-aspect-ratio: 1/1) {
+  .ss-width {
+    max-width: 1280px;
+  }
+
+  .ss-columns {
+    grid-template-columns: minmax(0, 1fr) 380px;
+    gap: 32px;
+    align-items: start;
+  }
+
+  .ss-page .ss-show {
+    position: sticky;
+    top: 82px;
+    max-width: none;
+  }
+
+  .ss-page .ss-well {
+    aspect-ratio: auto;
+    height: max(240px, calc(100svh - 372px));
+  }
+}
+
+/* The frame */
+
+.ss-bezel {
+  padding: 14px;
+  border: 2px solid rgba(152, 50, 36, 0.3);
+  border-radius: 16px;
+  background: #874f46;
+  box-shadow:
+    0 20px 25px -5px rgba(60, 20, 10, 0.16),
+    0 8px 10px -6px rgba(60, 20, 10, 0.16);
+}
+
+.ss-bezel[data-style="terracotta"] {
+  border-color: #983224;
+  background: #b84a39;
+}
+
+.ss-bezel[data-style="linen"] {
+  border-color: #dec0bb;
+  background: #f3deda;
+}
+
+.ss-mat {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px;
+  border: 1px solid #dec0bb;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: inset 0 2px 4px rgba(60, 20, 10, 0.1);
+}
+
+.ss-bezel[data-style="linen"] .ss-mat {
+  background: #fff0ee;
+}
+
+.ss-well {
+  position: relative;
+  /* Without its own layer, Safari lets a moving picture stick out of the round corners. */
+  isolation: isolate;
+  overflow: hidden;
+  aspect-ratio: 1;
+  border-radius: 8px;
+  background: #3a2d2b;
   color: #ffedea;
-  font-family: "Plus Jakarta Sans", "Noto Sans JP", sans-serif;
-  font-size: 16px;
-  font-size: max(16px, 2.4vmin);
 }
 
-.ss p,
-.ss h2,
-.ss h3 {
-  margin: 0;
+/* Full screen */
+
+.ss-full .ss-on-page {
+  display: none;
 }
 
-.ss .material-symbols-outlined {
-  font-size: 1.5em !important;
+.ss-full .ss-bezel {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  padding: clamp(10px, 2.4vmin, 48px);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
 }
 
-.ss-still-hands,
-.ss-still-hands * {
+.ss-full .ss-mat {
+  height: 100%;
+  gap: clamp(8px, 1.4vmin, 28px);
+  padding: clamp(8px, 1.6vmin, 32px);
+}
+
+.ss-full .ss-well {
+  flex: 1;
+  min-height: 0;
+  aspect-ratio: auto;
+}
+
+/* The buttons get out of the way, and come back at a touch. */
+.ss-full .ss-fades {
+  transition: opacity 300ms ease, visibility 300ms;
+}
+
+.ss-full:not(.ss-touched) .ss-fades {
+  visibility: hidden;
+  opacity: 0;
+}
+
+.ss-full:not(.ss-touched),
+.ss-full:not(.ss-touched) * {
   cursor: none;
 }
 
-/* The show */
+/* The picture. Two decks lie on each other and take turns. */
 
 .ss-stage {
-  container-type: size;
-  /* A finger moves the picture, and two still zoom. */
-  touch-action: pinch-zoom;
+  /* A finger across moves the picture, one up or down the page, and two still zoom. */
+  touch-action: pan-y pinch-zoom;
   user-select: none;
   -webkit-user-select: none;
   -webkit-touch-callout: none;
+}
+
+.ss-full .ss-stage {
+  touch-action: pinch-zoom;
 }
 
 .ss-stage,
@@ -88,7 +241,7 @@
 }
 
 .ss-backdrop {
-  opacity: 0.35;
+  opacity: 0.75;
 }
 
 .ss-still,
@@ -97,48 +250,12 @@
   object-fit: contain;
 }
 
-/* A mounted print on a wall that takes its colors. The rings are shadows, so they fit any shape. */
-.ss-framed .ss-mount {
-  top: 43%;
-  left: 50%;
-  width: min(86cqw, 70cqh * var(--ss-shape, 1.5));
-  height: auto;
-  aspect-ratio: var(--ss-shape, 1.5);
-  transform: translate(-50%, -50%);
-  background: #2b1f1c;
-  box-shadow:
-    0 0 0 1px rgba(58, 45, 43, 0.35),
-    0 0 0 2.4cqmin #fff8f6,
-    0 0 0 calc(2.4cqmin + 1px) rgba(0, 0, 0, 0.35),
-    0 0 0 3.4cqmin #6b4438,
-    0 2cqmin 7cqmin 3cqmin rgba(0, 0, 0, 0.55);
-}
-
-.ss-framed .ss-backdrop {
-  opacity: 0.45;
-}
-
-.ss-framed .ss-words {
-  padding: 0 6vw 3.5vh;
-  background: none;
-  text-align: center;
-}
-
-.ss-framed .ss-day {
-  font-size: max(14px, 2.4vmin);
-}
-
-.ss-framed .ss-caption {
-  max-width: none;
-  font-size: max(17px, 3.4vmin);
-  font-weight: 600;
-  -webkit-line-clamp: 2;
-}
-
-/* A phone on its side. */
-@media (max-height: 500px) {
-  .ss-framed .ss-caption {
-    -webkit-line-clamp: 1;
+/* The square on the page: see `setFit` in player.ts. */
+@media (max-width: 899px), (max-aspect-ratio: 1/1) {
+  .ss-page .ss-still,
+  .ss-page .ss-photo,
+  .ss-page .ss-video {
+    object-fit: var(--ss-fit, contain);
   }
 }
 
@@ -148,39 +265,115 @@
   visibility: hidden;
 }
 
-.ss-words {
+/* On the picture */
+
+.ss-progress {
   position: absolute;
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 14vmin 5vw 5vh;
-  background: linear-gradient(to top, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0));
-  transition: opacity 500ms ease;
+  height: 4px;
+  background: rgba(255, 255, 255, 0.4);
   pointer-events: none;
 }
 
-.ss-day {
-  font-size: 18px;
-  font-size: max(18px, 3.2vmin);
-  font-weight: 600;
-  opacity: 0.85;
+.ss-progress div {
+  height: 100%;
+  background: #983224;
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform 250ms linear;
 }
 
-.ss-caption {
-  display: -webkit-box;
-  overflow: hidden;
-  max-width: 32em;
-  font-size: 24px;
-  font-size: max(24px, 4.8vmin);
-  font-weight: 700;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
+.ss-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid rgba(255, 237, 234, 0.2);
+  border-radius: 999px;
+  background: rgba(58, 45, 43, 0.88);
+  color: #ffedea;
+  font-size: 13px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ss .ss-pill:focus-visible {
+  outline-color: #ffffff;
+}
+
+.ss-top-left,
+.ss-top-right {
+  position: absolute;
+  top: 8px;
+}
+
+.ss-top-left {
+  left: 8px;
+}
+
+/* What a finger can hit is larger than what it sees. */
+.ss-top-left::after {
+  content: "";
+  position: absolute;
+  top: -9px;
+  right: -8px;
+  bottom: -9px;
+  left: -9px;
+}
+
+.ss-top-right {
+  right: 8px;
+  pointer-events: none;
+}
+
+.ss-corner {
+  position: absolute;
+  right: 8px;
+  bottom: 12px;
+  display: flex;
+  gap: 8px;
+}
+
+.ss-corner .ss-pill {
+  width: 44px;
+  height: 44px;
+  padding: 0;
 }
 
 .ss-hint {
-  opacity: 0.85;
+  position: absolute;
+  left: 8px;
+  bottom: 12px;
+  max-width: calc(100% - 124px);
+  padding: 6px 12px;
+  border-radius: 16px;
+  background: rgba(58, 45, 43, 0.88);
+  font-size: 13px;
+  line-height: 20px;
+  pointer-events: none;
+}
+
+.ss-message {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  padding: 24px;
+  background: rgba(58, 45, 43, 0.92);
+  font-size: 16px;
+  line-height: 26px;
+  text-align: center;
 }
 
 /* Most items are there at once, so it only comes up after a moment. */
@@ -190,189 +383,165 @@
   }
 }
 
-.ss .ss-waiting {
+.ss-waiting {
   position: absolute;
-  top: 43%;
+  top: calc(50% - 13px);
   left: 0;
   right: 0;
+  font-size: 16px;
+  line-height: 26px;
   text-align: center;
   pointer-events: none;
   animation: ss-late 300ms ease 1s both;
 }
 
-.ss-controls {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+/* Under the picture, on the mat */
+
+.ss-plate {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
+  gap: 8px;
+}
+
+.ss-who {
+  flex: 1;
+}
+
+.ss-caption {
+  display: -webkit-box;
+  overflow: hidden;
+  width: 100%;
+  /* Always two lines, so that the page below does not move with every picture. */
+  height: 48px;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+/* Sizes follow the screen, to be read from a sofa. */
+.ss-full .ss-plate {
+  gap: 0.4em 0.9em;
+  font-size: max(16px, 2.3vmin);
+}
+
+.ss-full .ss-face {
+  width: 2.4em;
+  height: 2.4em;
+}
+
+.ss-full .ss-name {
+  font-size: 1em;
+  line-height: 1.4;
+}
+
+.ss-full .ss-meta {
+  font-size: 0.85em;
+  line-height: 1.4;
+}
+
+.ss-full .ss-caption {
+  height: auto;
+  max-height: 2.8em;
+  font-size: 1.15em;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.ss-full .ss-caption:empty {
+  display: none;
+}
+
+.ss-wall-clock {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  color: #57423e;
+  line-height: 1.15;
+}
+
+.ss-wall-clock span:first-child {
+  font-size: 1.7em;
+  font-weight: 600;
+}
+
+.ss-wall-clock span:last-child {
+  font-size: 0.8em;
+}
+
+@media (min-aspect-ratio: 1/1) {
+  .ss-full .ss-plate {
+    flex-wrap: nowrap;
+  }
+
+  .ss-full .ss-who {
+    flex: 0 1 auto;
+    max-width: 32%;
+  }
+
+  .ss-full .ss-caption {
+    order: 1;
+    flex: 1;
+    width: auto;
+  }
+
+  .ss-full .ss-heart {
+    order: 2;
+    margin-left: auto;
+  }
+
+  .ss-full .ss-wall-clock {
+    order: 3;
+  }
+}
+
+/* The buttons under the frame */
+
+.ss-controls {
+  display: flex;
+  align-items: center;
   justify-content: center;
-  padding: 4vh 4vw 10vmin;
-  background: linear-gradient(to bottom, rgba(0, 0, 0, 0.7), rgba(0, 0, 0, 0));
-  transition: opacity 300ms ease;
+  gap: 16px;
 }
 
-.ss-position {
-  margin: 0.4em 0.8em;
-  font-variant-numeric: tabular-nums;
-}
-
-.ss-away {
-  visibility: hidden;
-  opacity: 0;
-}
-
-.ss .ss-note {
+.ss-full .ss-controls {
   position: absolute;
-  top: 50%;
+  left: 50%;
+  bottom: 24vh;
+  padding: 10px 14px;
+  border-radius: 999px;
+  background: rgba(58, 45, 43, 0.6);
+  transform: translateX(-50%);
+}
+
+.ss-full .ss-controls button:focus-visible {
+  outline-color: #ffffff;
+}
+
+.ss-note {
+  position: absolute;
+  top: 45%;
   left: 50%;
   width: max-content;
   max-width: 84vw;
   padding: 0.7em 1.4em;
   border-radius: 1.6em;
-  background: rgba(29, 20, 18, 0.85);
+  background: rgba(58, 45, 43, 0.88);
+  color: #ffedea;
+  font-size: max(16px, 2.3vmin);
   text-align: center;
   pointer-events: none;
   transform: translate(-50%, -50%);
   animation: ss-late 300ms ease both;
 }
 
-.ss-message {
-  position: relative;
-  max-width: 30em;
-  margin: 30vh auto 0 !important;
-  padding: 0 5vw;
-  text-align: center;
-}
-
-/* Over a picture. */
-.ss .ss-message[role="alert"] {
-  width: max-content;
-  max-width: min(30em, 84vw);
-  padding: 1.4em;
-  border-radius: 1.2em;
-  background: rgba(29, 20, 18, 0.88);
-}
-
-.ss-message .ss-row {
-  justify-content: center;
-  margin-top: 1em;
-}
-
-/* Buttons */
-
-.ss-button,
-.ss-choice {
-  display: inline-flex;
-  align-items: center;
-  min-height: 44px;
-  margin: 0.4em;
-  padding: 0.5em 1.1em;
-  border: 2px solid rgba(255, 237, 234, 0.35);
-  border-radius: 999px;
-  background: rgba(58, 45, 43, 0.85);
-  color: inherit;
-  font-family: inherit;
-  font-size: inherit;
-  font-weight: 600;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.ss-button span + span {
-  margin-left: 0.35em;
-}
-
-.ss-choice[aria-pressed="true"] {
-  border-color: #ffb4a7;
-  background: #ffb4a7;
-  color: #3a1a14;
-}
-
-/* On a TV the outline is the only pointer there is. */
-.ss-button:focus,
-.ss-choice:focus {
-  outline: 4px solid #ffffff;
-  outline-offset: 3px;
-}
-
-/* The start screen */
-
-.ss-chooser {
-  position: absolute;
-  top: 0;
-  left: 0;
-  box-sizing: border-box;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  overflow-y: auto;
-  padding: 5vh 6vw;
-  background: #1d1412;
-}
-
-.ss-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 1em;
-}
-
-.ss-top h2 {
-  font-size: 1.6em;
-  font-weight: 700;
-}
-
-.ss-chooser h3 {
-  margin: 0.8em 0.4em 0.2em;
-  font-weight: 600;
-  opacity: 0.8;
-}
-
-.ss-row {
-  display: flex;
-  flex-wrap: wrap;
-}
-
-.ss-avatar {
-  width: 1.8em;
-  height: 1.8em;
-  margin-left: -0.5em;
-  margin-right: 0.5em;
-  border-radius: 50%;
-  object-fit: cover;
-  overflow: hidden;
-}
-
-.ss-start {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  margin-top: 1.6em;
-}
-
-.ss-start .ss-button {
-  margin-right: 1em;
-  padding: 0.7em 1.8em;
-  border-color: #b84a39;
-  background: #b84a39;
-  color: #ffffff;
-  font-size: 1.25em;
-}
-
 @media (prefers-reduced-motion: reduce) {
   .ss-deck,
+  .ss-deck[data-swipe="sliding"],
   .ss-photo,
   .ss-video,
-  .ss-words,
-  .ss-controls {
-    transition: none;
-  }
-
-  .ss-deck[data-swipe="sliding"] {
+  .ss-progress div,
+  .ss-full .ss-fades {
     transition: none;
   }
 }
