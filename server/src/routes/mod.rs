@@ -64,7 +64,10 @@ pub mod timeline_tests;
 
 use axum::{
     Json, Router,
-    http::{HeaderName, HeaderValue, Method, header},
+    extract::Request,
+    http::{HeaderName, HeaderValue, Method, StatusCode, header},
+    middleware::{self, Next},
+    response::Response,
     routing::{delete, get, patch, post, put},
 };
 use serde_json::json;
@@ -215,11 +218,7 @@ pub fn build_router(state: AppState) -> Router {
     let router = match &state.config.static_dir {
         Some(dir) => router.fallback_service(
             ServiceBuilder::new()
-                // Browsers revalidate, so a deploy is picked up on the next visit.
-                .layer(SetResponseHeaderLayer::if_not_present(
-                    header::CACHE_CONTROL,
-                    HeaderValue::from_static("no-cache"),
-                ))
+                .layer(middleware::from_fn(set_page_caching))
                 .service(ServeDir::new(dir)),
         ),
         None => router,
@@ -233,6 +232,28 @@ pub fn build_router(state: AppState) -> Router {
         ))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
+}
+
+/// Every visit gets the newest page. A phone that restores a tab shows even a page that it should
+/// have asked about first, so the start page is not kept at all. The files it names have a hash of
+/// what is in them, so those never change.
+async fn set_page_caching(request: Request, next: Next) -> Response {
+    let has_hash = request.uri().path().starts_with("/assets/");
+    let mut response = next.run(request).await;
+    let is_page = response
+        .headers()
+        .get(header::CONTENT_TYPE)
+        .is_some_and(|kind| kind.as_bytes().starts_with(b"text/html"));
+    let is_there = response.status().is_success() || response.status() == StatusCode::NOT_MODIFIED;
+    let caching = match (is_there, has_hash) {
+        (true, true) => "public, max-age=31536000, immutable",
+        (true, false) if !is_page => "no-cache",
+        _ => "no-store",
+    };
+    response
+        .headers_mut()
+        .insert(header::CACHE_CONTROL, HeaderValue::from_static(caching));
+    response
 }
 
 async fn healthz() -> Json<serde_json::Value> {

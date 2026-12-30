@@ -287,7 +287,13 @@ Every push to `main` runs [`deploy.yml`](./.github/workflows/deploy.yml): checks
 
 App credentials (LINE, Google Drive) and the family's names live in `homelab-gitops`, in `apps/omohide-poroporo/omohide-poroporo-secrets.sops.yaml`.
 
-**On the phones.** A page that stays open looks for a new version when somebody comes back to it, and every ten minutes. After a minute or more elsewhere it loads the new version by itself, unless a dialog, a photo or an upload is open. Otherwise it shows 「アルバムが新しくなりました」 with a button. A running photo frame stays as it is until it is closed.
+**On the phones.** Whoever opens the album or comes back to it gets the newest version, without doing anything:
+
+- The browser does not keep the start page, so every visit asks the server. The files it names carry a hash of their content and are kept for a year.
+- A page that is still open looks for a new version when somebody comes back to it, and every ten minutes. It loads it by itself and opens where it was.
+- An open dialog or photo, typed text, chosen photos, an upload or a video that plays is not interrupted. The page loads the new version when that is over or on the way to another screen, and until then shows 「アルバムが新しくなりました」 with a button.
+- It loads each version by itself once in ten minutes at most, so it cannot go in circles.
+- A running photo frame stays as it is until it is closed.
 
 ---
 

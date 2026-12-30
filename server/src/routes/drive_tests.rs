@@ -110,18 +110,31 @@ async fn a_video_without_a_preview_can_be_posted() {
 async fn web_ui_is_served_next_to_the_api() {
     let dir = std::env::temp_dir().join(format!("omohide-ui-{}", uuid::Uuid::new_v4()));
     std::fs::create_dir_all(&dir).unwrap();
+    std::fs::create_dir_all(dir.join("assets")).unwrap();
     std::fs::write(dir.join("index.html"), "<title>album</title>").unwrap();
+    std::fs::write(dir.join("assets/index-a1.js"), "1").unwrap();
+    std::fs::write(dir.join("sw.js"), "1").unwrap();
     let app = build_router(test_state("http://unused", dir.to_str()).await);
     let get = |uri: &str| Request::builder().uri(uri);
 
     // LINE Login sends people back to this address.
     let home = call(&app, get("/?onboarding=1"), Body::empty()).await;
     assert_eq!(home.status(), StatusCode::OK);
-    assert_eq!(home.headers()[header::CACHE_CONTROL], "no-cache");
+    assert_eq!(home.headers()[header::CACHE_CONTROL], "no-store");
     assert_eq!(
         to_bytes(home.into_body(), 100).await.unwrap(),
         "<title>album</title>"
     );
+    for (path, caching) in [
+        ("/assets/index-a1.js", "public, max-age=31536000, immutable"),
+        // An update may bring it a moment later.
+        ("/assets/index-b2.js", "no-store"),
+        ("/sw.js", "no-cache"),
+        ("/index.html", "no-store"),
+    ] {
+        let file = call(&app, get(path), Body::empty()).await;
+        assert_eq!(file.headers()[header::CACHE_CONTROL], caching, "{path}");
+    }
 
     assert_eq!(
         json_of(call(&app, get("/healthz"), Body::empty()).await).await["ok"],

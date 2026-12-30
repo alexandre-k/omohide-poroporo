@@ -3,6 +3,7 @@ import { api, ApiError } from '../api/client';
 import { Icon } from '../components/Icon';
 import { LoginScreen } from '../components/LoginScreen';
 import { SharedPicture } from './SharedPicture';
+import { useFreshPage } from '../useFreshPage';
 import { SharedViewer } from './SharedViewer';
 import { itemsLabel, lastDayLabel, type SharedMoments } from './sharedLink';
 
@@ -46,6 +47,7 @@ export function SharedPage({ token }: { token: string }) {
   }, [load]);
 
   const [joining, setJoining] = useState(false);
+  useFreshPage({ isBusy: () => joining });
   if (state.step === 'join' && joining) {
     const handleLogout = async () => {
       await api.logout().catch(() => undefined);

@@ -576,7 +576,7 @@ export function TimelineScreen({
 
       {/* Floating Multi-Select Share Bar */}
       {selectMode && selectedIds.length > 0 && (
-        <div className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full pl-gutter-xl pr-gutter-sm py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
+        <div data-chosen className="fixed bottom-20 lg:bottom-8 left-1/2 -translate-x-1/2 w-[calc(100%-2rem)] max-w-sm z-30 bg-light-inverse-surface text-light-inverse-on-surface rounded-full pl-gutter-xl pr-gutter-sm py-gutter-sm shadow-lg flex items-center justify-between gap-gutter-sm animate-sheet-up">
           <span className="font-label text-label-md tabular-nums whitespace-nowrap">
             {selectedIds.length}/5件を選択中
           </span>
