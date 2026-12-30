@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, changeError, type Encryption } from '../api/client';
 import { Dialog } from './Dialog';
+import { EncryptionCheckSection } from './EncryptionCheckSection';
 import { Switch } from './Switch';
 
 const REFRESH_MS = 10_000;
@@ -61,6 +62,7 @@ export function EncryptionSection() {
         onToggle={() => (status.enabled ? void change({ enabled: false }) : setAsking(true))}
         onConvert={(on) => void change({ converting: on })}
       />
+      <EncryptionCheckSection />
       {asking && (
         <TurnOnDialog
           keyName={status.key}

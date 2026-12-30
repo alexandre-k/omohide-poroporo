@@ -332,6 +332,23 @@ export interface Problem {
   help_url: string;
 }
 
+/** How full the Google account is that holds the album, in bytes. For owners. */
+export type Space =
+  /** The album is not kept in Google Drive. */
+  | { available: false }
+  | {
+      available: true;
+      /** What the account's plan holds. */
+      limit: number | null;
+      /** By everything in the account, the trash included. */
+      used: number;
+      trash: number;
+      /** The album's photos and videos. */
+      album: number;
+      /** So little is left that the owners are warned. */
+      low: boolean;
+    };
+
 /** Whether Google can look into the files. For owners. */
 export type Encryption =
   /** The server has no key. */
@@ -351,6 +368,47 @@ export type Encryption =
       left: number;
       trouble: 'space' | 'drive' | null;
     };
+
+/** What a check of the encryption found so far. For owners. */
+export interface EncryptionCheck {
+  /** Every photo and video, not only a few. */
+  everything: boolean;
+  started_at: number;
+  /** Null while it runs. */
+  finished_at: number | null;
+  /** Drive does not answer. It goes on later. */
+  waiting: boolean;
+  keys:
+    | 'ok'
+    | 'not_used'
+    | 'missing'
+    | 'does_not_open'
+    | 'incomplete'
+    | 'database_differs'
+    | null;
+  backup: 'ok' | 'missing' | 'old' | 'does_not_open' | 'damaged' | 'incomplete' | null;
+  /** Like 2026-12-30. */
+  backup_day: string | null;
+  files: {
+    total: number;
+    left: number;
+    /** The original, byte for byte. */
+    same: number;
+    /** Opens to its end, with nothing to compare it with. */
+    opens: number;
+    not_encrypted: number;
+    /** Drive did not hand it over. */
+    unread: number;
+    bad: number;
+    /** The first of them. */
+    bad_files: Array<{
+      moment_id: string;
+      media_type: MediaType;
+      captured_at: number;
+      found: 'missing' | 'in_trash' | 'damaged' | 'other_key' | 'other_file' | 'differs';
+    }>;
+  };
+}
 
 export interface ShareResponse {
   token: string;
@@ -735,6 +793,15 @@ export const api = {
   getEncryption: () => requestJson<Encryption>('/api/encryption'),
   updateEncryption: (change: { enabled?: boolean; converting?: boolean }) =>
     requestJson<Encryption>('/api/encryption', { method: 'PATCH', body: JSON.stringify(change) }),
+  getSpace: () => requestJson<Space>('/api/space'),
+  getEncryptionCheck: () => requestJson<EncryptionCheck | null>('/api/encryption/check'),
+  startEncryptionCheck: (everything: boolean) =>
+    requestJson<EncryptionCheck | null>('/api/encryption/check', {
+      method: 'POST',
+      body: JSON.stringify({ everything }),
+    }),
+  stopEncryptionCheck: () =>
+    requestJson<EncryptionCheck | null>('/api/encryption/check', { method: 'DELETE' }),
   getProblems: () => requestJson<Problem[]>('/api/problems'),
   getNotifications: async () =>
     (await requestJson<NotificationDto[]>('/api/notifications')).map(mapNotificationDto),

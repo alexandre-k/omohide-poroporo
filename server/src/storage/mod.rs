@@ -263,6 +263,24 @@ pub enum StorageCheck {
     Unreachable,
 }
 
+/// The space of the whole account with the storage service, which other things use as well, in
+/// bytes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Quota {
+    /// What the current plan holds. None: no limit.
+    pub limit: Option<u64>,
+    /// With the trash.
+    pub used: u64,
+    pub trash: u64,
+}
+
+impl Quota {
+    /// None: no limit.
+    pub fn free(&self) -> Option<u64> {
+        self.limit.map(|limit| limit.saturating_sub(self.used))
+    }
+}
+
 #[async_trait]
 pub trait DirectUploads: Send + Sync {
     /// Opens an upload, or goes on with the one opened for the same key before.
@@ -349,6 +367,11 @@ pub trait StorageProvider: Send + Sync {
     /// Asks the service whether it works. None: this backend is not checked.
     async fn check(&self) -> Option<StorageCheck> {
         None
+    }
+
+    /// The space as of a few minutes ago. None: this backend never fills up.
+    async fn quota(&self) -> Result<Option<Quota>, AppError> {
+        Ok(None)
     }
 }
 
