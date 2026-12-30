@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { forget, setUp } from '../direct/device';
 import type { MomentItem } from '../types';
-import { SHEET_LIMIT_BYTES, needsShareSheet, readForShareSheet } from './saveOriginal';
+import { SHEET_LIMIT_BYTES, needsShareSheet, readOriginal } from './saveOriginal';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -36,7 +37,7 @@ function answer(parts: string[], headers: Record<string, string>, status = 200) 
 }
 
 const read = (moment: MomentItem, onProgress: (fraction: number) => void = () => {}) =>
-  readForShareSheet(moment, new AbortController().signal, onProgress);
+  readOriginal(moment, SHEET_LIMIT_BYTES, new AbortController().signal, onProgress);
 
 test('a photo is read whole, with the name the server gives', async () => {
   const seen = answer(['med', 'ia'], {
@@ -77,4 +78,29 @@ test('only iPhones and iPads need the share sheet', () => {
   assert.equal(needsShareSheet(nav('Mozilla/5.0 (Macintosh; Intel Mac OS X)', 0)), false);
   assert.equal(needsShareSheet(nav('Mozilla/5.0 (Linux; Android 16)', 5)), false);
   assert.equal(needsShareSheet(nav('Mozilla/5.0 (iPhone; CPU iPhone OS 14_0)', 5, false)), false);
+});
+
+test('what does not come from Drive is read from the server', async () => {
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'navigator')!;
+  const serviceWorker = {
+    addEventListener: () => undefined,
+    startMessages: () => undefined,
+    register: async () => undefined,
+    getRegistration: async () => undefined,
+  };
+  Object.defineProperty(globalThis, 'navigator', { value: { serviceWorker }, configurable: true });
+  setUp(true);
+  const asked: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    asked.push(url);
+    if (url.includes('direct')) throw new TypeError('Failed to fetch');
+    return new Response('media', { headers: { 'Content-Length': '5' } });
+  }) as unknown as typeof fetch;
+  assert.equal(await (await read(photo))?.text(), 'media');
+  assert.deepEqual(asked, [
+    '/api/media/m1?download=1&direct=1',
+    '/api/media/m1?download=1',
+  ]);
+  forget();
+  Object.defineProperty(globalThis, 'navigator', was);
 });

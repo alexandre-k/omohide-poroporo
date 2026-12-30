@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { MomentItem } from '../types';
-import { download, readForShareSheet } from '../utils/saveOriginal';
+import {
+  SAVE_LIMIT_BYTES,
+  SHEET_LIMIT_BYTES,
+  download,
+  keep,
+  needsShareSheet,
+  readOriginal,
+} from '../utils/saveOriginal';
 import { Dialog } from './Dialog';
 
 type Step =
@@ -9,8 +16,8 @@ type Step =
   | { name: 'too-big' }
   | { name: 'failed' };
 
-/** For iPhone and iPad: gets the original ready, then opens the share sheet, which has
- * 「画像を保存」 / 「ビデオを保存」. Other devices download without any of this. */
+/** Gets the original ready. On an iPhone or iPad the share sheet then opens, which has 「画像を保存」 /
+ * 「ビデオを保存」. Elsewhere the file goes straight to the downloads. */
 export function SaveOriginalModal({
   moment,
   onClose,
@@ -24,6 +31,7 @@ export function SaveOriginalModal({
   // The page behind may render again meanwhile, which must not start the reading over.
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  const [opensSheet] = useState(needsShareSheet);
   const saveLabel = isVideo ? 'ビデオを保存' : '画像を保存';
 
   const openSheet = useCallback(async (file: File) => {
@@ -39,10 +47,15 @@ export function SaveOriginalModal({
   useEffect(() => {
     const abort = new AbortController();
     setStep({ name: 'reading', fraction: 0 });
-    readForShareSheet(moment, abort.signal, (fraction) => setStep({ name: 'reading', fraction }))
+    const limit = opensSheet ? SHEET_LIMIT_BYTES : SAVE_LIMIT_BYTES;
+    readOriginal(moment, limit, abort.signal, (fraction) => setStep({ name: 'reading', fraction }))
       .then((file) => {
         if (abort.signal.aborted) return;
-        if (file) {
+        if (!opensSheet) {
+          if (file) keep(file);
+          else download(moment);
+          closeRef.current();
+        } else if (file) {
           setStep({ name: 'ready', file });
           void openSheet(file);
         } else {
@@ -53,7 +66,7 @@ export function SaveOriginalModal({
         if (!abort.signal.aborted) setStep({ name: 'failed' });
       });
     return () => abort.abort();
-  }, [moment, attempt, openSheet]);
+  }, [moment, attempt, openSheet, opensSheet]);
 
   const percent = step.name === 'reading' ? Math.round(step.fraction * 100) : 0;
   const text = {

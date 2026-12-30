@@ -22,7 +22,7 @@ The Docker and Podman steps were tried on 30 December 2026, with invented keys. 
 | **An address with HTTPS** | Phones have to reach it, and logins and notifications need HTTPS. |
 | **Outgoing HTTPS** | To LINE, Google or S3, and the [push services](../README.md#the-albums-own-notifications). |
 
-The photos are not on this disk. They go to Google Drive or S3, and [Where to keep the photos](storage.md) helps you choose. With Google Drive, each photo and video that somebody looks at passes through your server, so on a host that charges for outgoing traffic, videos count. With S3 they go straight to the phone.
+The photos are not on this disk. They go to Google Drive or S3, and [Where to keep the photos](storage.md) helps you choose. With Google Drive, each photo and video that somebody looks at passes through your server, so on a host that charges for outgoing traffic, videos count. With encryption, you can let the family's devices [load videos and full-size photos straight from Google Drive](direct-viewing.md) instead. With S3 they go straight to the phone.
 
 **Computers with an ARM processor** (Raspberry Pi, Oracle's and Amazon's ARM servers): the published image is for x86-64 only, so [build it yourself](#building-the-image-yourself).
 
@@ -338,6 +338,7 @@ Look at the log first: `docker compose logs album`, `podman logs omohide` or `ku
 | `unable to open database file` | User 10001 may not write to `/data`. With a folder of your own instead of a volume: `sudo chown 10001:10001 folder`. With Podman without root: `podman unshare chown 10001:10001 folder`. On a platform: [`deploy/root-disk`](../deploy/root-disk/Dockerfile). |
 | `exec format error` | The computer has an ARM processor. [Build the image](#building-the-image-yourself). |
 | `DRIVE_ENCRYPTION_KEY cannot be used` | The key is incomplete. It begins with `AGE-SECRET-KEY-1`. |
+| `GDRIVE_VIEWER_KEY cannot be used` | It is not the whole key file of the [view-only account](direct-viewing.md#setting-it-up). |
 | `address already in use` | Something else uses the port. For 8080, set `ALBUM_PORT` in `.env`. For 80 and 443, another web server is running: use that one for HTTPS. |
 
 It runs, but something is wrong:

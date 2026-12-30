@@ -24,6 +24,7 @@ import { OnThisDaySection } from './components/OnThisDaySection';
 import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen';
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { albumDeletion, momentsDeletion } from './deletion';
+import { forget, setUp as setUpDirect, usesDrive } from './direct/device';
 import { FamilyProvider } from './family';
 import { NotifyInvitation, NotifyOffer, NotifySetting } from './notify/NotifyCards';
 import { NotifyGuide } from './notify/NotifyGuide';
@@ -164,6 +165,7 @@ export default function App() {
     try {
       const me = await api.getMe();
       setChannels(me.notifications);
+      setUpDirect(me.direct_reading && me.member !== null);
       if (me.authenticated && me.member && !me.needs_onboarding) {
         setNeedsOnboarding(false);
         setCurrentUserId(me.member.id);
@@ -275,7 +277,8 @@ export default function App() {
   };
 
   const handleSaveOriginal = (moment: MomentItem) => {
-    if (needsShareSheet()) setSaving(moment);
+    // A plain download does not ask the service worker, and would come through the server.
+    if (needsShareSheet() || usesDrive()) setSaving(moment);
     else download(moment);
   };
 
@@ -426,6 +429,7 @@ export default function App() {
 
   const handleLogout = async () => {
     uploadQueue.clear();
+    forget();
     try {
       await api.logout();
     } catch {

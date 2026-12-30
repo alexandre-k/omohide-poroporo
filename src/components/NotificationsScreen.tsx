@@ -2,6 +2,7 @@ import type { ReactNode } from 'react';
 import { notificationDeletion } from '../deletion';
 import { useFamily } from '../family';
 import type { DeleteRequest, FamilyMember, NotificationItem, SubscriberDevice } from '../types';
+import { DirectReadingSection } from './DirectReadingSection';
 import { EncryptionSection } from './EncryptionSection';
 import { Icon } from './Icon';
 import { SafeImage } from './SafeImage';
@@ -224,6 +225,7 @@ export function NotificationsScreen({
           <ShareLinksSection onRequestDelete={onRequestDelete} />
 
           {me.isOwner && <EncryptionSection />}
+          {me.isOwner && <DirectReadingSection />}
           {me.isOwner && <SpaceSection />}
 
           {/* Signed-in Account Switcher (gives mobile users direct path to Login OAuth screen) */}

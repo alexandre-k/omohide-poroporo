@@ -14,6 +14,7 @@ import type {
   SubscriberDevice,
 } from '../types';
 import type { FileKey } from '../upload/encrypt';
+import { fromDrive } from '../direct/device';
 import { mapSlideshowItem, type SlideshowItemDto } from '../slideshow/items';
 import { formatDuration, formatMomentDates } from '../utils/dates';
 import { needsOriginal } from '../utils/screenSize';
@@ -120,6 +121,8 @@ export interface AuthMeResponse {
   needs_onboarding: boolean;
   storage_backend: string;
   notifications: NotificationChannels;
+  /** Whether this person's devices may load encrypted files from Google Drive themselves. */
+  direct_reading: boolean;
   line_profile: { display_name: string; picture_url: string } | null;
   member: {
     id: MemberId;
@@ -351,6 +354,19 @@ export type Space =
       low: boolean;
     };
 
+export type DirectReaders = 'off' | 'owners' | 'everyone';
+
+/** Whose devices load encrypted files from Google Drive themselves. For owners. */
+export type DirectReading =
+  /** The server has no view-only account. */
+  | { available: false }
+  | {
+      available: true;
+      allowed_for: DirectReaders;
+      /** False: photos or videos are left that are not encrypted, and until then nobody's do. */
+      ready: boolean;
+    };
+
 /** Whether Google can look into the files. For owners. */
 export type Encryption =
   /** The server has no key. */
@@ -433,7 +449,7 @@ export function mapMomentDto(dto: MomentDto): MomentItem {
     title: dto.title,
     caption: dto.caption,
     imageUrl: dto.has_preview ? dto.image_url : null,
-    mediaUrl: dto.media_url,
+    mediaUrl: fromDrive(dto.media_url),
     screenUrl: dto.screen_url ?? undefined,
     shareLink: `${window.location.origin}/?moment=${dto.id}`,
     capturedAt: capturedAt * 1000,
@@ -738,7 +754,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ moment_ids }),
     }),
-  originalUrl: (id: string) => apiUrl(`/api/media/${id}?download=1`),
+  originalUrl: (id: string) => fromDrive(apiUrl(`/api/media/${id}?download=1`)),
   updateMoment: async (id: string, change: MomentChange) =>
     mapMomentDto(
       await requestJson<MomentDto>(`/api/moments/${id}`, {
@@ -803,6 +819,12 @@ export const api = {
   getEncryption: () => requestJson<Encryption>('/api/encryption'),
   updateEncryption: (change: { enabled?: boolean; converting?: boolean }) =>
     requestJson<Encryption>('/api/encryption', { method: 'PATCH', body: JSON.stringify(change) }),
+  getDirectReading: () => requestJson<DirectReading>('/api/direct-reading'),
+  updateDirectReading: (allowed_for: DirectReaders) =>
+    requestJson<DirectReading>('/api/direct-reading', {
+      method: 'PATCH',
+      body: JSON.stringify({ allowed_for }),
+    }),
   getSpace: () => requestJson<Space>('/api/space'),
   getEncryptionCheck: () => requestJson<EncryptionCheck | null>('/api/encryption/check'),
   startEncryptionCheck: (everything: boolean) =>

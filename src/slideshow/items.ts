@@ -1,3 +1,4 @@
+import { fromDrive } from '../direct/device';
 import type { MediaType, MemberId } from '../types';
 import { formatDuration } from '../utils/dates';
 
@@ -64,7 +65,7 @@ export function mapSlideshowItem(
     time: dto.time,
     dayKnown: dto.day_known,
     people: dto.people,
-    mediaUrl: dto.has_screen && !fullSize ? `${mediaUrl}?variant=screen` : mediaUrl,
+    mediaUrl: dto.has_screen && !fullSize ? `${mediaUrl}?variant=screen` : fromDrive(mediaUrl),
     lacksCopy: dto.type === 'photo' && !dto.has_screen,
     stillUrl: dto.has_thumb ? `${mediaUrl}?variant=thumb` : null,
   };

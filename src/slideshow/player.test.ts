@@ -24,6 +24,9 @@ class FakeElement extends EventTarget {
   setAttribute(name: string, value: string) {
     this.attributes.set(name, value);
   }
+  getAttribute(name: string) {
+    return this.attributes.get(name) ?? null;
+  }
   removeAttribute(name: string) {
     this.attributes.delete(name);
   }
@@ -282,6 +285,40 @@ describe('videos', () => {
     assert.equal(on().video.currentTime, 0);
     assert.equal(on().video.paused, false);
     assert.equal(on().video.src, 'a');
+  });
+});
+
+describe('from Google Drive', () => {
+  const direct = (id: string, type: 'photo' | 'video') => ({
+    ...item(id, type),
+    mediaUrl: `${id}?direct=1`,
+  });
+
+  test('a video that fails there plays from the server', () => {
+    begin([direct('a', 'video'), item('b', 'video')]);
+    assert.equal(on().video.src, 'a?direct=1');
+    on().video.fire('error');
+    assert.equal(on().video.src, 'a');
+    assert.equal(on().video.paused, false);
+    on().video.begin(20);
+    assertView({ shows: 'video', unplayable: false });
+  });
+
+  test('so does one that never comes', () => {
+    begin([direct('a', 'video'), item('b', 'video')]);
+    wait(STUCK_SECONDS, false);
+    assert.equal(on().video.src, 'a');
+    assertView({ unplayable: false });
+    wait(STUCK_SECONDS, false);
+    assertView({ shows: 'still', unplayable: true });
+  });
+
+  test('a photo is tried from the server, too', () => {
+    begin([direct('a', 'photo'), item('b', 'photo')]);
+    on().photo.fire('error');
+    assert.equal(on().photo.src, 'a');
+    on().photo.fire('load');
+    assertView({ shows: 'photo' });
   });
 });
 

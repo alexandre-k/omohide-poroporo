@@ -79,7 +79,7 @@ sequenceDiagram
 
 Each file is a row of pieces of 64 KiB that open one by one. Skipping ahead in a long video therefore reads only what is needed. The server knows the start of every file from its database, so it asks Google no extra question before a photo opens.
 
-Phones and browsers get the opened photo over HTTPS and need no key.
+Phones and browsers get the opened photo over HTTPS and need no key. That is so unless you turn on [loading straight from Google Drive](direct-viewing.md): then a phone gets videos and full-size photos still encrypted, from Google, and the key of each one it shows from the server.
 
 ## Older photos
 
@@ -120,6 +120,7 @@ Someone who had the old key **and** a copy of the old `album-keys.age` can still
 | Your key and access to Drive | **Yes.** |
 | Control of the album's server | **Yes.** The server holds the key, because it opens the files for the family. |
 | A login to the album | **Yes**, as before. |
+| A login that was taken away | **No.** With [loading straight from Google Drive](direct-viewing.md#what-it-changes-for-privacy), their device can for up to an hour still load and open files whose keys it was already given. |
 
 This holds for encrypted files. An older photo that is still waiting, or whose original is still in Drive's trash, can be read by Google and by whoever has the account.
 

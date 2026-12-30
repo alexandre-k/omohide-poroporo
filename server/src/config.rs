@@ -3,7 +3,7 @@ use std::{env, sync::Arc};
 use anyhow::{Context, Result, bail};
 use sha2::{Digest, Sha256};
 
-use crate::encryption::Keyring;
+use crate::{encryption::Keyring, storage::gdrive_viewer::ViewerKey};
 
 /// Printed in this public repository as the example until the family became a setting.
 const PUBLISHED_INVITE_CODE: &str = "CHEN-2026";
@@ -47,6 +47,8 @@ pub struct GDriveConfig {
     pub root_folder_id: String,
     /// Opens encrypted files, and encrypts new ones once an owner turns that on.
     pub encryption_keys: Option<Arc<Keyring>>,
+    /// A second account that can only look, for devices that load from Drive themselves.
+    pub viewer_key: Option<ViewerKey>,
 }
 
 #[derive(Debug, Clone)]
@@ -144,6 +146,10 @@ impl Config {
                     .map(|keys| Keyring::parse(&keys).map(Arc::new))
                     .transpose()
                     .context("DRIVE_ENCRYPTION_KEY cannot be used")?,
+                viewer_key: opt_env("GDRIVE_VIEWER_KEY")
+                    .map(|key| ViewerKey::parse(&key))
+                    .transpose()
+                    .context("GDRIVE_VIEWER_KEY cannot be used")?,
             }),
             StorageBackendKind::S3 => None,
         };

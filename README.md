@@ -247,6 +247,11 @@ Photos and videos go straight from the browser to Google Drive. The server opens
 - What was sent but never posted moves to Drive's trash after a week.
 - Without a network the page says so and waits, however long it takes; tags and captions stay. While it sends, it asks the server whether the album can be reached, because a phone often believes to be online when nothing gets through. Tries that a lost network or a locked phone cut short do not count. The page has to stay open: iOS stops it while the phone is locked, it goes on after unlocking, and a page that was closed or reloaded has forgotten what was not posted yet.
 
+### How photos and videos come back
+
+- They come through the server. A device keeps what it has seen, and photos have a copy in the size of a screen, so that the original is loaded only when somebody zooms in or saves it.
+- With [encryption](#encryption), the family's devices can [load videos and full-size photos straight from Google Drive](docs/direct-viewing.md). It is off until you set it up.
+
 ### Folders in Google Drive
 
 ```text
@@ -664,6 +669,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 .
 ├── src/                   # Web app (React 19, Vite, Tailwind CSS 4)
 │   ├── components/        # Timeline, albums, family, news, dialogs
+│   ├── direct/            # Loading encrypted files straight from Google Drive
 │   ├── upload/            # Adding many files: sending, resuming, dates, duplicates, encryption
 │   ├── slideshow/         # Digital photo frame
 │   ├── notify/            # Setting up the album's own notifications
@@ -685,7 +691,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── problems/      # Tells owners when something stays broken
 │       ├── on_this_day.rs # The morning message
 │       └── backup.rs      # The daily copy of the database
-├── docs/                  # Running it yourself, the encryption, where to keep the photos, the pictures here
+├── docs/                  # Running it yourself, the encryption, loading straight from Drive, where to keep the photos, the pictures here
 ├── deploy/                # Files to start from: Docker, Podman, Kubernetes, k3s, Fly.io
 ├── scripts/               # The check of the encryption that runs on your own computer
 └── Dockerfile             # Server and web app in one container

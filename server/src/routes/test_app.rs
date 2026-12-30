@@ -29,6 +29,7 @@ pub async fn test_state(drive_base: &str, static_dir: Option<&str>) -> AppState 
         refresh_token: "refresh".into(),
         root_folder_id: "root".into(),
         encryption_keys: None,
+        viewer_key: None,
     };
     let config = Arc::new(Config {
         bind_addr: String::new(),

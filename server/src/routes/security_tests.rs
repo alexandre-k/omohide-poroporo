@@ -197,6 +197,7 @@ async fn the_page_runs_only_its_own_scripts_and_in_no_other_page() {
     // The real one, whose own script has to keep working.
     let page = include_str!("../../../index.html");
     std::fs::write(dir.join("index.html"), page).unwrap();
+    std::fs::write(dir.join("sw.js"), "").unwrap();
     let app = build_router(test_state("http://127.0.0.1:9", dir.to_str()).await);
 
     let answer = call(&app, request("GET", "/", ""), Body::empty()).await;
@@ -214,6 +215,12 @@ async fn the_page_runs_only_its_own_scripts_and_in_no_other_page() {
     assert!(policy("font-src").contains("https://fonts.gstatic.com"));
     assert!(policy("img-src").contains("https:"));
     assert!(policy("connect-src").contains("https://www.googleapis.com"));
+    // The service worker loads from Drive, and has to be told the same.
+    let worker = call(&app, request("GET", "/sw.js", ""), Body::empty()).await;
+    assert_eq!(
+        worker.headers()[header::CONTENT_SECURITY_POLICY],
+        answer.headers()[header::CONTENT_SECURITY_POLICY]
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
