@@ -377,6 +377,8 @@ A phone can show the album's notifications like those of any app. LINE counts ev
 
 LINE's login always comes back to the phone's browser, never to the album on the home screen. If that one is not logged in, it asks for a six-digit number, which Safari shows (通知 → 番号を出す). A number works once and for ten minutes.
 
+Once a device is set up, the offer is gone. What is left is a small この端末のお知らせを止める under the switches on 通知. The offer comes back when the phone or browser no longer allows notifications.
+
 An album that somebody saved before this version opens in Safari. Remove it and save it again.
 
 - **Keys:** the server derives its key pair from `SESSION_SECRET`, so nothing is stored, and the database copies in Drive hold no key. With a new `SESSION_SECRET`, each phone subscribes again the next time the album is opened there, and gets LINE messages until then.
