@@ -7,8 +7,8 @@
 //! photo. The key of a file comes from this server, for one post at a time, after the login was
 //! checked.
 //!
-//! - A file is shared with that account when someone first looks at it. That first time it still
-//!   goes through the server.
+//! - A file is shared with that account when someone first looks at it, after a look at what is in
+//!   it. That first time it still goes through the server.
 //! - No folder is ever shared, nor a file that is not encrypted. The database copies, the album's
 //!   keys, previews and files not posted yet stay out of reach.
 //! - No token is given out unless every photo and video is encrypted.
@@ -46,9 +46,19 @@ impl GDriveStorage {
 
     /// Lets the view-only account see one encrypted file.
     async fn share(&self, id: &str, viewer: &Viewer) -> Result<(), AppError> {
-        // Whatever was asked for: a file that is not encrypted never gets here.
-        if self.encrypted_file(id).await?.is_none() {
-            return Err(AppError::Storage("the file is not encrypted".into()));
+        // By what is in Drive now, and not only by what the album knows about it.
+        let stored = self.metadata(id).await?.filter(|file| !file.trashed);
+        let is_encrypted = match (self.encrypted_file(id).await?, stored) {
+            (Some(file), Some(stored)) => {
+                self.arrived_encrypted(id, &file, stored.size.as_deref())
+                    .await?
+            }
+            _ => false,
+        };
+        if !is_encrypted {
+            return Err(AppError::Storage(
+                "a file in Drive is not the encrypted one that the album put there".into(),
+            ));
         }
         let resp = self
             .http
@@ -72,11 +82,15 @@ impl GDriveStorage {
                 "Drive share HTTP {status}: {body}"
             )));
         }
-        sqlx::query("INSERT OR IGNORE INTO drive_viewable_files (drive_id, viewer) VALUES (?, ?)")
-            .bind(id)
-            .bind(&viewer.key.email)
-            .execute(&self.db)
-            .await?;
+        sqlx::query(
+            // Unless it was deleted meanwhile.
+            "INSERT OR IGNORE INTO drive_viewable_files (drive_id, viewer)
+             SELECT drive_id, ? FROM drive_encrypted_files WHERE drive_id = ?",
+        )
+        .bind(&viewer.key.email)
+        .bind(id)
+        .execute(&self.db)
+        .await?;
         Ok(())
     }
 

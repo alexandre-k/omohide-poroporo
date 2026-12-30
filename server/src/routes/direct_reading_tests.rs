@@ -382,3 +382,57 @@ async fn turning_it_on_says_when_google_refuses() {
     assert!(album.ask(&id, &album.member).await["file"].is_null());
     assert!(album.in_sight().is_empty());
 }
+
+#[tokio::test]
+async fn a_file_is_shared_only_after_a_look_at_what_is_in_it() {
+    let album = Album::new().await;
+    let video = content(2 * PIECE + 9);
+    let id = album.post(&video).await;
+    let file: String = sqlx::query_scalar("SELECT object_key FROM moments WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&album.state.db)
+        .await
+        .unwrap();
+    let stored = album.drive.lock().nodes[&file].content.to_vec();
+    let start = stored.len() - video.len() - 3 * 16;
+
+    let mut not_encrypted = stored.clone();
+    not_encrypted[start..start + PIECE].copy_from_slice(&video[..PIECE]);
+    let mut other_header = stored.clone();
+    other_header[start - 1] ^= 1;
+    for wrong in [
+        video.clone(),
+        not_encrypted,
+        other_header,
+        stored[..start].to_vec(),
+    ] {
+        album.drive.lock().nodes.get_mut(&file).unwrap().content = wrong.into();
+        assert_eq!(album.ask(&id, &album.member).await["again_in"], 3);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        assert!(album.in_sight().is_empty());
+    }
+
+    album.drive.lock().nodes.get_mut(&file).unwrap().content = stored.into();
+    album.open(&id).await;
+}
+
+#[tokio::test]
+async fn a_deleted_file_is_no_longer_listed_as_shared() {
+    let album = Album::new().await;
+    let id = album.post(b"video").await;
+    album.open(&id).await;
+    let shared = async || -> i64 {
+        sqlx::query_scalar("SELECT COUNT(*) FROM drive_viewable_files")
+            .fetch_one(&album.state.db)
+            .await
+            .unwrap()
+    };
+    assert_eq!(shared().await, 1);
+    let uri = format!("/api/moments/{id}");
+    let deleted = album
+        .send("DELETE", &uri, Body::empty(), &album.owner)
+        .await;
+    assert!(deleted.status().is_success());
+    album.settle().await;
+    assert_eq!(shared().await, 0);
+}

@@ -46,7 +46,7 @@ sequenceDiagram
     P->>P: Checks and opens each piece
 ```
 
-Google's pass opens everything that its account can see, so the account can see almost nothing: only photos and videos that are encrypted, each shared by itself when somebody first looks at it. It never sees a folder, a preview, a database copy, `album-keys.age` or a file that is not encrypted, not even one in the trash. It can change and delete nothing.
+Google's pass opens everything that its account can see, so the account can see almost nothing: only photos and videos that are encrypted, each shared by itself when somebody first looks at it, after the server has checked its beginning and end. It never sees a folder, a preview, a database copy, `album-keys.age` or a file that is not encrypted, not even one in the trash. It can change and delete nothing.
 
 The work on the phone is done by the album's service worker ([`src/direct`](../src/direct)). It keeps the pass, the keys and what it opened in memory only, and forgets them at a logout.
 
@@ -55,6 +55,7 @@ The server gives out no pass while a photo or video is not encrypted, and stops 
 ## What it changes for privacy
 
 - **Somebody you remove from the family** gets no new pass and no new key from that moment on. A pass that they already have works for up to an hour. Until then they could still load encrypted files that the account can see, and open those whose keys their device was given. They could have saved the same photos before.
+- **Everyone whose devices load directly** can probably learn a little more with technical skill: the pass also lists the shared files with their names, which are the date and time taken, and the Google address of the account that owns the album's Drive. The album never shows either. Google's documentation names the owner among a file's details and gives no exception for people who can only view.
 - **Google** still cannot see what is in the files. It can now see the internet address of the device that loads one, and when. Before, it only saw the server.
 
 ## Where it does not work
