@@ -104,6 +104,8 @@ pub struct AuthMeResponse {
     pub notifications: NotificationChannels,
     pub line_profile: Option<LineProfileDto>,
     pub member: Option<MemberSummaryDto>,
+    /// This person's devices load encrypted photos and videos from Drive themselves.
+    pub direct_reading: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -260,6 +262,7 @@ pub async fn me(
                 notifications: channels,
                 line_profile: None,
                 member: None,
+                direct_reading: false,
             }),
         ));
     };
@@ -268,6 +271,10 @@ pub async fn me(
     let jar = extend_session(&state, jar, state.config.session_ttl_days).await?;
 
     let needs_onboarding = ctx.member.is_none();
+    let direct_reading = match &ctx.member {
+        Some(member) => super::direct_reading::is_for(&state, member).await?,
+        None => false,
+    };
     let member = ctx.member.map(|m| MemberSummaryDto {
         full_name: m.full_or_short_name().to_string(),
         id: m.id,
@@ -292,6 +299,7 @@ pub async fn me(
                 picture_url: ctx.session.line_picture_url,
             }),
             member,
+            direct_reading,
         }),
     ))
 }

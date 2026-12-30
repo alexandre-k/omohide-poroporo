@@ -4,9 +4,11 @@ mod gdrive_backup;
 mod gdrive_check;
 mod gdrive_convert;
 mod gdrive_direct;
+mod gdrive_direct_reading;
 mod gdrive_encryption;
 mod gdrive_health;
 mod gdrive_keys;
+pub mod gdrive_viewer;
 pub mod s3;
 
 use std::{sync::Arc, time::Duration};
@@ -291,6 +293,41 @@ pub trait DirectUploads: Send + Sync {
     async fn confirm(&self, upload: &DirectUpload<'_>) -> Result<Option<String>, AppError>;
 }
 
+/// An encrypted file that a browser loads and opens itself (src/direct/).
+#[derive(Clone, Serialize)]
+pub struct DirectFile {
+    /// Good for nothing without the token.
+    pub url: String,
+    /// Opens the encrypted files that are shared with the view-only account, still encrypted.
+    pub token: String,
+    /// In seconds.
+    pub expires_in: i64,
+    /// Where the first piece begins, behind the header.
+    pub start: u64,
+    /// Opens the pieces of this one file. In Base64.
+    pub key: String,
+    /// Of the photo or video itself.
+    pub size: u64,
+    pub mime_type: String,
+}
+
+pub enum DirectRead {
+    Yes(DirectFile),
+    /// After `make_viewable`.
+    NotYet,
+    No,
+}
+
+#[async_trait]
+pub trait DirectReads: Send + Sync {
+    /// Whether every photo and video is encrypted, and is to stay so.
+    async fn is_ready(&self) -> Result<bool, AppError>;
+    async fn open(&self, object_key: &str) -> Result<DirectRead, AppError>;
+    async fn make_viewable(&self, object_key: &str) -> Result<(), AppError>;
+    /// Fails when the view-only account does not work.
+    async fn try_out(&self) -> Result<(), AppError>;
+}
+
 #[derive(Debug, Clone)]
 pub struct UploadHint {
     pub object_key: String,
@@ -351,6 +388,12 @@ pub trait StorageProvider: Send + Sync {
 
     /// None: files come through this server, or `prepare_upload` gives a presigned address.
     fn direct_uploads(&self) -> Option<&dyn DirectUploads> {
+        None
+    }
+
+    /// None: files are read through this server, or `read_object_response` sends the browser to a
+    /// presigned address.
+    fn direct_reads(&self) -> Option<&dyn DirectReads> {
         None
     }
 

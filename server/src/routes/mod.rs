@@ -1,6 +1,7 @@
 pub mod announcements;
 pub mod auth;
 pub mod deletes;
+pub mod direct_reading;
 pub mod duplicates;
 pub mod edits;
 pub mod encryption;
@@ -29,6 +30,8 @@ mod announcement_tests;
 mod backup_tests;
 #[cfg(test)]
 mod change_tests;
+#[cfg(test)]
+mod direct_reading_tests;
 #[cfg(test)]
 mod direct_upload_tests;
 #[cfg(test)]
@@ -187,6 +190,11 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/uploads/{id}/thumb", put(moments::upload_proxy_thumb))
         // Media streaming / presigned redirect
         .route("/api/media/{id}", get(media::get_media))
+        .route("/api/media/{id}/direct", get(direct_reading::open_original))
+        .route(
+            "/api/direct-reading",
+            get(direct_reading::get_setting).patch(direct_reading::change_setting),
+        )
         .route("/api/slideshow", get(slideshow::list_items))
         // Notifications & subscribers
         .route("/api/notifications", get(notifications::list_notifications))

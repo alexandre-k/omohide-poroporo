@@ -25,12 +25,13 @@ use crate::{
 };
 
 use super::{
-    ConversionTrouble, DirectUploads, FileEncryption, Quota, StorageCheck, StorageProvider,
-    UploadHint, UploadTarget,
+    ConversionTrouble, DirectReads, DirectUploads, FileEncryption, Quota, StorageCheck,
+    StorageProvider, UploadHint, UploadTarget,
     gdrive_album::Folder,
     gdrive_convert::{Family, converted_name},
     gdrive_direct::Sessions,
     gdrive_encryption::SEALED_MIME,
+    gdrive_viewer::Viewer,
 };
 
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
@@ -94,7 +95,7 @@ pub struct GDriveStorage {
     pub(super) cfg: GDriveConfig,
     pub(super) db: SqlitePool,
     pub(super) http: reqwest::Client,
-    token_url: String,
+    pub(super) token_url: String,
     api_url: String,
     token_cache: Arc<Mutex<Option<CachedToken>>>,
     pub(super) folder_lock: Mutex<()>,
@@ -117,11 +118,18 @@ pub struct GDriveStorage {
     /// The check waits because Drive does not answer.
     pub(super) check_waits: AtomicBool,
     pub(super) last_quota: Mutex<Option<(Instant, Quota)>>,
+    /// None: devices do not load from Drive themselves.
+    pub(super) viewer: Option<Viewer>,
+    pub(super) sharing_lock: Mutex<()>,
+    pub(super) sharing_paused: Mutex<Option<Instant>>,
 }
 
 impl GDriveStorage {
     pub fn new(cfg: GDriveConfig, http: reqwest::Client, db: SqlitePool) -> Self {
         Self {
+            viewer: cfg.viewer_key.clone().map(Viewer::new),
+            sharing_lock: Mutex::default(),
+            sharing_paused: Mutex::default(),
             cfg,
             db,
             http,
@@ -649,6 +657,10 @@ impl StorageProvider for GDriveStorage {
 
     fn direct_uploads(&self) -> Option<&dyn DirectUploads> {
         Some(self)
+    }
+
+    fn direct_reads(&self) -> Option<&dyn DirectReads> {
+        self.viewer.is_some().then_some(self as _)
     }
 
     fn backup_store(&self) -> Option<&dyn BackupStore> {

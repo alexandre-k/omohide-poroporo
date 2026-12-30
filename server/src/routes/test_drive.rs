@@ -15,6 +15,7 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{get, post, put},
 };
+use base64::{Engine as _, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
 const FOLDER: &str = "application/vnd.google-apps.folder";
@@ -34,6 +35,8 @@ pub struct Node {
     pub shared: bool,
     /// Does not pass on who a folder above is shared with.
     pub limited: bool,
+    /// Other accounts that it is shared with, to look at.
+    pub viewers: Vec<String>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -73,6 +76,8 @@ pub struct FakeDrive {
     pub downloaded: usize,
     /// How often the content of a file was asked for.
     pub reads: usize,
+    /// Google allows no more shares today.
+    pub too_many_shares: bool,
     /// Does not know about folders with limited access.
     pub cannot_limit: bool,
     sessions: HashMap<String, Session>,
@@ -119,6 +124,14 @@ impl FakeDrive {
         self.nodes
             .get(id)
             .is_some_and(|n| n.shared || (!n.limited && self.is_open_to_others(&n.parent)))
+    }
+
+    /// Whether another account can open it: shared with it, or in something that is.
+    pub fn can_see(&self, account: &str, id: &str) -> bool {
+        self.nodes.get(id).is_some_and(|n| {
+            n.viewers.iter().any(|v| v == account)
+                || (!n.limited && self.can_see(account, &n.parent))
+        })
     }
 
     /// Answers the one kind of search the server makes: marked files in a folder.
@@ -336,7 +349,12 @@ pub async fn start_fake_drive() -> (String, Drive) {
     let app = Router::new()
         .route(
             "/token",
-            post(|State(s): State<Drive>| async move {
+            post(|State(s): State<Drive>, body: String| async move {
+                // The account that can only look asks with a signed text.
+                if let Some((_, text)) = body.split_once("&assertion=") {
+                    let account = account_of(text);
+                    return (StatusCode::OK, Json(json!({ "access_token": account, "expires_in": 3599 })));
+                }
                 if s.lock().token_revoked {
                     let error = json!({ "error": "invalid_grant", "error_description": "Bad Request" });
                     return (StatusCode::BAD_REQUEST, Json(error));
@@ -408,6 +426,7 @@ pub async fn start_fake_drive() -> (String, Drive) {
                 },
             ),
         )
+        .route("/drive/v3/files/{id}/permissions", post(share))
         .route("/drive/v3/files/{id}", get(read).patch(patch).delete(remove))
         .layer(DefaultBodyLimit::disable())
         .with_state(shared.clone());
@@ -416,6 +435,40 @@ pub async fn start_fake_drive() -> (String, Drive) {
     shared.lock().base = base.clone();
     tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
     (base, shared)
+}
+
+/// Who signed the text that is exchanged for a token.
+fn account_of(assertion: &str) -> String {
+    let claims = assertion.split('.').nth(1).unwrap();
+    let claims: Value = serde_json::from_slice(&URL_SAFE_NO_PAD.decode(claims).unwrap()).unwrap();
+    assert_eq!(
+        claims["scope"],
+        "https://www.googleapis.com/auth/drive.readonly"
+    );
+    claims["iss"].as_str().unwrap().to_string()
+}
+
+async fn share(
+    State(s): State<Drive>,
+    Path(id): Path<String>,
+    Query(q): Q,
+    Json(to): Json<Value>,
+) -> Response {
+    assert_eq!(q["sendNotificationEmail"], "false");
+    assert_eq!(
+        (&to["type"], &to["role"]),
+        (&json!("user"), &json!("reader"))
+    );
+    if s.lock().too_many_shares {
+        let error = json!({ "error": { "errors": [{ "reason": "sharingRateLimitExceeded" }] } });
+        return (StatusCode::FORBIDDEN, Json(error)).into_response();
+    }
+    s.change(format!("SHARE {id}"), &id, |d| {
+        let node = d.nodes.get_mut(&id).unwrap();
+        node.viewers
+            .push(to["emailAddress"].as_str().unwrap().into());
+        Json(json!({ "id": "p" })).into_response()
+    })
 }
 
 /// Two files to a page, so that the server has to ask for the next one.
@@ -449,6 +502,11 @@ async fn read(
         }
     } else {
         drive.reads += 1;
+    }
+    let account = headers[header::AUTHORIZATION].to_str().unwrap();
+    let account = account.strip_prefix("Bearer ").unwrap();
+    if account != "at" && !drive.can_see(account, &id) {
+        return StatusCode::NOT_FOUND.into_response();
     }
     let Some(node) = drive.nodes.get(&id) else {
         return StatusCode::NOT_FOUND.into_response();
