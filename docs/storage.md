@@ -18,7 +18,7 @@ One place is never enough, however good it is. The usual rule is 3-2-1: three co
 
 ## How full is it now?
 
-Owners see it at the end of 通知: how much of the Google account's space is used, and how much of that the album's photos and videos are. Gmail, Google Photos and Drive's trash count toward the same space. The album also warns its owners when less than 5 GB is left.
+Owners see it near the end of 通知: how much of the Google account's space is used, and how much of that the album's photos and videos are. Gmail, Google Photos and Drive's trash count toward the same space. The album also warns its owners when less than 5 GB is left.
 
 When a Google account is full, nothing new can be stored, but what is there can still be opened. After two years over the limit, Google may delete it.
 
