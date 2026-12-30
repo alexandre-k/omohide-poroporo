@@ -4,7 +4,12 @@ use axum::{Json, extract::State};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::{auth::session::AuthMember, error::AppError, state::AppState, storage::FileEncryption};
+use crate::{
+    auth::session::AuthMember,
+    error::AppError,
+    state::AppState,
+    storage::{CheckReport, FileEncryption},
+};
 
 #[derive(Debug, Deserialize)]
 pub struct EncryptionChange {
@@ -40,8 +45,7 @@ pub async fn update_encryption(
     auth: AuthMember,
     Json(change): Json<EncryptionChange>,
 ) -> Result<Json<Value>, AppError> {
-    let encryption = for_owners(&state, &auth)?
-        .ok_or_else(|| AppError::BadRequest("DRIVE_ENCRYPTION_KEY is not set".into()))?;
+    let encryption = for_owners(&state, &auth)?.ok_or_else(no_key)?;
     if let Some(enabled) = change.enabled {
         encryption.set_enabled(enabled).await?;
         tracing::info!(enabled, "an owner changed the encryption");
@@ -50,6 +54,46 @@ pub async fn update_encryption(
         encryption.set_converting(converting).await?;
     }
     answer(encryption).await
+}
+
+#[derive(Debug, Deserialize)]
+pub struct CheckStart {
+    /// Every photo and video, not only a few.
+    pub everything: bool,
+}
+
+/// The running check or the last one, or null.
+pub async fn get_check(
+    State(state): State<AppState>,
+    auth: AuthMember,
+) -> Result<Json<Option<CheckReport>>, AppError> {
+    match for_owners(&state, &auth)? {
+        Some(encryption) => Ok(Json(encryption.check_report().await?)),
+        None => Ok(Json(None)),
+    }
+}
+
+pub async fn start_check(
+    State(state): State<AppState>,
+    auth: AuthMember,
+    Json(start): Json<CheckStart>,
+) -> Result<Json<Option<CheckReport>>, AppError> {
+    let encryption = for_owners(&state, &auth)?.ok_or_else(no_key)?;
+    encryption.start_check(start.everything).await?;
+    Ok(Json(encryption.check_report().await?))
+}
+
+pub async fn stop_check(
+    State(state): State<AppState>,
+    auth: AuthMember,
+) -> Result<Json<Option<CheckReport>>, AppError> {
+    let encryption = for_owners(&state, &auth)?.ok_or_else(no_key)?;
+    encryption.stop_check().await?;
+    Ok(Json(encryption.check_report().await?))
+}
+
+fn no_key() -> AppError {
+    AppError::BadRequest("DRIVE_ENCRYPTION_KEY is not set".into())
 }
 
 async fn answer(encryption: &dyn FileEncryption) -> Result<Json<Value>, AppError> {

@@ -25,6 +25,7 @@ use std::{
 use age::secrecy::{ExposeSecret, SecretString};
 use age_core::format::{FileKey, Stanza};
 use anyhow::{Context, Result, anyhow, bail};
+use futures_util::AsyncRead;
 use hkdf::Hkdf;
 use sha2::Sha256;
 
@@ -60,6 +61,15 @@ struct Key {
     recipient: Box<dyn age::Recipient + Send + Sync>,
     /// How its public part begins, like `age1...`. No secret, and enough to tell keys apart.
     public: String,
+}
+
+/// Why a file did not open.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unreadable {
+    /// None of the keys is the right one.
+    OtherKey,
+    /// Changed, cut short, or no encrypted file at all.
+    Damaged,
 }
 
 /// A key that locks, the first one, and older ones that still open what was made with them.
@@ -182,6 +192,33 @@ impl Keyring {
             .wrap_output(&mut header)?;
         let key = payload_key(watched.file_key()?, &header)?;
         Ok(Seal { header, key })
+    }
+
+    /// Reads a whole encrypted file the way the `age` tool does: with these keys and nothing the
+    /// album knows about the file, and with none of the code in `pieces`. `see` gets the content
+    /// as it opens, which counts for something only when the end was reached.
+    pub async fn read_as_age_does<R: AsyncRead + Unpin>(
+        &self,
+        file: R,
+        mut see: impl FnMut(&[u8]),
+    ) -> Result<(), Unreadable> {
+        let damaged = |_| Unreadable::Damaged;
+        let mut content = age::Decryptor::new_async(file)
+            .await
+            .map_err(|_| Unreadable::Damaged)?
+            .decrypt_async(self.0.iter().map(|k| &*k.identity as &dyn age::Identity))
+            .map_err(|e| match e {
+                age::DecryptError::NoMatchingKeys => Unreadable::OtherKey,
+                _ => Unreadable::Damaged,
+            })?;
+        let mut part = vec![0; pieces::PIECE];
+        loop {
+            let read = futures_util::AsyncReadExt::read(&mut content, &mut part);
+            match read.await.map_err(damaged)? {
+                0 => return Ok(()),
+                read => see(&part[..read]),
+            }
+        }
     }
 
     /// The key of a file that starts with this header.

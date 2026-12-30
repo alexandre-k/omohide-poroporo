@@ -55,6 +55,8 @@ pub struct FakeDrive {
     pub fault: Option<Fault>,
     /// Requests about these ids are refused.
     pub broken: Vec<String>,
+    /// These are there, but do not arrive.
+    pub withheld: Vec<String>,
     /// The bytes arrive, but the answer gets lost.
     pub lose_upload_answer: bool,
     /// Damages what is uploaded.
@@ -452,10 +454,13 @@ async fn read(
         return Json(json!({
             "name": node.name, "parents": [node.parent], "trashed": trashed,
             "size": node.content.len().to_string(), "mimeType": node.mime,
-            "md5Checksum": fake_md5(&node.content),
+            "md5Checksum": md5(&node.content),
             "shared": drive.is_open_to_others(&id), "inheritedPermissionsDisabled": node.limited,
         }))
         .into_response();
+    }
+    if drive.withheld.contains(&id) {
+        return StatusCode::SERVICE_UNAVAILABLE.into_response();
     }
     let data = node.content.clone();
     let mime = [(header::CONTENT_TYPE, node.mime.clone())];
@@ -482,9 +487,8 @@ async fn read(
     (mime, data).into_response()
 }
 
-/// Not a real MD5: the server only passes on what Drive says.
-pub fn fake_md5(content: &[u8]) -> String {
-    format!("md5 of {}", String::from_utf8_lossy(content))
+pub fn md5(content: &[u8]) -> String {
+    hex::encode(<md5::Md5 as md5::Digest>::digest(content))
 }
 
 async fn patch(

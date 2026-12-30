@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::{
     build_router,
     test_app::{call, json_of, request, session_cookie, test_state},
-    test_drive::{Drive, fake_md5, start_fake_drive},
+    test_drive::{Drive, md5, start_fake_drive},
 };
 
 const TAKEN: i64 = 1_722_666_000;
@@ -58,7 +58,7 @@ fn picked(size: i64, media_type: &str, captured_at: Option<i64>) -> Value {
 async fn a_stored_file_is_named_by_size_and_by_time() {
     let (album, id) = Album::new().await;
     let image = format!("https://album.test/api/media/{id}?variant=thumb");
-    let by_size = json!([{ "image_url": image, "md5": fake_md5(b"video") }]);
+    let by_size = json!([{ "image_url": image, "md5": md5(b"video") }]);
     let by_time = json!([{ "image_url": image, "duration_sec": 24 }]);
     let found = album
         .find(json!([
