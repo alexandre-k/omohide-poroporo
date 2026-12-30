@@ -26,7 +26,7 @@
 ## 目次
 
 - [できること](#features) · [画面](#screenshots) · [しくみ](#architecture)
-- **はじめる：** [用意するもの](#what-you-need) · [サーバーで動かす](#deployment) · [家族の登録](#your-family) · [Googleドライブ](#google-drive) · [長く残すための保存先](docs/storage.ja.md) · [S3を使う場合](#s3) · [手元のパソコンで開発する](#local-development)
+- **はじめる：** [用意するもの](#what-you-need) · [サーバーで動かす](#deployment) · [**自分のサーバーでの手順**](docs/self-hosting.ja.md) · [家族の登録](#your-family) · [Googleドライブ](#google-drive) · [長く残すための保存先](docs/storage.ja.md) · [S3を使う場合](#s3) · [手元のパソコンで開発する](#local-development)
 - **使う：** [編集と削除](#editing-and-deleting) · [撮影日と撮影場所](#dates-and-places) · [あの日の思い出](#on-this-day) · [アルバムのお知らせ](#notifications) · [共有リンク](#share-links) · [フォトフレーム](#digital-photo-frame)
 - **見守る：** [困ったとき](#when-something-breaks) · [暗号化](#encryption) · [データベースのバックアップ](#database-backup)
 
@@ -136,7 +136,7 @@ flowchart LR
 
 | | |
 |---|---|
-| **サーバー** | Linuxのコンテナ（x86-64）が動くもの。データベースを置く、消えないフォルダーも必要です。 |
+| **サーバー** | Linuxのコンテナが動くもの。データベースを置く、消えないディスクも必要です。イメージはx86-64用なので、ARMのサーバーでは[自分でビルド](docs/self-hosting.ja.md#イメージを自分でビルドする)してください。 |
 | **HTTPSで開けるアドレス** | 家族のスマホから開けることが条件です。LINEでログインしたあと、このアドレスに戻ってきます。お知らせもHTTPSでないと使えません。 |
 | **LINEログインのチャネル** | [LINE Developersコンソール](https://developers.line.biz/ja/docs/line-login/getting-started/)で、アプリタイプを**ウェブアプリ**にして作ります。コールバックURLは `https://あなたのアドレス/api/auth/line/callback` です。チャネルは**公開済み**にしてください。開発中のままだと、チャネルの管理者とテスターしかログインできません。 |
 | **保存先** | 個人のGoogleアカウント（そのドライブの容量を使います）か、S3のバケット。 |
@@ -151,14 +151,24 @@ flowchart LR
 
 ## サーバーで動かす
 
-アルバムはふつうのコンテナ1つなので、Docker、Podman、Kubernetesのほか、コンテナイメージを動かせるクラウドでも使えます。[`Dockerfile`](Dockerfile) からビルドできます。`main` の各版のイメージ（x86-64用）は `ghcr.io/alexandre-k/omohide-poroporo` にあります。
+**[自分のサーバーでアルバムを動かす](docs/self-hosting.ja.md)**で、順を追って説明しています。LINE、GoogleドライブやS3、HTTPSの設定から、更新、バックアップと復元、動かないときの調べ方までそろっています。
 
+アルバムはふつうのコンテナ1つなので、サーバーの種類は選びません。
+
+| | もとにするファイル |
+|---|---|
+| **Docker** | [`deploy/compose`](deploy/compose)。HTTPSはCaddyかCloudflare Tunnelで（[手順](docs/self-hosting.ja.md#docker)） |
+| **Podman** | サービスとして動かすなら [`deploy/podman`](deploy/podman)。Dockerと同じComposeファイルも使えます（[手順](docs/self-hosting.ja.md#podman)） |
+| **Kubernetes** | どのクラスターでも [`deploy/kubernetes`](deploy/kubernetes)。Traefikとcert-managerを使うk3sなら [`deploy/k3s`](deploy/k3s)（[手順](docs/self-hosting.ja.md#kubernetes)） |
+| **ホスティングサービス** | Fly.io、Railway、Renderなら動くはずです。消えないディスクがないサービスでは使えません（[くわしく](docs/self-hosting.ja.md#ホスティングサービス)） |
+
+自分で構成を組むときは、次の点に気をつけてください。
+
+- `main` の各版のイメージは `ghcr.io/alexandre-k/omohide-poroporo` にあります。[`Dockerfile`](Dockerfile) からビルドすることもできます。
 - ポート8080で待ち受けます。動いていれば `/healthz` が応答します。
-- データベースは `/data` にあります。このフォルダーは必ず残し、ユーザー `10001` が書き込めるようにしてください。コンテナはrootでは動きません。
+- データベースは `/data` にあります。ネットワークドライブではなく本物のディスクに置き、ユーザー `10001` が書き込めるようにしてください。コンテナはrootでは動きません。
 - 同時に動かすコンテナは**1つだけ**にしてください。SQLiteに書き込めるのは1つだけだからです。
-- `FRONTEND_ORIGIN` と `API_BASE_URL` には、どちらも家族が開くアドレスをそのまま入れます。このとき `COOKIE_DOMAIN` は空にします。APIだけを別のサブドメインに置くときの設定だからです。
-
-**Kubernetesの場合**は、[`deploy/k3s/`](deploy/k3s/) にひな形があります。アドレスとイメージを書き換え、`secret.example.yaml` の写しに鍵を入れて適用したら、`kubectl apply -k deploy/k3s` を実行します。Traefikとcert-managerを使うk3s向けなので、それ以外の環境では `ingress.yaml` を直してください。
+- `FRONTEND_ORIGIN` には、家族が開くアドレスをそのまま入れます。`API_BASE_URL` は自動で同じになり、`COOKIE_DOMAIN` は空のままにします。どちらも、APIだけを別のサブドメインに置くときの設定です。
 
 ### このリポジトリの自動デプロイ
 
@@ -233,7 +243,7 @@ LINEやGoogleドライブの鍵と家族の名前は、`homelab-gitops` の `app
 
 1. [Google Cloud](https://console.cloud.google.com/) でプロジェクトを作り、**Google Drive API** を有効にして、OAuth同意画面を設定します。公開ステータスは**本番環境**にしてください。「テスト」のままだと、トークンが7日で切れます。
 2. 「認証情報」で、種類が**デスクトップアプリ**のOAuthクライアントを作ります。
-3. そのIDとシークレットを入れて、次のコマンドを実行します（[Rust](https://rustup.rs/) が必要です）。
+3. そのIDとシークレットを入れて、次のコマンドを実行します（[Rust](https://rustup.rs/) が必要です。DockerやPodmanなら[イメージだけでもできます](docs/self-hosting.ja.md#googleドライブ)）。
 
    ```bash
    cd server
@@ -283,7 +293,7 @@ LINEやGoogleドライブの鍵と家族の名前は、`homelab-gitops` の `app
 
 ### Googleドライブの容量
 
-<img src="docs/assets/13-owner.png" alt="通知の画面の最後にある、暗号化のスイッチとGoogleドライブの容量" width="360" />
+<img src="docs/assets/13-space.png" alt="通知の画面の最後にある、Googleドライブの容量" width="360" />
 
 オーナーは、通知の画面の最後で、ドライブをどれだけ使っているか、そのうちアルバムの写真と動画がどれだけかを見られます。GmailやGoogleフォトも、同じ容量を使います。ゴミ箱が場所を取っているときは、そのことも表示します。残りが5GBを切ると、オーナーに[お知らせが届きます](#when-something-breaks)。
 
@@ -338,7 +348,7 @@ S3_FORCE_PATH_STYLE=false
    LINE_REDIRECT_URI=http://localhost:3000/api/auth/line/callback
    ```
 
-   続けて、`FAMILY_INVITE_CODE`、LINEログインのチャネル（コールバックURLは上と同じにします）、[Googleドライブのトークン](#a-refresh-token)を入れます。
+   続けて、`SESSION_SECRET`（長いでたらめな文字列）、`FAMILY_INVITE_CODE`、LINEログインのチャネル（コールバックURLは上と同じにします）、[Googleドライブのトークン](#a-refresh-token)を入れます。
 
 3. サーバーを起動します。`http://127.0.0.1:8080/healthz` が応答すれば動いています。
 
@@ -617,6 +627,16 @@ Googleも保存するものを暗号化しますが、鍵を持っているの�
 
 `album-keys.age` ができる前の、最初の版（2026年12月29日）で暗号化したファイルは、いまも古い鍵そのもので開きます。それもなくしたいときは、一度オフにして「元の形に戻す」を押し、終わってからもう一度オンにします。
 
+<a id="checking-that-it-works"></a>
+
+### きちんと守られているか確かめる
+
+オーナーは、「通知」の「きちんと守られているか確かめる」から確かめられます。アルバムが鍵、最新のバックアップ、写真・動画を実際に開いて、問題がないかを一つずつ答えます。「すぐに確かめる」は写真・動画を10件ほど、「すべて確かめる」は全部を開きます（100GBで4時間ほど）。見るだけで、何も変更しません。
+
+パスワード管理アプリにある鍵の控えが正しいかは、自分のパソコンでしか確かめられません。こちらはサーバーもアルバムも使いません。暗号化をオンにしたあとと、鍵を変えたあとに、両方を一度ずつ行ってください。手順と答えの見かたは、[暗号化のしくみの「Checking that it works」（英語）](docs/encryption.md#checking-that-it-works)にあります。
+
+<img src="docs/assets/14-encryption.png" alt="暗号化のスイッチと、確かめた結果。鍵、アルバムがなくても開けるか、バックアップ、写真のすべてが「はい」" width="320" />
+
 <a id="turning-it-off"></a>
 
 ### オフにする
@@ -729,8 +749,9 @@ kubectl -n omohide-poroporo scale deploy/omohide-poroporo --replicas=1
 │       ├── problems/      # 不調が続くとオーナーに知らせる
 │       ├── on_this_day.rs # あの日の思い出の朝のお知らせ
 │       └── backup.rs      # データベースの毎日の控え
-├── docs/                  # 暗号化のしくみ、長く残すための保存先、このページの画像
-├── deploy/k3s/            # Kubernetesのひな形
+├── docs/                  # サーバーでの動かし方、暗号化のしくみ、保存先のガイド、このページの画像
+├── deploy/                # もとにするファイル（Docker、Podman、Kubernetes、k3s、Fly.io）
+├── scripts/               # 自分のパソコンで暗号化を確かめるためのもの
 └── Dockerfile             # サーバーと画面を1つのコンテナに
 ```
 
