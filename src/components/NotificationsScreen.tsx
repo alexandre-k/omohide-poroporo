@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { notificationDeletion } from '../deletion';
 import { useFamily } from '../family';
 import type { DeleteRequest, FamilyMember, NotificationItem, SubscriberDevice } from '../types';
@@ -13,6 +14,8 @@ interface NotificationsScreenProps {
   subscribers: SubscriberDevice[];
   /** What the server can send through. How it does that is never shown to the family. */
   channels: { line_messaging: boolean; ntfy: boolean };
+  /** For the device in use, under the switches for everybody. */
+  deviceSetting: ReactNode;
   onMarkAllRead: () => void;
   onOpenNotification: (notification: NotificationItem) => void;
   onToggleSubscriber: (subscriberId: string) => void;
@@ -27,6 +30,7 @@ export function NotificationsScreen({
   notifications,
   subscribers,
   channels,
+  deviceSetting,
   onMarkAllRead,
   onOpenNotification,
   onToggleSubscriber,
@@ -213,6 +217,7 @@ export function NotificationsScreen({
                 </div>
               ))}
             </div>
+            {deviceSetting}
           </section>
 
           <ShareLinksSection onRequestDelete={onRequestDelete} />

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { NotifyInvitation, NotifySetting } from './NotifyCards';
+import { NotifyInvitation, NotifyOffer, NotifySetting } from './NotifyCards';
 import { NotifyGuide } from './NotifyGuide';
 import type { Place, SaveVia } from './place';
 import { SavedAlbumLogin, toDigits } from './SavedAlbumLogin';
@@ -23,6 +23,7 @@ function notify(more: Partial<Notify>): Notify {
     place: { kind: 'line' },
     state: 'off',
     invited: true,
+    offered: true,
     view: 'guide',
     open: () => undefined,
     close: () => undefined,
@@ -55,7 +56,8 @@ test('nobody reads how a notification is sent, or a technical word', () => {
   const pages = PLACES.flatMap((place) =>
     states.flatMap((state) => [
       guide({ place, state }),
-      renderToStaticMarkup(<NotifySetting notify={notify({ place, state })} />),
+      renderToStaticMarkup(<NotifyOffer notify={notify({ place, state })} />),
+      renderToStaticMarkup(<NotifySetting notify={notify({ place, state, offered: false })} />),
     ]),
   );
   pages.push(renderToStaticMarkup(<NotifyInvitation notify={notify({})} />));
@@ -66,10 +68,30 @@ test('nobody reads how a notification is sent, or a technical word', () => {
   }
 });
 
-test('the invitation goes away for good, the setting stays', () => {
+test('the invitation goes away for good, the offer on the notifications screen stays', () => {
   const declined = notify({ invited: false });
   assert.equal(renderToStaticMarkup(<NotifyInvitation notify={declined} />), '');
-  assert.match(renderToStaticMarkup(<NotifySetting notify={declined} />), /はじめる/);
+  assert.match(renderToStaticMarkup(<NotifyOffer notify={declined} />), /はじめる/);
+  assert.equal(renderToStaticMarkup(<NotifySetting notify={declined} />), '');
+});
+
+test('once set up, only a small way to stop is left', () => {
+  const on = notify({
+    place: { kind: 'here', onApple: true },
+    state: 'on',
+    invited: false,
+    offered: false,
+  });
+  assert.equal(renderToStaticMarkup(<NotifyInvitation notify={on} />), '');
+  assert.equal(renderToStaticMarkup(<NotifyOffer notify={on} />), '');
+  const setting = renderToStaticMarkup(<NotifySetting notify={on} />);
+  assert.match(setting, /お知らせを止める/);
+  assert.equal(count(setting, '<button'), 1);
+});
+
+test('Safari still shows the number for a saved album that is set up', () => {
+  const safari = notify({ place: { kind: 'save', via: 'more' }, offered: false });
+  assert.match(renderToStaticMarkup(<NotifySetting notify={safari} />), /番号を出す/);
 });
 
 test('a number may be typed in any width and with a gap', () => {

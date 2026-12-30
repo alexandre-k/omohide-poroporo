@@ -29,41 +29,19 @@ export function NotifyInvitation({ notify }: { notify: Notify | null }) {
   );
 }
 
-/** On the notifications screen, where it can always be found again. */
-export function NotifySetting({ notify }: { notify: Notify | null }) {
-  const [busy, setBusy] = useState(false);
-  if (!notify || notify.place.kind === 'none') return null;
-
-  const { state } = notify;
-  const handleStop = async () => {
-    setBusy(true);
-    // Without a connection it simply stays on.
-    await notify.stop().catch(() => undefined);
-    setBusy(false);
-  };
+/** On top of the notifications screen, until notifications are set up. */
+export function NotifyOffer({ notify }: { notify: Notify | null }) {
+  if (!notify?.offered) return null;
   return (
     <section aria-label="アルバムからのお知らせ" className={`mb-gutter-xl ${CARD}`}>
       <p className="flex items-center gap-gutter-sm text-[17px] leading-7 text-light-on-surface">
-        <Icon
-          name={state === 'on' ? 'notifications_active' : 'notifications'}
-          size={24}
-          filled={state === 'on'}
-          className="text-light-primary"
-        />
-        {state === 'on'
-          ? '新しい写真や動画を、ここにお知らせしています。'
-          : '新しい写真や動画を、アルバムのお知らせで受け取れます。'}
+        <Icon name="notifications" size={24} className="text-light-primary" />
+        新しい写真や動画を、アルバムのお知らせで受け取れます。
       </p>
       <div className="flex items-center flex-wrap gap-gutter-sm">
-        {state === 'on' ? (
-          <button type="button" disabled={busy} onClick={() => void handleStop()} className={QUIET}>
-            お知らせを止める
-          </button>
-        ) : (
-          <button type="button" onClick={() => notify.open('guide')} className={START}>
-            はじめる
-          </button>
-        )}
+        <button type="button" onClick={() => notify.open('guide')} className={START}>
+          はじめる
+        </button>
         {notify.place.kind === 'save' && (
           <button type="button" onClick={() => notify.open('number')} className={QUIET}>
             番号を出す
@@ -71,5 +49,39 @@ export function NotifySetting({ notify }: { notify: Notify | null }) {
         )}
       </div>
     </section>
+  );
+}
+
+const SMALL =
+  'min-h-11 text-[15px] text-light-on-surface-variant underline underline-offset-4 disabled:opacity-45';
+
+/** Among the other settings, once notifications are set up. */
+export function NotifySetting({ notify }: { notify: Notify | null }) {
+  const [busy, setBusy] = useState(false);
+  if (!notify || notify.offered || notify.place.kind === 'none') return null;
+
+  const handleStop = async () => {
+    setBusy(true);
+    // Without a connection it simply stays on.
+    await notify.stop().catch(() => undefined);
+    setBusy(false);
+  };
+  return (
+    <div className="flex items-center flex-wrap gap-x-gutter-lg">
+      {notify.state === 'on' ? (
+        <button type="button" disabled={busy} onClick={() => void handleStop()} className={SMALL}>
+          この端末のお知らせを止める
+        </button>
+      ) : (
+        <button type="button" onClick={() => notify.open('guide')} className={SMALL}>
+          お知らせの案内をもう一度見る
+        </button>
+      )}
+      {notify.place.kind === 'save' && (
+        <button type="button" onClick={() => notify.open('number')} className={SMALL}>
+          番号を出す
+        </button>
+      )}
+    </div>
   );
 }

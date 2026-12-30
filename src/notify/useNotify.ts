@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { recall, remember, rememberWish } from './memory';
+import { findOffer } from './offer';
 import { browserFacts, findPlace, isSavedOnApple, type Place } from './place';
 import { keepOn, prepare, pushApi, turnOff, turnOn, type PushStatus } from './push';
 
@@ -14,6 +15,8 @@ export interface Notify {
   state: NotifyState;
   /** Offer it on the timeline. */
   invited: boolean;
+  /** Offer it on the notifications screen: it is not set up yet, or no longer. */
+  offered: boolean;
   view: NotifyView | null;
   open: (view: NotifyView) => void;
   close: () => void;
@@ -33,6 +36,7 @@ export function useNotify(memberId: string | null): Notify | null {
   const [status, setStatus] = useState<PushStatus | null>(null);
   const [worker, setWorker] = useState<ServiceWorkerRegistration | null>(null);
   const [state, setState] = useState<NotifyState>('off');
+  const [lost, setLost] = useState(false);
   const [declined, setDeclined] = useState(() => recall('declined') !== null);
   const [view, setView] = useState<NotifyView | null>(null);
 
@@ -53,6 +57,7 @@ export function useNotify(memberId: string | null): Notify | null {
       }
       if (!current) return;
       setState(now);
+      setLost(now !== 'on' && recall('on') !== null);
       setStatus(loaded);
 
       const wish = recall('wish');
@@ -80,7 +85,10 @@ export function useNotify(memberId: string | null): Notify | null {
       worker && key
         ? async () => {
             const allowed = await turnOn(worker, key);
-            if (allowed) remember('on', 'yes');
+            if (allowed) {
+              remember('on', 'yes');
+              setLost(false);
+            }
             setState(allowed ? 'on' : Notification.permission === 'denied' ? 'blocked' : 'off');
           }
         : null,
@@ -93,18 +101,24 @@ export function useNotify(memberId: string | null): Notify | null {
     setDeclined(true);
     setState('off');
     setWorker(await prepare());
+    // Another device may still have them.
+    setStatus(await pushApi.status());
   }, []);
 
   if (!status) return null;
+  const offer = findOffer({ place, state, lost, receiving: status.receiving, declined });
   return {
     place,
     state,
-    invited: state === 'off' && place.kind !== 'none' && !status.receiving && !declined,
+    invited: offer.onTimeline,
+    offered: offer.onScreen,
     view,
     open: setView,
     close: () => setView(null),
     decline: () => {
+      remember('on', null);
       remember('declined', 'yes');
+      setLost(false);
       setDeclined(true);
     },
     allow,

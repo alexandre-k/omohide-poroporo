@@ -25,7 +25,7 @@ import { TimelineFilterStrip, TimelineScreen } from './components/TimelineScreen
 import { UploadMediaScreen } from './components/UploadMediaScreen';
 import { albumDeletion, momentsDeletion } from './deletion';
 import { FamilyProvider } from './family';
-import { NotifyInvitation, NotifySetting } from './notify/NotifyCards';
+import { NotifyInvitation, NotifyOffer, NotifySetting } from './notify/NotifyCards';
 import { NotifyGuide } from './notify/NotifyGuide';
 import { useNotify } from './notify/useNotify';
 import { rememberPlace, takePlace } from './place';
@@ -595,7 +595,7 @@ export default function App() {
           />
         )}
 
-        {screen === 'notifications' && <NotifySetting notify={notify} />}
+        {screen === 'notifications' && <NotifyOffer notify={notify} />}
 
         {screen === 'notifications' && (
           <NotificationsScreen
@@ -603,6 +603,7 @@ export default function App() {
             notifications={notifications}
             subscribers={subscribers}
             channels={channels}
+            deviceSetting={<NotifySetting notify={notify} />}
             onMarkAllRead={() => void handleMarkAllRead()}
             onOpenNotification={handleOpenNotification}
             onToggleSubscriber={(id) => void handleToggleSubscriber(id)}
