@@ -32,9 +32,9 @@ use super::{
 const MIME: &str = "application/vnd.sqlite3";
 /// Only this app can see or set it.
 pub(super) const MARK: &str = "omohideKind";
-const BACKUP: &str = "database-backup";
+pub(super) const BACKUP: &str = "database-backup";
 /// Stays on the name until the stored bytes were compared with the original.
-const UNCHECKED: &str = ".unchecked";
+pub(super) const UNCHECKED: &str = ".unchecked";
 
 #[derive(Deserialize)]
 struct FileList {

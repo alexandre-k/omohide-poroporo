@@ -24,7 +24,7 @@ use crate::{
     error::AppError,
 };
 
-use super::{EncryptionStatus, FileEncryption, gdrive::GDriveStorage};
+use super::{CheckReport, EncryptionStatus, FileEncryption, gdrive::GDriveStorage};
 
 /// All that Google learns about the content.
 pub(super) const SEALED_MIME: &str = "application/octet-stream";
@@ -405,6 +405,28 @@ impl FileEncryption for GDriveStorage {
 
     async fn work_to_do(&self) {
         self.conversion_wake.notified().await
+    }
+
+    async fn check_report(&self) -> Result<Option<CheckReport>, AppError> {
+        self.report().await
+    }
+
+    async fn start_check(&self, everything: bool) -> Result<(), AppError> {
+        self.begin_check(everything).await
+    }
+
+    async fn stop_check(&self) -> Result<(), AppError> {
+        self.end_check().await?;
+        self.check_wake.notify_one();
+        Ok(())
+    }
+
+    async fn run_check(&self) -> Result<(), AppError> {
+        self.go_on_checking().await
+    }
+
+    async fn check_to_do(&self) {
+        self.check_wake.notified().await
     }
 }
 

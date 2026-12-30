@@ -30,12 +30,12 @@ use crate::{
 
 const BACKUPS: &str = "おもひでぽろぽろ/アプリ用データ/データベースのバックアップ";
 
-struct Album {
-    base: String,
-    drive: Drive,
-    state: AppState,
-    app: Router,
-    cookie: String,
+pub(super) struct Album {
+    pub base: String,
+    pub drive: Drive,
+    pub state: AppState,
+    pub app: Router,
+    pub cookie: String,
 }
 
 /// Starts the server with this key and database.
@@ -53,7 +53,7 @@ async fn start(
 }
 
 impl Album {
-    async fn new() -> Self {
+    pub async fn new() -> Self {
         let (base, drive) = start_fake_drive().await;
         let mut state = test_state(&base, None).await;
         let server = start(&base, &state, &state.db, Some(TEST_KEY)).await;
@@ -68,14 +68,14 @@ impl Album {
         }
     }
 
-    async fn encrypted() -> Self {
+    pub async fn encrypted() -> Self {
         let album = Album::new().await;
         album.change(json!({ "enabled": true })).await;
         album
     }
 
     /// The same album after a restart with this key.
-    async fn restarted(self, key: Option<&str>) -> anyhow::Result<Self> {
+    pub async fn restarted(self, key: Option<&str>) -> anyhow::Result<Self> {
         let mut state = self.state.clone();
         state.storage = Arc::new(start(&self.base, &state, &state.db, key).await?);
         Ok(Album {
@@ -85,31 +85,31 @@ impl Album {
         })
     }
 
-    async fn starts_with(&self, key: Option<&str>) -> Result<(), String> {
+    pub async fn starts_with(&self, key: Option<&str>) -> Result<(), String> {
         let started = start(&self.base, &self.state, &self.state.db, key).await;
         started.map(|_| ()).map_err(|e| e.to_string())
     }
 
-    fn encryption(&self) -> &dyn FileEncryption {
+    pub fn encryption(&self) -> &dyn FileEncryption {
         self.state.storage.encryption().unwrap()
     }
 
-    async fn change(&self, change: Value) -> Value {
+    pub async fn change(&self, change: Value) -> Value {
         let req = request("PATCH", "/api/encryption", &self.cookie);
         json_of(call(&self.app, req, change.to_string().into()).await).await
     }
 
-    async fn status(&self) -> Value {
+    pub async fn status(&self) -> Value {
         let req = request("GET", "/api/encryption", &self.cookie);
         json_of(call(&self.app, req, Body::empty()).await).await
     }
 
-    async fn post(&self, uri: &str, body: Value) -> axum::response::Response {
+    pub async fn post(&self, uri: &str, body: Value) -> axum::response::Response {
         let req = request("POST", uri, &self.cookie);
         call(&self.app, req, body.to_string().into()).await
     }
 
-    async fn init(&self, size: usize, can_encrypt: bool) -> Value {
+    pub async fn init(&self, size: usize, can_encrypt: bool) -> Value {
         let init = json!({
             "mime_type": "video/mp4", "media_type": "video", "size_bytes": size,
             "thumb_mime_type": "image/jpeg", "can_encrypt": can_encrypt,
@@ -117,14 +117,14 @@ impl Album {
         json_of(self.post("/api/uploads/init", init).await).await
     }
 
-    async fn put(&self, url: &Value, data: Vec<u8>) {
+    pub async fn put(&self, url: &Value, data: Vec<u8>) {
         let put = request("PUT", url.as_str().unwrap(), &self.cookie)
             .header(header::CONTENT_LENGTH, data.len());
         json_of(call(&self.app, put, data.into()).await).await;
     }
 
     /// Part of a file, sent from the page to Drive.
-    async fn send(&self, url: &Value, file: &[u8], from: usize, to: usize) -> u16 {
+    pub async fn send(&self, url: &Value, file: &[u8], from: usize, to: usize) -> u16 {
         let range = format!("bytes {from}-{}/{}", to - 1, file.len());
         let put = self.state.http.put(url.as_str().unwrap());
         let put = put
@@ -134,25 +134,38 @@ impl Album {
         sent.status().as_u16()
     }
 
-    async fn commit(&self, init: &Value, people: Value) -> axum::response::Response {
+    pub async fn commit(&self, init: &Value, people: Value) -> axum::response::Response {
+        self.commit_with(init, people, json!("the md5")).await
+    }
+
+    pub async fn commit_with(
+        &self,
+        init: &Value,
+        people: Value,
+        md5: Value,
+    ) -> axum::response::Response {
         let commit = json!({
             "upload_id": init["upload_id"], "people": people, "caption": "",
-            "notify_subscribers": false, "md5": "the md5",
+            "notify_subscribers": false, "md5": md5,
         });
         self.post("/api/moments", commit).await
     }
 
     /// Posts a video with a preview through the server.
-    async fn add(&self, video: &[u8], preview: &str, people: Value) -> String {
+    pub async fn add(&self, video: &[u8], preview: &str, people: Value) -> String {
         let init = self.init(0, true).await;
         self.put(&init["media"]["upload_url"], video.to_vec()).await;
         self.put(&init["thumb"]["upload_url"], preview.into()).await;
-        let moment = json_of(self.commit(&init, people).await).await;
+        let moment = json_of(self.commit_with(&init, people, Value::Null).await).await;
         self.state.storage.sync_album().await.unwrap();
         moment["id"].as_str().unwrap().to_string()
     }
 
-    async fn read(&self, uri: &str, range: Option<&str>) -> (StatusCode, header::HeaderMap, Bytes) {
+    pub async fn read(
+        &self,
+        uri: &str,
+        range: Option<&str>,
+    ) -> (StatusCode, header::HeaderMap, Bytes) {
         let mut req = request("GET", uri, &self.cookie);
         if let Some(range) = range {
             req = req.header(header::RANGE, range);
@@ -163,7 +176,7 @@ impl Album {
         (parts.status, parts.headers, body)
     }
 
-    async fn assert_shows(&self, moment: &str, video: &[u8], preview: &str) {
+    pub async fn assert_shows(&self, moment: &str, video: &[u8], preview: &str) {
         let (status, headers, body) = self.read(&format!("/api/media/{moment}"), None).await;
         assert_eq!(
             (status, &headers[header::CONTENT_TYPE]),
@@ -179,7 +192,7 @@ impl Album {
 
     /// Paths and content of all files that are not in the trash, without shortcuts and the
     /// album's keys.
-    fn files(&self) -> Vec<(String, Bytes)> {
+    pub fn files(&self) -> Vec<(String, Bytes)> {
         let drive = self.drive.lock();
         let mut files: Vec<_> = drive
             .nodes
@@ -192,7 +205,7 @@ impl Album {
         files
     }
 
-    fn assert_all_encrypted(&self) {
+    pub fn assert_all_encrypted(&self) {
         for (path, content) in self.files() {
             assert!(path.ends_with(".age"), "{path}");
             assert!(content.starts_with(b"age-encryption.org/v1\n"), "{path}");
@@ -200,19 +213,19 @@ impl Album {
     }
 
     /// What runs in the background.
-    async fn settle(&self) {
+    pub async fn settle(&self) {
         self.encryption().convert().await.unwrap();
     }
 
     /// The files with the album's keys, also those in the trash.
-    fn key_files(&self) -> Vec<Bytes> {
+    pub fn key_files(&self) -> Vec<Bytes> {
         let drive = self.drive.lock();
         let files = drive.nodes.values().filter(|n| n.name == "album-keys.age");
         files.map(|n| n.content.clone()).collect()
     }
 
     /// What someone gets who has nothing but Drive, the owner's key and the `age` tool.
-    fn age_opens(&self, owner_key: &str, file: &[u8]) -> Option<Vec<u8>> {
+    pub fn age_opens(&self, owner_key: &str, file: &[u8]) -> Option<Vec<u8>> {
         let mut keys = owner_key.to_string();
         for file in self.key_files() {
             if let Some(more) = age(owner_key, &file) {
@@ -243,7 +256,7 @@ fn age(keys: &str, file: &[u8]) -> Option<Vec<u8>> {
 }
 
 /// What the page does with the key it gets (src/upload/encrypt.ts).
-async fn page_encrypts(init: &Value, video: &[u8]) -> Vec<u8> {
+pub(super) async fn page_encrypts(init: &Value, video: &[u8]) -> Vec<u8> {
     let bytes = |v: &Value| STANDARD.decode(v.as_str().unwrap()).unwrap();
     let encryption = &init["media"]["encryption"];
     let seal = Seal {

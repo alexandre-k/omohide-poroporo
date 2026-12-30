@@ -32,6 +32,8 @@ mod drive_tests;
 #[cfg(test)]
 mod duplicate_tests;
 #[cfg(test)]
+mod encryption_check_tests;
+#[cfg(test)]
 mod encryption_tests;
 #[cfg(test)]
 mod family_tests;
@@ -204,6 +206,12 @@ pub fn build_router(state: AppState) -> Router {
         .route(
             "/api/encryption",
             get(encryption::get_encryption).patch(encryption::update_encryption),
+        )
+        .route(
+            "/api/encryption/check",
+            get(encryption::get_check)
+                .post(encryption::start_check)
+                .delete(encryption::stop_check),
         )
         // Share links
         .route(

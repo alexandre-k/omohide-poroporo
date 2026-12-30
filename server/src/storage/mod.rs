@@ -1,6 +1,7 @@
 pub mod gdrive;
 mod gdrive_album;
 mod gdrive_backup;
+mod gdrive_check;
 mod gdrive_convert;
 mod gdrive_direct;
 mod gdrive_encryption;
@@ -140,6 +141,115 @@ pub trait FileEncryption: Send + Sync {
     async fn convert(&self) -> Result<(), AppError>;
     /// Returns when it is worth calling `convert`.
     async fn work_to_do(&self);
+
+    /// The running check, or the last one.
+    async fn check_report(&self) -> Result<Option<CheckReport>, AppError>;
+    /// Starts anew when one is running. `everything`: every photo and video, not only a few.
+    async fn start_check(&self, everything: bool) -> Result<(), AppError>;
+    async fn stop_check(&self) -> Result<(), AppError>;
+    /// Goes on with the check that was started, if there is one. Only reads.
+    async fn run_check(&self) -> Result<(), AppError>;
+    /// Returns when it is worth calling `run_check`.
+    async fn check_to_do(&self);
+}
+
+/// What a check found so far.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CheckReport {
+    /// Every photo and video, not only a few.
+    pub everything: bool,
+    pub started_at: i64,
+    /// None: it is running.
+    pub finished_at: Option<i64>,
+    /// Drive does not answer. It goes on later.
+    pub waiting: bool,
+    pub keys: Option<KeysFound>,
+    pub backup: Option<BackupFound>,
+    /// The day of the copy, like 2026-12-30.
+    pub backup_day: Option<String>,
+    pub files: FilesFound,
+}
+
+/// Photos and videos, counted by what was found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct FilesFound {
+    pub total: i64,
+    /// Not looked at yet, or never when it was stopped.
+    pub left: i64,
+    pub same: i64,
+    pub opens: i64,
+    pub not_encrypted: i64,
+    pub unread: i64,
+    /// Everything that is wrong, and the first of them.
+    pub bad: i64,
+    pub bad_files: Vec<BadFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, sqlx::FromRow)]
+pub struct BadFile {
+    pub moment_id: String,
+    pub media_type: String,
+    pub captured_at: i64,
+    pub found: FileFound,
+}
+
+/// The owner's key and the album's keys.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
+pub enum KeysFound {
+    /// It opens the album's keys here and in Drive, and none is missing there.
+    Ok,
+    /// Nothing was ever encrypted.
+    NotUsed,
+    /// The file with the album's keys is not in Drive.
+    Missing,
+    /// The file is there and does not open.
+    DoesNotOpen,
+    /// It opens, but photos need a key that is not in it.
+    Incomplete,
+    /// Those in the database do not open, or not all are there.
+    DatabaseDiffers,
+}
+
+/// The newest copy of the database.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
+pub enum BackupFound {
+    Ok,
+    /// There is none.
+    Missing,
+    /// Good, but no newer one was made.
+    Old,
+    DoesNotOpen,
+    Damaged,
+    /// Posts, their keys or the family are not in it.
+    Incomplete,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(rename_all = "snake_case")]
+pub enum FileFound {
+    /// It opens and is the original, byte for byte.
+    Same,
+    /// It opens to its end, and nothing is known of the original to compare it with.
+    Opens,
+    NotEncrypted,
+    /// Drive did not hand it over, several times.
+    Unread,
+    Missing,
+    /// Drive deletes it after 30 days.
+    InTrash,
+    /// Changed, cut short, or not an encrypted file.
+    Damaged,
+    /// Made with a key that the album does not have.
+    OtherKey,
+    /// Another encrypted file is in its place, or its first bytes changed.
+    OtherFile,
+    /// It opens and is not the original.
+    Differs,
 }
 
 /// What a look at the storage service found.
@@ -273,6 +383,24 @@ pub fn spawn_conversion(storage: Arc<dyn StorageProvider>) {
             }
             tokio::select! {
                 _ = encryption.work_to_do() => {}
+                _ = tokio::time::sleep(SYNC_RETRY) => {}
+            }
+        }
+    });
+}
+
+/// Checks when an owner asks for it, and goes on after a restart.
+pub fn spawn_check(storage: Arc<dyn StorageProvider>) {
+    tokio::spawn(async move {
+        let Some(encryption) = storage.encryption() else {
+            return;
+        };
+        loop {
+            if let Err(e) = encryption.run_check().await {
+                tracing::warn!(error = %e, "the check of the encryption waits, will go on later");
+            }
+            tokio::select! {
+                _ = encryption.check_to_do() => {}
                 _ = tokio::time::sleep(SYNC_RETRY) => {}
             }
         }

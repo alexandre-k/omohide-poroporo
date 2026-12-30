@@ -571,7 +571,8 @@ impl GDriveStorage {
         Ok(parent)
     }
 
-    async fn existing_folder(&self, key: &str) -> Result<Option<String>, AppError> {
+    /// Only looks.
+    pub(super) async fn existing_folder(&self, key: &str) -> Result<Option<String>, AppError> {
         let id: Option<String> =
             sqlx::query_scalar("SELECT drive_id FROM drive_folders WHERE key = ?")
                 .bind(key)

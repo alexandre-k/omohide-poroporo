@@ -76,6 +76,9 @@ pub(super) struct Family {
     start: Instant,
     /// In milliseconds after `start`.
     until: Arc<AtomicU64>,
+    /// When the next piece of background work may go on. One for all of it, so that converting
+    /// and checking at the same time take no more of the line than one of them.
+    next: Arc<Mutex<Instant>>,
 }
 
 impl Default for Family {
@@ -83,6 +86,7 @@ impl Default for Family {
         Self {
             start: Instant::now(),
             until: Arc::default(),
+            next: Arc::new(Mutex::new(Instant::now())),
         }
     }
 }
@@ -105,28 +109,31 @@ impl Family {
     fn is_there(&self) -> bool {
         (self.start.elapsed().as_millis() as u64) < self.until.load(Ordering::Relaxed)
     }
+
+    /// How long background work has to wait after this many bytes.
+    fn wait_after(&self, bytes: u64) -> Duration {
+        let speed = match self.is_there() {
+            true => BYTES_PER_SECOND_IN_USE,
+            false => BYTES_PER_SECOND,
+        };
+        let now = Instant::now();
+        let mut next = self.next.lock().expect("never poisoned");
+        *next = now.max(*next) + Duration::from_micros(bytes * 1_000_000 / speed);
+        *next - now
+    }
 }
 
 /// Holds a stream back to what the family can spare. Looks at every piece anew, so it makes way
 /// in the middle of a long video too.
-fn paced<S: Stream<Item = io::Result<Bytes>>>(
+pub(super) fn paced<S: Stream<Item = io::Result<Bytes>>>(
     body: S,
     family: Family,
 ) -> impl Stream<Item = io::Result<Bytes>> {
-    let mut owed = Duration::ZERO;
     body.then(move |part| {
-        let speed = match family.is_there() {
-            true => BYTES_PER_SECOND_IN_USE,
-            false => BYTES_PER_SECOND,
-        };
         let bytes = part.as_ref().map_or(0, |bytes| bytes.len() as u64);
-        owed += Duration::from_micros(bytes * 1_000_000 / speed);
-        let wait = match owed >= SHORTEST_WAIT {
-            true => std::mem::take(&mut owed),
-            false => Duration::ZERO,
-        };
+        let wait = family.wait_after(bytes);
         async move {
-            if !wait.is_zero() {
+            if wait >= SHORTEST_WAIT {
                 tokio::time::sleep(wait).await;
             }
             part
