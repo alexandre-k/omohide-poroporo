@@ -15,7 +15,7 @@ import type {
 } from '../types';
 import type { FileKey } from '../upload/encrypt';
 import { mapSlideshowItem, type SlideshowItemDto } from '../slideshow/items';
-import { formatMomentDates } from '../utils/dates';
+import { formatDuration, formatMomentDates } from '../utils/dates';
 import type { Direction, MomentPage, MomentQuery } from '../utils/momentPages';
 
 const API_BASE = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
@@ -356,14 +356,6 @@ export interface ShareResponse {
   token: string;
   url: string;
   expires_at: number;
-}
-
-function formatDuration(sec?: number | null): string | undefined {
-  if (sec == null || !Number.isFinite(sec)) return undefined;
-  const safe = Math.max(0, Math.floor(sec));
-  const mins = Math.floor(safe / 60);
-  const rem = safe % 60;
-  return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
 }
 
 export function mapMomentDto(dto: MomentDto): MomentItem {

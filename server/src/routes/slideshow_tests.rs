@@ -1,4 +1,4 @@
-//! The list behind the full-screen slideshow.
+//! The list behind the digital photo frame.
 
 use axum::{body::Body, http::StatusCode};
 use serde_json::json;
@@ -64,13 +64,15 @@ async fn lists_everything_oldest_first_with_the_day_in_japan() {
         json_of(res).await,
         json!([
             {
-                "id": "new-years-eve", "type": "photo", "duration_sec": null,
-                "caption": "caption new-years-eve", "day": "2025-12-31", "day_known": true,
+                "id": "new-years-eve", "author_name": "はなこ", "author_avatar": "",
+                "type": "photo", "duration_sec": null,
+                "caption": "caption new-years-eve", "day": "2025-12-31", "time": "23:59", "day_known": true,
                 "people": ["sora"], "has_thumb": false,
             },
             {
-                "id": "new-year", "type": "video", "duration_sec": 12,
-                "caption": "caption new-year", "day": "2026-01-01", "day_known": true,
+                "id": "new-year", "author_name": "はなこ", "author_avatar": "",
+                "type": "video", "duration_sec": 12,
+                "caption": "caption new-year", "day": "2026-01-01", "time": "00:00", "day_known": true,
                 "people": ["sora"], "has_thumb": true,
             },
         ])

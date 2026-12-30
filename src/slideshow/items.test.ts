@@ -1,12 +1,13 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'node:test';
 import {
-  countLabel,
-  dayLabel,
+  inOrder,
   mapSlideshowItem,
   refreshed,
   select,
   shuffled,
+  takenLabel,
+  withItems,
   yearsIn,
   type SlideshowItemDto,
 } from './items';
@@ -15,10 +16,13 @@ const dto = (id: string, over: Partial<SlideshowItemDto> = {}) =>
   mapSlideshowItem(
     {
       id,
+      author_name: 'はなこ',
+      author_avatar: '',
       type: 'video',
       duration_sec: 10,
       caption: '',
       day: '2026-05-05',
+      time: '10:30',
       day_known: true,
       people: ['sora'],
       has_thumb: true,
@@ -40,6 +44,28 @@ describe('choosing what to play', () => {
     assert.equal(ids(select(items, { person: 'sora', year: null })), 'ac');
     assert.equal(ids(select(items, { person: null, year: '2025' })), 'b');
     assert.equal(ids(select(items, { person: 'sora', year: '2025' })), '');
+  });
+
+  test('a person or a year that has nothing any more is let go', () => {
+    assert.deepEqual(withItems(items, { person: 'sora', year: '2026' }), {
+      person: 'sora',
+      year: '2026',
+    });
+    assert.deepEqual(withItems(items, { person: 'sora', year: '2025' }), {
+      person: 'sora',
+      year: null,
+    });
+    assert.deepEqual(withItems(items, { person: 'gone', year: '2025' }), {
+      person: null,
+      year: '2025',
+    });
+  });
+
+  test('begins with the newest, unless asked otherwise', () => {
+    assert.equal(ids(inOrder(items, 'newest')), 'cba');
+    assert.equal(ids(inOrder(items, 'oldest')), 'abc');
+    assert.equal(inOrder(items, 'mixed').length, 3);
+    assert.equal(ids(items), 'abc');
   });
 
   test('offers the years there are, newest first', () => {
@@ -76,10 +102,24 @@ describe('a running show gets the latest album', () => {
   });
 });
 
-test('says dates and counts in Japanese', () => {
-  assert.equal(dayLabel('2026-08-04'), '2026年8月4日');
-  assert.equal(countLabel(items), '動画2本・写真1枚');
-  assert.equal(countLabel(items.slice(2)), '動画1本');
+test('says when it was taken, going by the day in Japan', () => {
+  // 0:30 on January 2 in Japan.
+  const now = new Date('2026-01-01T15:30:00Z');
+  const taken = (day: string, dayKnown = true) => takenLabel({ day, time: '09:05', dayKnown }, now);
+  assert.equal(taken('2026-01-02'), '今日 09:05');
+  assert.equal(taken('2026-01-01'), '昨日 09:05');
+  assert.equal(taken('2025-12-31'), '2025年12月31日');
+  assert.equal(taken('2026-01-02', false), null);
+  assert.equal(
+    takenLabel({ day: '2026-08-04', time: '14:14', dayKnown: true }, new Date('2026-12-29T00:00:00Z')),
+    '8月4日 14:14',
+  );
+});
+
+test('says how long a video is, when that is known', () => {
+  assert.equal(dto('a', { duration_sec: 84 }).length, '1:24');
+  assert.equal(dto('a', { duration_sec: null }).length, null);
+  assert.equal(dto('a', { type: 'photo', duration_sec: null }).length, null);
 });
 
 test('without a preview it never asks for one, since the server would send the original', () => {

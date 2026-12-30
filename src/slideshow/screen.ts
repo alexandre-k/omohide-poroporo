@@ -1,4 +1,4 @@
-/** What the slideshow asks of the device. Everything here may be missing, above all on a TV. */
+/** What the frame asks of the device. Everything here may be missing, above all on a TV. */
 
 /** Taps and arrow keys on a remote end up here under many names. */
 export type RemoteKey = 'left' | 'right' | 'up' | 'down' | 'ok' | 'back';
@@ -37,7 +37,7 @@ type WebkitDocument = Document & {
   webkitExitFullscreen?: () => void;
 };
 
-/** An iPhone has no full screen for pages; there the slideshow fills the browser window. */
+/** An iPhone has no full screen for pages; there the frame fills the browser window. */
 export function enterFullscreen(element: WebkitElement): void {
   if (element.requestFullscreen) element.requestFullscreen().catch(() => undefined);
   else element.webkitRequestFullscreen?.();
@@ -95,7 +95,7 @@ export function moveFocus(root: HTMLElement, key: RemoteKey): void {
     .filter((row) => row.length > 0);
   const at = rows.findIndex((row) => row.some((button) => button === document.activeElement));
   if (at < 0) {
-    rows[rows.length - 1]?.[0].focus();
+    rows[0]?.[0].focus();
     return;
   }
   if (key === 'left' || key === 'right') {

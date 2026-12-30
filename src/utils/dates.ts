@@ -76,3 +76,12 @@ export function groupByDay(moments: MomentItem[], order: MomentOrder, now = new 
   }
   return groups;
 }
+
+/** 0:24 */
+export function formatDuration(sec?: number | null): string | undefined {
+  if (sec == null || !Number.isFinite(sec)) return undefined;
+  const safe = Math.max(0, Math.floor(sec));
+  const mins = Math.floor(safe / 60);
+  const rem = safe % 60;
+  return `${mins}:${rem < 10 ? '0' : ''}${rem}`;
+}

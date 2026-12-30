@@ -2,16 +2,15 @@ import assert from 'node:assert/strict';
 import { beforeEach, describe, test } from 'node:test';
 import type { SlideshowItem } from './items';
 import {
-  CLIP_SECONDS,
   MAX_MISSES,
-  PHOTO_SECONDS,
   Player,
-  STILL_SECONDS,
   STUCK_SECONDS,
   type Deck,
   type PlayerOptions,
   type PlayerView,
 } from './player';
+
+const PHOTO_SECONDS = 5;
 
 /** Stands in for an <img> or a <video>: it records what it was told, and the test does the rest. */
 class FakeElement extends EventTarget {
@@ -36,12 +35,12 @@ class FakeElement extends EventTarget {
   }
 }
 
-/** Holds the picture, whose shape the player notes on it. */
+/** Holds the picture; the player notes on it how the picture fills it. */
 class FakeMount {
-  shape: string | undefined;
+  fit: string | undefined;
   style = {
-    setProperty: (_name: string, value: string) => (this.shape = value),
-    removeProperty: () => (this.shape = undefined),
+    setProperty: (_name: string, value: string) => (this.fit = value),
+    removeProperty: () => (this.fit = undefined),
   };
 }
 
@@ -98,9 +97,13 @@ const fakeDeck = (): FakeDeck => ({
 
 const item = (id: string, type: 'photo' | 'video'): SlideshowItem => ({
   id,
+  authorName: 'はなこ',
+  authorAvatar: '',
   type,
+  length: null,
   caption: '',
   day: '2026-05-05',
+  time: '10:30',
   dayKnown: true,
   people: [],
   mediaUrl: id,
@@ -117,7 +120,8 @@ function begin(
   from?: { id: string; kept: boolean },
 ) {
   player = new Player(decks as unknown as [Deck, Deck], items, {
-    clipLongVideos: true,
+    photoSeconds: PHOTO_SECONDS,
+    sound: true,
     loadVideosAhead: true,
     onChange: (next) => (view = next),
     ...options,
@@ -183,24 +187,39 @@ describe('videos', () => {
     assert.equal(off().video.paused, true);
   });
 
-  test('a long video stops after a minute, or plays to its end when asked', () => {
-    begin([item('a', 'video'), item('b', 'video')]);
+  test('plays to its end, however long it is and however soon the photos change', () => {
+    begin([item('a', 'video'), item('b', 'video')], { photoSeconds: 3 });
     on().video.begin(600);
-    wait(CLIP_SECONDS + 1);
-    assert.equal(view.item.id, 'b');
-
-    decks = [fakeDeck(), fakeDeck()];
-    begin([item('a', 'video'), item('b', 'video')], { clipLongVideos: false });
-    on().video.begin(600);
-    wait(CLIP_SECONDS + 30);
+    wait(599);
     assert.equal(view.item.id, 'a');
+    assert.ok(player.progress() > 0.99);
+    on().video.fire('ended');
+    assert.equal(view.item.id, 'b');
   });
 
-  test('a video just over a minute is not cut', () => {
+  test('can be stopped, and the show waits with it', () => {
     begin([item('a', 'video'), item('b', 'video')]);
-    on().video.begin(CLIP_SECONDS + 10);
-    wait(CLIP_SECONDS + 5);
+    on().video.begin(20);
+    wait(5);
+    player.togglePaused();
+    assertView({ paused: true, shows: 'video' });
+    wait(STUCK_SECONDS * 3);
     assert.equal(view.item.id, 'a');
+    assert.equal(on().video.paused, true);
+    player.togglePaused();
+    assertView({ paused: false });
+    assert.equal(on().video.paused, false);
+    player.togglePaused();
+    player.go(1);
+    assertView({ paused: false });
+    assert.equal(on().video.paused, false);
+  });
+
+  test('stays silent when that was chosen, and asks for no touch', () => {
+    for (const deck of decks) deck.video.refuse = (v) => (v.muted ? undefined : 'NotAllowedError');
+    begin([item('a', 'video'), item('b', 'video')], { sound: false });
+    assertView({ sound: false, soundRefused: false });
+    assert.deepEqual(decks.map((d) => d.video.muted), [true, true]);
   });
 
   test('a TV never has two videos open', () => {
@@ -225,7 +244,7 @@ describe('videos', () => {
       breakIt(on().video);
       assertView({ shows: 'still', unplayable: true, failed: false });
       assert.equal(on().video.paused, true);
-      wait(STILL_SECONDS + 1);
+      wait(PHOTO_SECONDS + 1);
       assertView({ unplayable: false });
       assert.equal(view.item.id, 'b');
     });
@@ -279,6 +298,17 @@ describe('photos', () => {
     assert.equal(view.item.id, 'a');
   });
 
+  test('stay as long as somebody chose', () => {
+    begin([item('a', 'photo'), item('b', 'photo')]);
+    on().photo.fire('load');
+    player.setPhotoSeconds(10);
+    wait(9);
+    assert.equal(view.item.id, 'a');
+    assert.ok(player.progress() > 0.8);
+    wait(1.5);
+    assert.equal(view.item.id, 'b');
+  });
+
   test('one the browser cannot show, like HEIC, gives way to its preview', () => {
     begin([item('a', 'photo'), item('b', 'photo')]);
     on().still.fire('load');
@@ -305,6 +335,19 @@ describe('the show', () => {
     player.recover();
     assertView({ failed: false, position });
     assert.equal(on().video.src, view.item.id);
+  });
+
+  test('begins again with another choice', () => {
+    const [a, b, c] = [item('a', 'photo'), item('b', 'video'), item('c', 'photo')];
+    begin([a, b, c]);
+    player.go(1);
+    player.switchTo([c, b]);
+    assertView({ position: 1, total: 2 });
+    assert.equal(view.item.id, 'c');
+    // Only the current one is left: it begins again.
+    player.switchTo([c]);
+    assertView({ position: 1, total: 1 });
+    assert.equal(on().photo.src, 'c');
   });
 
   test('goes back and forth', () => {
@@ -384,7 +427,7 @@ describe('staying on one', () => {
     assert.equal(on().video.currentTime, 0);
     wait(STUCK_SECONDS + 1, false);
     assertView({ shows: 'still', unplayable: true, kept: true });
-    wait(STILL_SECONDS * 10);
+    wait(PHOTO_SECONDS * 10);
     assert.equal(view.item.id, 'a');
     // The network is back.
     player.recover();
@@ -466,10 +509,13 @@ describe('an album that changes meanwhile', () => {
   });
 });
 
-test('the frame gets the shape of what is in it', () => {
+test('a square cuts little off a photo, and nothing off a wide or an upright video', () => {
   begin([item('a', 'video'), item('b', 'photo')]);
   on().video.begin(20);
-  assert.equal(on().mount.shape, String(1920 / 1080));
+  assert.equal(on().mount.fit, 'contain');
   player.go(1);
-  assert.equal(on().mount.shape, undefined);
+  assert.equal(on().mount.fit, undefined);
+  Object.assign(on().photo, { naturalWidth: 3024, naturalHeight: 4032 });
+  on().photo.fire('load');
+  assert.equal(on().mount.fit, 'cover');
 });

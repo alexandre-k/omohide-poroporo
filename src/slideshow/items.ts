@@ -1,13 +1,17 @@
 import type { MediaType, MemberId } from '../types';
+import { formatDuration } from '../utils/dates';
 
 /** As `GET /api/slideshow` sends it. */
 export interface SlideshowItemDto {
   id: string;
+  author_name: string;
+  author_avatar: string;
   type: MediaType;
   duration_sec: number | null;
   caption: string;
-  /** The day in Japan, `YYYY-MM-DD`. */
+  /** The day and the time in Japan, `YYYY-MM-DD` and `HH:MM`. */
   day: string;
+  time: string;
   day_known: boolean;
   people: MemberId[];
   has_thumb: boolean;
@@ -15,9 +19,14 @@ export interface SlideshowItemDto {
 
 export interface SlideshowItem {
   id: string;
+  authorName: string;
+  authorAvatar: string;
   type: MediaType;
+  /** Like 0:24, for a video whose length is known. */
+  length: string | null;
   caption: string;
   day: string;
+  time: string;
   /** False when `day` is only good for sorting. */
   dayKnown: boolean;
   people: MemberId[];
@@ -31,6 +40,8 @@ export interface Selection {
   year: string | null;
 }
 
+export type Order = 'newest' | 'oldest' | 'mixed';
+
 export function mapSlideshowItem(
   dto: SlideshowItemDto,
   apiUrl: (path: string) => string,
@@ -38,9 +49,13 @@ export function mapSlideshowItem(
   const mediaUrl = apiUrl(`/api/media/${dto.id}`);
   return {
     id: dto.id,
+    authorName: dto.author_name,
+    authorAvatar: dto.author_avatar,
     type: dto.type,
+    length: (dto.type === 'video' && formatDuration(dto.duration_sec)) || null,
     caption: dto.caption.trim(),
     day: dto.day,
+    time: dto.time,
     dayKnown: dto.day_known,
     people: dto.people,
     mediaUrl,
@@ -58,6 +73,13 @@ export function select(items: SlideshowItem[], { person, year }: Selection): Sli
   );
 }
 
+/** The choice, without a person or a year that has nothing to show, or no longer has. */
+export function withItems(items: SlideshowItem[], { person, year }: Selection): Selection {
+  const has = (selection: Selection) => select(items, selection).length > 0;
+  const shown = has({ person, year: null }) ? person : null;
+  return { person: shown, year: has({ person: shown, year }) ? year : null };
+}
+
 /** Newest first. */
 export function yearsIn(items: SlideshowItem[]): string[] {
   return [...new Set(items.map(yearOf))].sort().reverse();
@@ -70,6 +92,12 @@ export function shuffled<T>(items: T[], random: () => number = Math.random): T[]
     [result[i], result[j]] = [result[j], result[i]];
   }
   return result;
+}
+
+/** The server sends the oldest first. */
+export function inOrder(items: SlideshowItem[], order: Order): SlideshowItem[] {
+  if (order === 'mixed') return shuffled(items);
+  return order === 'newest' ? [...items].reverse() : items;
 }
 
 /**
@@ -90,17 +118,28 @@ export function refreshed(
   });
 }
 
-/** 2026-08-04 → 2026年8月4日 */
-export function dayLabel(day: string): string {
-  const [year, month, date] = day.split('-').map(Number);
-  return `${year}年${month}月${date}日`;
-}
+const inJapan = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'Asia/Tokyo',
+  year: 'numeric',
+  month: '2-digit',
+  day: '2-digit',
+});
+const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** 動画12本・写真3枚 */
-export function countLabel(items: SlideshowItem[]): string {
-  const videos = items.filter((item) => item.type === 'video').length;
-  const photos = items.length - videos;
-  return [videos > 0 && `動画${videos}本`, photos > 0 && `写真${photos}枚`]
-    .filter(Boolean)
-    .join('・');
+/**
+ * When it was taken: 今日 14:14, 昨日 09:05, 8月4日 10:30 or, for another year, 2025年8月4日. Null when
+ * nobody knows.
+ */
+export function takenLabel(
+  { day, time, dayKnown }: Pick<SlideshowItem, 'day' | 'time' | 'dayKnown'>,
+  now = new Date(),
+): string | null {
+  if (!dayKnown) return null;
+  const today = inJapan.format(now);
+  if (day === today) return `今日 ${time}`;
+  if (day === inJapan.format(now.getTime() - DAY_MS)) return `昨日 ${time}`;
+  const [year, month, date] = day.split('-').map(Number);
+  return day.slice(0, 4) === today.slice(0, 4)
+    ? `${month}月${date}日 ${time}`
+    : `${year}年${month}月${date}日`;
 }
