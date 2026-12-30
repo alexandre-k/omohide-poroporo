@@ -1,7 +1,7 @@
 use std::{
     collections::{HashMap, HashSet},
     sync::{Arc, atomic::AtomicBool},
-    time::Duration as StdDuration,
+    time::{Duration as StdDuration, Instant},
 };
 
 use async_trait::async_trait;
@@ -11,7 +11,8 @@ use axum::{
     response::Response,
 };
 use chrono::{Duration, Utc};
-use futures_util::StreamExt;
+use futures_util::{StreamExt, TryStreamExt};
+use md5::{Digest, Md5};
 use serde::Deserialize;
 use sqlx::SqlitePool;
 use tokio::sync::{Mutex, Notify};
@@ -24,8 +25,8 @@ use crate::{
 };
 
 use super::{
-    ConversionTrouble, DirectUploads, FileEncryption, StorageCheck, StorageProvider, UploadHint,
-    UploadTarget,
+    ConversionTrouble, DirectUploads, FileEncryption, Quota, StorageCheck, StorageProvider,
+    UploadHint, UploadTarget,
     gdrive_album::Folder,
     gdrive_convert::{Family, converted_name},
     gdrive_direct::Sessions,
@@ -110,6 +111,12 @@ pub struct GDriveStorage {
     pub(super) conversion_lock: Mutex<()>,
     pub(super) conversion_wake: Notify,
     pub(super) conversion_trouble: Mutex<Option<ConversionTrouble>>,
+    pub(super) check_lock: Mutex<()>,
+    /// A check was started, or the running one stopped.
+    pub(super) check_wake: Notify,
+    /// The check waits because Drive does not answer.
+    pub(super) check_waits: AtomicBool,
+    pub(super) last_quota: Mutex<Option<(Instant, Quota)>>,
 }
 
 impl GDriveStorage {
@@ -132,6 +139,10 @@ impl GDriveStorage {
             conversion_lock: Mutex::default(),
             conversion_wake: Notify::new(),
             conversion_trouble: Mutex::default(),
+            check_lock: Mutex::default(),
+            check_wake: Notify::new(),
+            check_waits: AtomicBool::default(),
+            last_quota: Mutex::default(),
         }
     }
 
@@ -504,11 +515,19 @@ impl StorageProvider for GDriveStorage {
         let id = match &seal {
             Some(seal) => {
                 let size = content_length.map(|n| seal.stored_size(n));
+                // To tell later that nothing was lost. The page may know it from the phone.
+                let md5 = Arc::new(std::sync::Mutex::new(Md5::new()));
+                let seen = md5.clone();
+                let body = body.inspect_ok(move |part| {
+                    seen.lock().expect("never poisoned").update(part);
+                });
                 let body = reqwest::Body::wrap_stream(pieces::seal(seal, body));
                 let id = self.upload(metadata, SEALED_MIME, body, size).await?;
                 if let Some(file) = self.encrypted_file(&id).await? {
                     self.encrypted_size(&id, &file).await?;
                 }
+                let md5 = md5.lock().expect("never poisoned").clone().finalize();
+                self.remember_content_md5(&id, &hex::encode(md5)).await?;
                 id
             }
             None => {
@@ -642,6 +661,10 @@ impl StorageProvider for GDriveStorage {
 
     async fn check(&self) -> Option<StorageCheck> {
         Some(self.check_drive().await)
+    }
+
+    async fn quota(&self) -> Result<Option<Quota>, AppError> {
+        self.recent_quota().await.map(Some)
     }
 }
 

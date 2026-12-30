@@ -16,6 +16,7 @@ pub mod reactions;
 pub mod shared_media;
 pub mod shares;
 pub mod slideshow;
+pub mod space;
 
 #[cfg(test)]
 mod album_folder_tests;
@@ -31,6 +32,8 @@ mod direct_upload_tests;
 mod drive_tests;
 #[cfg(test)]
 mod duplicate_tests;
+#[cfg(test)]
+mod encryption_check_tests;
 #[cfg(test)]
 mod encryption_tests;
 #[cfg(test)]
@@ -53,6 +56,8 @@ mod search_tests;
 mod share_tests;
 #[cfg(test)]
 mod slideshow_tests;
+#[cfg(test)]
+mod space_tests;
 #[cfg(test)]
 mod test_app;
 #[cfg(test)]
@@ -201,9 +206,16 @@ pub fn build_router(state: AppState) -> Router {
         .route("/api/auth/number", post(push::pairing_number))
         .route("/api/auth/number/redeem", post(push::redeem_number))
         .route("/api/problems", get(problems::list_problems))
+        .route("/api/space", get(space::get_space))
         .route(
             "/api/encryption",
             get(encryption::get_encryption).patch(encryption::update_encryption),
+        )
+        .route(
+            "/api/encryption/check",
+            get(encryption::get_check)
+                .post(encryption::start_check)
+                .delete(encryption::stop_check),
         )
         // Share links
         .route(

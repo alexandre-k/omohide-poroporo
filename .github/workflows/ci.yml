@@ -59,6 +59,10 @@ jobs:
       - name: Clippy
         run: cargo clippy --all-targets --locked -- -D warnings
 
+      # Shows that the files open without any of the album's code.
+      - name: Install the age tool
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends age
+
       - name: Unit tests
         run: cargo test --locked
 

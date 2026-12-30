@@ -186,7 +186,7 @@ fn file_name(day: NaiveDate) -> String {
     format!("omohide-{day}.db")
 }
 
-fn day_of(name: &str) -> Option<NaiveDate> {
+pub fn day_of(name: &str) -> Option<NaiveDate> {
     let day = name.strip_prefix("omohide-")?.strip_suffix(".db")?;
     let day = NaiveDate::parse_from_str(day, "%Y-%m-%d").ok()?;
     (file_name(day) == name).then_some(day)
@@ -201,12 +201,14 @@ pub fn backup_day(now: DateTime<Utc>) -> NaiveDate {
     (japan(now) - TimeDelta::hours(BACKUP_HOUR)).date_naive()
 }
 
-fn next_backup_time(now: DateTime<Utc>) -> DateTime<Utc> {
-    let midnight = (backup_day(now) + TimeDelta::days(1))
-        .and_hms_opt(0, 0, 0)
-        .expect("valid time")
-        .and_utc();
+/// When that day began.
+pub fn start_of(day: NaiveDate) -> DateTime<Utc> {
+    let midnight = day.and_hms_opt(0, 0, 0).expect("valid time").and_utc();
     midnight - TimeDelta::seconds(JST_OFFSET_SECS.into()) + TimeDelta::hours(BACKUP_HOUR)
+}
+
+fn next_backup_time(now: DateTime<Utc>) -> DateTime<Utc> {
+    start_of(backup_day(now) + TimeDelta::days(1))
 }
 
 /// Copies past both limits. Counted in copies, not in age, so a long pause removes nothing.

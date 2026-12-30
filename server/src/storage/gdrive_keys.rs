@@ -39,17 +39,17 @@ const KIND: &str = "album-keys";
 const MAX_BYTES: u64 = 1_000_000;
 
 #[derive(sqlx::FromRow)]
-struct Locked {
-    locked: Vec<u8>,
+pub(super) struct Locked {
+    pub locked: Vec<u8>,
     locked_with: String,
     drive_id: String,
 }
 
 /// The file in Drive.
-struct KeyFile {
+pub(super) struct KeyFile {
     id: String,
     /// None: none of the owner's keys opens it.
-    keys: Option<Keyring>,
+    pub keys: Option<Keyring>,
 }
 
 impl GDriveStorage {
@@ -81,7 +81,7 @@ impl GDriveStorage {
             .ok_or_else(|| AppError::Storage("DRIVE_ENCRYPTION_KEY is not set".into()))
     }
 
-    async fn locked_keys(&self) -> Result<Option<Locked>, AppError> {
+    pub(super) async fn locked_keys(&self) -> Result<Option<Locked>, AppError> {
         Ok(
             sqlx::query_as("SELECT locked, locked_with, drive_id FROM drive_album_keys")
                 .fetch_optional(&self.db)
@@ -91,8 +91,16 @@ impl GDriveStorage {
 
     async fn key_files(&self, owner: &Keyring) -> Result<Vec<KeyFile>, AppError> {
         let folder = self.folder(&Folder::App, &mut Default::default()).await?;
+        self.key_files_in(&folder, owner).await
+    }
+
+    pub(super) async fn key_files_in(
+        &self,
+        folder: &str,
+        owner: &Keyring,
+    ) -> Result<Vec<KeyFile>, AppError> {
         let mut files = Vec::new();
-        for file in self.marked_files(&folder, KIND).await? {
+        for file in self.marked_files(folder, KIND).await? {
             let mut content = self.stored_bytes(&file.id, 0..MAX_BYTES).await?;
             let mut locked = Vec::new();
             while let Some(part) = content.next().await {
@@ -108,7 +116,7 @@ impl GDriveStorage {
     }
 
     /// The keys that the files need, and how many files need each.
-    async fn keys_in_use(&self) -> Result<Vec<(String, i64)>, AppError> {
+    pub(super) async fn keys_in_use(&self) -> Result<Vec<(String, i64)>, AppError> {
         let mut used: Vec<(String, i64)> = sqlx::query_as(
             "SELECT recipient, COUNT(*) FROM drive_encrypted_files GROUP BY recipient",
         )

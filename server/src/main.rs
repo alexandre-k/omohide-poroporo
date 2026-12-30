@@ -26,7 +26,7 @@ use crate::{
     config::Config,
     notify::NotificationDispatcher,
     state::AppState,
-    storage::{build_storage, gdrive, spawn_album_sync, spawn_conversion},
+    storage::{build_storage, gdrive, spawn_album_sync, spawn_check, spawn_conversion},
 };
 
 #[tokio::main]
@@ -78,6 +78,7 @@ async fn main() -> Result<()> {
     };
     spawn_album_sync(app_state.storage.clone(), app_state.album_sync.clone());
     spawn_conversion(app_state.storage.clone());
+    spawn_check(app_state.storage.clone());
     backup::spawn(app_state.clone());
     on_this_day::spawn(app_state.clone());
     problems::spawn(app_state.clone());

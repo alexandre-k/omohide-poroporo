@@ -147,7 +147,7 @@ async fn a_revoked_google_token_is_told_once_to_owners_and_once_when_it_works_ag
          Google Driveにある写真や動画は消えていません。\n\n\
          【直し方】\n\
          Googleのトークンを新しく作り、サーバーの設定にあるGDRIVE_REFRESH_TOKENを入れ替えてください。\n\
-         https://github.com/alexandre-k/omohide-poroporo#when-something-breaks"
+         https://github.com/alexandre-k/omohide-poroporo/blob/main/README.ja.md#when-something-breaks"
     );
     assert_eq!(album.shown_to("hanako").await.len(), 1);
 
@@ -479,7 +479,7 @@ async fn without_line_messages_the_album_still_shows_it() {
             "means": "つながるまで、写真や動画を見ることも追加することもできず、毎日のバックアップも止まります。\
                       Google Driveにある写真や動画は消えていません。",
             "fix": "Googleのトークンを新しく作り、サーバーの設定にあるGDRIVE_REFRESH_TOKENを入れ替えてください。",
-            "help_url": "https://github.com/alexandre-k/omohide-poroporo#when-something-breaks",
+            "help_url": "https://github.com/alexandre-k/omohide-poroporo/blob/main/README.ja.md#when-something-breaks",
         })
     );
 }
