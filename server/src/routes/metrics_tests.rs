@@ -69,7 +69,7 @@ async fn a_post_is_counted_from_the_phone_to_the_screen() {
     let started = r#"omohide_uploads_total{media="photo",stage="started"}"#;
     let posted = r#"omohide_uploads_total{media="photo",stage="posted"}"#;
     let sent = r#"omohide_media_bytes_total{via="server"}"#;
-    let google = r#"omohide_calls_total{result="ok",service="google"}"#;
+    let google = r#"omohide_calls_total{remote="google",result="ok"}"#;
     let init_route =
         r#"omohide_http_requests_total{method="POST",route="/api/uploads/init",status="2xx"}"#;
     let lines = [started, posted, sent, google, init_route];
@@ -187,7 +187,8 @@ async fn nothing_private_and_nothing_made_up_by_a_visitor_is_in_them() {
     }
     assert!(value(&text, "omohide_database_bytes").unwrap() > 0.0);
 
-    // Every label is one that stands here.
+    // Every label is one that stands here. None may be called job, instance, namespace, pod,
+    // container, service or endpoint: Prometheus puts those on by itself, and renames ours.
     let mut labels: Vec<&str> = text
         .lines()
         .filter(|line| !line.starts_with('#'))
@@ -198,7 +199,7 @@ async fn nothing_private_and_nothing_made_up_by_a_visitor_is_in_them() {
     labels.sort_unstable();
     labels.dedup();
     let known = [
-        "kind", "le", "media", "method", "problem", "result", "route", "service", "stage", "state",
+        "kind", "le", "media", "method", "problem", "remote", "result", "route", "stage", "state",
         "status", "version", "via",
     ];
     assert!(
@@ -216,7 +217,7 @@ async fn failures_are_counted() {
     let app = build_router(state);
     let lines = [
         r#"omohide_uploads_total{media="video",stage="failed"}"#,
-        r#"omohide_calls_total{result="no_answer",service="google"}"#,
+        r#"omohide_calls_total{remote="google",result="no_answer"}"#,
         r#"omohide_wrong_codes_total{kind="invite"}"#,
         r#"omohide_wrong_codes_total{kind="number"}"#,
         r#"omohide_logins_total{result="cancelled"}"#,

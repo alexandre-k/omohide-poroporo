@@ -139,12 +139,12 @@ impl Metrics {
             calls: counter(
                 "omohide_calls_total",
                 "Calls to other services, by how they ended.",
-                &["service", "result"],
+                &["remote", "result"],
             ),
             call_seconds: seconds(
                 "omohide_call_duration_seconds",
                 "Time until another service answered. Sending whole files is left out.",
-                &["service"],
+                &["remote"],
                 &CALL_SECONDS,
             ),
             uploads: counter(
