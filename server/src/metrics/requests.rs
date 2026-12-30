@@ -17,6 +17,7 @@ const HEALTH: &str = "/healthz";
 const MEDIA: &str = "/api/media/{id}";
 /// The files of the page, and whatever else somebody asks for.
 const OTHER: &str = "other";
+const STATUSES: [&str; 4] = ["2xx", "3xx", "4xx", "5xx"];
 
 pub async fn measure(request: Request, next: Next) -> Response {
     // The pattern, never the address: that has ids in it, and those of share links are secret.
@@ -35,10 +36,14 @@ pub async fn measure(request: Request, next: Next) -> Response {
         .request_seconds
         .with_label_values(&[method, &route])
         .observe(seconds(start.elapsed()));
-    METRICS
-        .requests
-        .with_label_values(&[method, &route, status_name(response.status())])
-        .inc();
+    let ended = status_name(response.status());
+    // The others as well, at zero. A counter that is there only from the first error on hides it.
+    for status in STATUSES {
+        METRICS
+            .requests
+            .with_label_values(&[method, &route, status])
+            .inc_by(u64::from(status == ended));
+    }
     if route == MEDIA && response.status().is_success() {
         response = count_bytes(response);
     }

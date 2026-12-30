@@ -173,6 +173,9 @@ async fn nothing_private_and_nothing_made_up_by_a_visitor_is_in_them() {
         assert!(requests("GET", route) >= 1.0, "{route}");
     }
     assert!(requests("OTHER", "/api/moments") >= 1.0);
+    let no_error =
+        r#"omohide_http_requests_total{method="GET",route="/api/moments/{id}",status="5xx"}"#;
+    assert!(value(&text, no_error).is_some());
 
     // Only this test reads the database for them.
     for (line, expected) in [
