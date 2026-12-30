@@ -7,3 +7,5 @@ coverage/
 .env*
 !.env.example
 server/target/
+# Filled-in copy of secret.example.yaml
+secret.yaml

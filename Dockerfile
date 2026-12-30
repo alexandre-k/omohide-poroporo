@@ -1,6 +1,8 @@
 # syntax=docker/dockerfile:1
+# The images have their full names, because Podman does not look up short ones everywhere.
+
 # Web UI, called with same-origin /api URLs (VITE_API_BASE_URL unset).
-FROM oven/bun:1.5.0 AS web
+FROM docker.io/oven/bun:1.5.0 AS web
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
@@ -9,7 +11,7 @@ COPY public ./public
 COPY src ./src
 RUN bun run build
 
-FROM rust:1.100-bookworm AS builder
+FROM docker.io/library/rust:1.100-bookworm AS builder
 WORKDIR /app/server
 COPY server/Cargo.toml server/Cargo.lock ./
 COPY server/migrations ./migrations
@@ -17,7 +19,7 @@ COPY server/places ./places
 COPY server/src ./src
 RUN cargo build --release --locked
 
-FROM debian:bookworm-slim
+FROM docker.io/library/debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates \
     && rm -rf /var/lib/apt/lists/* \
     && useradd -m -u 10001 appuser \

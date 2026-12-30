@@ -1,0 +1,36 @@
+# The album on Fly.io. Written from their documentation and not tried there.
+# Guide: docs/self-hosting.md
+app = "your-album-name"
+primary_region = "nrt" # Tokyo
+
+[build]
+  image = "ghcr.io/alexandre-k/omohide-poroporo:latest"
+
+[env]
+  # The address people open, no slash at the end
+  FRONTEND_ORIGIN = "https://your-album-name.fly.dev"
+  STORAGE_BACKEND = "gdrive"
+
+# The database. One volume and one machine: SQLite cannot be shared
+[mounts]
+  source = "omohide_data"
+  destination = "/data"
+  initial_size = "1gb"
+  snapshot_retention = 14
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  # Stays on: the nightly backup and the messages to the family come from the running server
+  auto_stop_machines = "off"
+
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    method = "GET"
+    timeout = "5s"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"

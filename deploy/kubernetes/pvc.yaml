@@ -3,6 +3,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: omohide-sqlite-pvc
 spec:
+  # Block storage, not a shared network drive (NFS, EFS, Azure Files): SQLite cannot use those.
+  # Without a storageClassName the cluster's default class is used
   accessModes:
     - ReadWriteOnce
   resources:
