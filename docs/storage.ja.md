@@ -65,7 +65,7 @@
 
 ## S3互換のストレージ
 
-**本体の保存先として使えますが、制限があります。** `STORAGE_BACKEND=s3`にすると、写真と動画の保存先がAmazon S3になります。同じ方式で使えるCloudflare R2、Backblaze B2、Wasabi、MinIOなども選べます。設定は[READMEの説明](../README.ja.md#switching-storage-to-aws-s3)にあります。
+**本体の保存先として使えますが、制限があります。** `STORAGE_BACKEND=s3`にすると、写真と動画の保存先がAmazon S3になります。同じ方式で使えるCloudflare R2、Backblaze B2、Wasabi、MinIOなども選べます。設定は[READMEの説明](../README.ja.md#s3)にあります。
 
 選ぶ前に、Googleドライブと比べて足りない点を確認してください。
 
