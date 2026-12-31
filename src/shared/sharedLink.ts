@@ -9,7 +9,7 @@ export interface SharedMoment {
 }
 
 export interface SharedMoments {
-  /** Unix seconds: the end of the link's last day in Japan. */
+  /** Unix seconds. The link opens nothing any more from then on. */
   expires_at: number;
   moments: SharedMoment[];
 }
@@ -20,11 +20,16 @@ export function itemsLabel(items: { type: MediaType }[]): string {
   return countLabel(items.length - videos, videos);
 }
 
-/** 「1月28日」, wherever the reader is. */
-export function lastDayLabel(expiresAt: number): string {
-  return new Date(expiresAt * 1000).toLocaleDateString('ja-JP', {
-    timeZone: 'Asia/Tokyo',
-    month: 'long',
-    day: 'numeric',
+/** 「1月28日 18:05」 in Japan, wherever the reader is. A link lives for hours, so with the time. */
+export function endLabel(expiresAt: number): string {
+  const end = new Date(expiresAt * 1000);
+  const timeZone = 'Asia/Tokyo';
+  const day = end.toLocaleDateString('ja-JP', { timeZone, month: 'long', day: 'numeric' });
+  const time = end.toLocaleTimeString('ja-JP', {
+    timeZone,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
   });
+  return `${day} ${time}`;
 }

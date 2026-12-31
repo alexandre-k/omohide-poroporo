@@ -17,7 +17,7 @@ function serverAnswers(status: number, body: object) {
 }
 const created = {
   url: 'https://album.test/?share=t',
-  expires_at: Date.UTC(2027, 0, 28, 14, 59, 59) / 1000,
+  expires_at: Date.UTC(2027, 0, 28, 9, 5) / 1000,
 };
 const member = {
   id: 'taro',
@@ -32,8 +32,8 @@ test('the share sheet says what the link opens and until when', async () => {
   const album = await albumShareSheet(member);
   assert.deepEqual(sent, { scope: 'album', target_ids: ['taro'] });
   assert.equal(album.link, created.url);
-  assert.match(album.subtitle, /家族だけが、LINEでログインして1月28日まで見られます。これから追加する写真も/);
-  assert.equal(album.message, 'アルバムを共有します（1月28日まで見られます）');
+  assert.match(album.subtitle, /家族だけが、LINEでログインして1月28日 18:05まで見られます。これから追加する写真も/);
+  assert.equal(album.message, 'アルバムを共有します（1月28日 18:05まで見られます）');
 
   const items = await momentShareSheet([item('a', 'photo'), item('b', 'video')]);
   assert.deepEqual(sent, { scope: 'bundle', target_ids: ['a', 'b'] });

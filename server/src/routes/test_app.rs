@@ -40,6 +40,7 @@ pub async fn test_state(drive_base: &str, static_dir: Option<&str>) -> AppState 
         cookie_secure: true,
         session_secret: "test".into(),
         session_ttl_days: 1,
+        share_link_max_days: 1,
         family_name: "見本家".into(),
         family_members: Some(
             "hanako, owner, はなこ, 見本 花子\n\

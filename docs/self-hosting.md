@@ -47,6 +47,7 @@ Write the values without quotation marks. Never commit the filled-in file, and k
 - `SESSION_SECRET` is any long random text. `openssl rand -hex 32` makes one.
 - `FAMILY_INVITE_CODE` is what relatives type once to join. Pick your own.
 - `FAMILY_NAME` is the album's name.
+- `SHARE_LINK_MAX_DAYS` is how many days a [share link](../README.md#share-links) works at most, before the server deletes it. Leave it at 1, or allow up to 365. The album reads it when it starts.
 
 ### LINE
 

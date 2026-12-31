@@ -1,4 +1,4 @@
-import type { SharedMoments } from '../shared/sharedLink';
+import { endLabel, type SharedMoments } from '../shared/sharedLink';
 import type {
   Family,
   FamilyMember,
@@ -230,6 +230,7 @@ interface ShareDto {
   item_count: number;
   created_by_name: string;
   created_at: number;
+  expires_at: number;
 }
 
 export interface ShareLink {
@@ -239,6 +240,8 @@ export interface ShareLink {
   itemCount: number;
   createdByName: string;
   createdLabel: string;
+  /** 「1月28日 18:05」 */
+  endLabel: string;
 }
 
 interface ReactionsDto {
@@ -519,6 +522,7 @@ function mapShareDto(dto: ShareDto): ShareLink {
     itemCount: dto.item_count,
     createdByName: dto.created_by_name,
     createdLabel: formatMomentDates(dto.created_at).fullDateLabel,
+    endLabel: endLabel(dto.expires_at),
   };
 }
 

@@ -445,10 +445,11 @@ An album that somebody saved before this version opens in Safari. Remove it and 
 
 A link opens a page of its own (`/?share=<token>`), in Japanese, and only for family: whoever opens it logs in with LINE and must have joined the album. Someone who has not joined yet can enter the invite code right there, and then sees the photos. Everyone else sees none of them.
 
-- **Shown:** the shared photos and videos, and the last day the link works.
+- **Shown:** the shared photos and videos, and until when the link works.
 - **Not shown:** names, comments, dates, who posted, and everything else in the album. The server sends the page only the kind and the address of each photo.
 - **An album link follows the album:** photos tagged with that person later on are in it, too, also when others are in the picture.
-- **How long:** until the end of the 30th day (Japan time). Passed on to someone outside the family, it opens nothing.
+- **How long:** 24 hours, to the second. It opens nothing after that, and within ten minutes the server deletes it. The photos and albums stay. `SHARE_LINK_MAX_DAYS` sets a longer period, in whole days up to 365. A start with a shorter one shortens the links that are already out; a longer one only counts for new links. Anything else, like `0` or `1 day`, counts as 1 day, and the server's log says so.
+- **Passed on:** someone outside the family can open nothing with it.
 - **Position and device are taken out:** an original file says where, when and with what it was taken. The page gets JPEG, PNG and WebP photos with only the picture (and how the phone was held), and MP4 and MOV videos with those parts overwritten. Of any other photo, like HEIC, it gets the preview; any other video does not play.
 - **Kept to those who have it:** every page asks search engines to stay away, and other sites are not told the address.
 
@@ -691,6 +692,7 @@ Everyone logs in with LINE again, without the invite code. Photos open as before
 │       ├── notify/, push/ # LINE and ntfy; the album's own notifications
 │       ├── problems/      # Tells owners when something stays broken
 │       ├── metrics/       # Figures for Prometheus, off unless it is set
+│       ├── link_ends.rs   # Ends share links and deletes them
 │       ├── on_this_day.rs # The morning message
 │       └── backup.rs      # The daily copy of the database
 ├── docs/                  # Running it yourself, the encryption, loading straight from Drive, where to keep the photos, the pictures here

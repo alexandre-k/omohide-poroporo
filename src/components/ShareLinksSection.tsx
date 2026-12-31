@@ -38,7 +38,7 @@ export function ShareLinksSection({
           共有リンク
         </h2>
         <p className="font-body text-body-sm text-light-on-surface-variant text-pretty">
-          削除すると、そのリンクからは見られなくなります。
+          期限が来ると、リンクは自動で消えます。その前に削除すると、すぐに見られなくなります。写真・動画は消えません。
         </p>
       </div>
 
@@ -62,7 +62,7 @@ export function ShareLinksSection({
                 {shareLinkLabel(link)}
               </span>
               <span className="font-body text-body-sm text-light-on-surface-variant truncate">
-                {link.createdLabel} · {link.createdByName}
+                {link.endLabel}まで · {link.createdByName}
               </span>
             </div>
             <button

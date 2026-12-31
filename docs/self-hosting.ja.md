@@ -47,6 +47,7 @@ cp .env.example .env && chmod 600 .env
 - `SESSION_SECRET`：長くてでたらめな文字列です。`openssl rand -hex 32`で作れます。
 - `FAMILY_INVITE_CODE`：家族が参加するときに一度だけ入力する招待コードです。自分で決めてください。
 - `FAMILY_NAME`：アルバムの名前です。
+- `SHARE_LINK_MAX_DAYS`：[共有リンク](../README.ja.md#share-links)が使える日数の上限です。過ぎると、サーバーがリンクを削除します。初めは1日で、365日まで延ばせます。アルバムを起動するときに読み込みます。
 
 ### LINE
 
