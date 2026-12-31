@@ -27,7 +27,7 @@ export function LoginScreen({
   const [joinOptions, setJoinOptions] = useState<JoinOption[] | null>(null);
   /** Nobody uses this album yet: this person starts it. */
   const [isNew, setIsNew] = useState(false);
-  const [names, setNames] = useState({ shortName: '', fullName: '' });
+  const [names, setNames] = useState({ shortName: '', fullName: '', reading: '' });
   const [selectedAccountId, setSelectedAccountId] = useState<MemberId | null>(null);
   const [inviteCode, setInviteCode] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -64,7 +64,7 @@ export function LoginScreen({
       });
     } else if (isNew) {
       void submit(async () => {
-        await api.foundAlbum(code, names.shortName, names.fullName);
+        await api.foundAlbum(code, names.shortName, names.fullName, names.reading);
         onJoinSuccess();
       });
     } else if (selectedAccountId) {

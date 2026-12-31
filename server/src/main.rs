@@ -11,6 +11,7 @@ mod notify;
 mod on_this_day;
 mod problems;
 mod push;
+mod reading;
 mod routes;
 mod search;
 mod state;

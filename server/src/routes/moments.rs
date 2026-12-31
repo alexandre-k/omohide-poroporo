@@ -972,17 +972,17 @@ pub async fn hydrate_moments(
 
     let ids: Vec<&str> = rows.iter().map(|row| row.id.as_str()).collect();
     let tags: Vec<(String, String)> = sqlx::query_as(
-        "SELECT moment_id, member_id FROM moment_people
-         WHERE moment_id IN (SELECT value FROM json_each(?))",
+        "SELECT mp.moment_id, mp.member_id FROM moment_people mp
+         JOIN members p ON p.id = mp.member_id
+         WHERE mp.moment_id IN (SELECT value FROM json_each(?)) AND p.retired = 0
+         ORDER BY p.sort_key, p.sort_order, p.id",
     )
     .bind(serde_json::json!(ids).to_string())
     .fetch_all(&state.db)
     .await?;
     let mut people: HashMap<String, Vec<String>> = HashMap::new();
     for (moment_id, member_id) in tags {
-        if member_map.get(&member_id).is_some_and(|m| !m.retired) {
-            people.entry(moment_id).or_default().push(member_id);
-        }
+        people.entry(moment_id).or_default().push(member_id);
     }
 
     let mut result = Vec::with_capacity(rows.len());

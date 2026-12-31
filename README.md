@@ -197,6 +197,7 @@ Whoever opens the album or comes back to it gets the newest version, without doi
 | ログインしない | no (a small child, for example) | yes |
 
 - The album shows the short name (呼び名) everywhere. A full name can be added; it helps people find themselves when they join, and the search finds it too.
+- People are listed in あいうえお order of their short names. A name in kanji or the alphabet needs its reading (よみがな), which an owner fills in on the same screen. Those without one come last, in the order in which they were added.
 - Whoever is added with a login gets the album's address and the invite code from you, logs in with LINE and picks their name. Only then can they be made an owner, because until then anyone with the code could pick that name.
 - Owners cannot remove themselves or change their own role. Another owner does that, so there is always one left.
 
@@ -267,7 +268,7 @@ Photos and videos go straight from the browser to Google Drive. The server opens
                                               database backups, the keys of encrypted files)
 ```
 
-- A photo goes under the person tagged in it. With several people it is stored once, with the first of them in the family list, and the others get a shortcut. With no one tagged it goes under whoever uploaded it.
+- A photo goes under the person tagged in it. With several people it is stored once, with whoever of them was added to the family first, and the others get a shortcut. With no one tagged it goes under whoever uploaded it.
 - Folder names are the short names in the album and follow a change there. Dates and times are Japanese time.
 - Filing happens in the background after the post. The server files whatever is not in place yet when it starts, after every post or delete, and every 10 minutes, so photos from an older version move in by themselves and a Drive error only delays it.
 - Files keep their Drive id, so you can rename or move files and folders in Drive yourself; the app still plays them and does not move them back. Moving a file to the trash removes it from the app too, once Drive empties the trash.

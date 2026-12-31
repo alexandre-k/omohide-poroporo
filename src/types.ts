@@ -35,6 +35,8 @@ export interface Person {
   shortName: string;
   /** Empty when nobody gave one. */
   fullName: string;
+  /** How the short name is read, in hiragana. Empty when nobody gave it or it is in kana anyway. */
+  reading: string;
   role: FamilyRole;
   avatar: string;
   /** Has logged in with LINE and picked this name. */

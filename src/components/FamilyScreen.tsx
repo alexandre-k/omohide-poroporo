@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api/client';
 import { personRemoval, personRestoration } from '../deletion';
 import { useFamily } from '../family';
+import { needsReading } from '../reading';
 import type { DeleteRequest, People, Person } from '../types';
 import { Icon } from './Icon';
 import { PersonModal } from './PersonModal';
@@ -95,6 +96,7 @@ export function FamilyList({
   onRestore,
 }: FamilyListProps) {
   const waiting = people?.members.filter((p) => p.role !== 'album' && !p.joined) ?? [];
+  const unread = people?.members.filter((p) => !p.reading && needsReading(p.shortName)) ?? [];
   const listClass =
     'bg-light-surface-container-lowest border border-light-outline-variant rounded-md divide-y divide-light-outline-variant shadow-sm';
 
@@ -130,6 +132,16 @@ export function FamilyList({
         </p>
       ) : (
         <>
+          {unread.length > 0 && (
+            <div className="bg-light-surface-container rounded-lg px-gutter-lg py-gutter-md flex flex-col gap-gutter-xs font-body text-body-md text-light-on-surface text-pretty">
+              <p className="font-title text-title-sm">あいうえお順に並べるには</p>
+              <p>
+                {unread.map((p) => p.shortName).join('・')}
+                は、読み方がわからないので最後に並んでいます。名前を押して、よみがなを入れてください。
+              </p>
+            </div>
+          )}
+
           <div className={listClass}>
             {people.members.map((person) => (
               <button

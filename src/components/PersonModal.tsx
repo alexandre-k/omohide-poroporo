@@ -32,6 +32,7 @@ export function PersonModal({ person, isMe, onSave, onRemove, onClose }: PersonM
   const [names, setNames] = useState({
     shortName: person?.shortName ?? '',
     fullName: person?.fullName ?? '',
+    reading: person?.reading ?? '',
   });
   const [role, setRole] = useState<FamilyRole>(person?.role ?? 'member');
   const [busy, setBusy] = useState(false);
@@ -43,6 +44,7 @@ export function PersonModal({ person, isMe, onSave, onRemove, onClose }: PersonM
     person !== null &&
     names.shortName === person.shortName &&
     names.fullName === person.fullName &&
+    names.reading === person.reading &&
     role === person.role;
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -51,7 +53,12 @@ export function PersonModal({ person, isMe, onSave, onRemove, onClose }: PersonM
     setBusy(true);
     setError(null);
     try {
-      await onSave({ short_name: names.shortName, full_name: names.fullName, role });
+      await onSave({
+        short_name: names.shortName,
+        full_name: names.fullName,
+        reading: names.reading,
+        role,
+      });
       onClose();
     } catch (err) {
       setError(

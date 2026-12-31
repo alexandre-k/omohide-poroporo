@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { personRemoval, personRestoration } from '../deletion';
 import type { People, Person } from '../types';
 import { FamilyList } from './FamilyScreen';
+import { NameFields } from './NameFields';
 
 const realFetch = globalThis.fetch;
 afterEach(() => {
@@ -14,6 +15,7 @@ const person = (shortName: string, more: Partial<Person> = {}): Person => ({
   id: shortName,
   shortName,
   fullName: '',
+  reading: '',
   role: 'member',
   avatar: '',
   joined: true,
@@ -48,6 +50,26 @@ test('the list says who has not joined yet, and how they do', () => {
   assert.equal(html.match(/まだ参加していません/g)?.length, 1);
   assert.ok(html.includes('うめに参加してもらうには'));
   assert.ok(!html.includes('家族から外した人'));
+});
+
+test('it asks for the reading of names that have none, and only of those', () => {
+  const html = show({
+    members: [person('はなこ'), person('太郎', { reading: 'たろう' }), person('梅'), person('Sora')],
+    removed: [person('次郎')],
+  });
+  assert.ok(html.includes('梅・Soraは、読み方がわからないので最後に並んでいます'));
+  const done = show({ members: [person('太郎', { reading: 'たろう' })], removed: [] });
+  assert.ok(!done.includes('あいうえお順に並べるには'));
+});
+
+test('the form asks for a reading only when the name needs one', () => {
+  const form = (shortName: string) =>
+    renderToStaticMarkup(
+      <NameFields value={{ shortName, fullName: '', reading: '' }} onChange={() => {}} />,
+    );
+  assert.ok(form('花子').includes('よみがな'));
+  assert.ok(!form('はなこ').includes('よみがな'));
+  assert.ok(!form('').includes('よみがな'));
 });
 
 test('whoever was removed can be put back', () => {

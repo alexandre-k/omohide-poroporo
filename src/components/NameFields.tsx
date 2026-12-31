@@ -1,6 +1,10 @@
+import { needsReading } from '../reading';
+
 export interface NamesInput {
   shortName: string;
   fullName: string;
+  /** Of the short name. The server drops it when that is in kana. */
+  reading: string;
 }
 
 interface NameFieldsProps {
@@ -30,6 +34,23 @@ export function NameFields({ value, onChange }: NameFieldsProps) {
           アルバムでは、この名前で表示されます。
         </span>
       </label>
+      {needsReading(value.shortName) && (
+        <label className="flex flex-col gap-gutter-xs">
+          <span className="font-title text-title-sm text-light-on-surface">呼び名のよみがな</span>
+          <input
+            type="text"
+            autoComplete="off"
+            maxLength={40}
+            value={value.reading}
+            onChange={(e) => onChange({ ...value, reading: e.target.value })}
+            placeholder="例：はなこ"
+            className={FIELD}
+          />
+          <span className="font-body text-body-sm text-light-on-surface-variant text-pretty">
+            ひらがなで入れると、家族があいうえお順に並びます。空のままだと、最後に並びます。
+          </span>
+        </label>
+      )}
       <label className="flex flex-col gap-gutter-xs">
         <span className="font-title text-title-sm text-light-on-surface">
           フルネーム

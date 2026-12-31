@@ -8,7 +8,10 @@ use sqlx::{
 use std::str::FromStr;
 use uuid::Uuid;
 
-use crate::family::{FamilyMember, FamilyRole, parse_members};
+use crate::{
+    family::{FamilyMember, FamilyRole, parse_members},
+    reading::sort_key,
+};
 
 #[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
 pub struct MemberRow {
@@ -18,6 +21,8 @@ pub struct MemberRow {
     pub short_name: String,
     /// Empty when nobody gave one.
     pub full_name: String,
+    /// How `short_name` is read, in hiragana. Empty when nobody gave it or it is in kana anyway.
+    pub reading: String,
     pub role: String,
     pub avatar_url: String,
     pub cover_url: String,
@@ -58,6 +63,8 @@ pub struct Names {
     pub short: String,
     /// Empty when it was left out.
     pub full: String,
+    /// Of the short name. Empty when it was left out or is not needed.
+    pub reading: String,
 }
 
 #[derive(Debug, Clone, sqlx::FromRow)]
@@ -150,6 +157,7 @@ async fn prepare_family(pool: &SqlitePool, setting: Option<&str>) -> Result<()> 
             "the family moved from FAMILY_MEMBERS into the album"
         );
     }
+    fill_in_sort_keys(pool).await?;
     // Also for a database copy from the time when the setting was in use.
     sqlx::query(
         "INSERT OR IGNORE INTO family_list (id, kept_here_since)
@@ -158,6 +166,27 @@ async fn prepare_family(pool: &SqlitePool, setting: Option<&str>) -> Result<()> 
     .bind(Utc::now().timestamp())
     .execute(pool)
     .await?;
+    Ok(())
+}
+
+/// For people from before there was an order by name, and for names that `FAMILY_MEMBERS` brought.
+async fn fill_in_sort_keys(pool: &SqlitePool) -> Result<()> {
+    let mut tx = pool.begin_with("BEGIN IMMEDIATE").await?;
+    let people: Vec<(String, String, String, String)> =
+        sqlx::query_as("SELECT id, short_name, reading, sort_key FROM members")
+            .fetch_all(&mut *tx)
+            .await?;
+    for (id, short_name, reading, old) in people {
+        let key = sort_key(&short_name, &reading);
+        if key != old {
+            sqlx::query("UPDATE members SET sort_key = ? WHERE id = ?")
+                .bind(key)
+                .bind(id)
+                .execute(&mut *tx)
+                .await?;
+        }
+    }
+    tx.commit().await?;
     Ok(())
 }
 
@@ -297,7 +326,7 @@ pub async fn found_album(
     Ok(Some(id))
 }
 
-/// Puts a new person at the end of the list.
+/// Adds a new person. Photos of several people stay in the Drive folder of whoever was here first.
 pub async fn add_member(
     tx: &mut SqliteConnection,
     names: &Names,
@@ -305,12 +334,14 @@ pub async fn add_member(
 ) -> Result<String, sqlx::Error> {
     let id = format!("p-{}", &Uuid::new_v4().simple().to_string()[..16]);
     sqlx::query(
-        "INSERT INTO members (id, short_name, full_name, role, can_login, sort_order, created_at)
-         VALUES (?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM members), ?)",
+        "INSERT INTO members (id, short_name, full_name, reading, sort_key, role, can_login, sort_order, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, (SELECT COALESCE(MAX(sort_order), -1) + 1 FROM members), ?)",
     )
     .bind(&id)
     .bind(&names.short)
     .bind(&names.full)
+    .bind(&names.reading)
+    .bind(sort_key(&names.short, &names.reading))
     .bind(role.db_role())
     .bind(role.can_login())
     .bind(Utc::now().timestamp())
@@ -470,14 +501,18 @@ pub async fn posted_bytes(pool: &SqlitePool, backend: &str) -> Result<i64, sqlx:
     .await
 }
 
-/// The current family, in its order.
+/// The current family in あいうえお order. Queries of their own that list people for somebody to
+/// read sort in the same way.
 pub async fn list_members(pool: &SqlitePool) -> Result<Vec<MemberRow>, sqlx::Error> {
-    let mut members = list_members_with_retired(pool).await?;
-    members.retain(|m| !m.retired);
-    Ok(members)
+    sqlx::query_as::<_, MemberRow>(
+        "SELECT * FROM members WHERE retired = 0 ORDER BY sort_key, sort_order, id",
+    )
+    .fetch_all(pool)
+    .await
 }
 
-/// Also people who left the list but whose photos are still here.
+/// Also people who left the list but whose photos are still here. In the order in which they were
+/// added, which is the one that Drive goes by.
 pub async fn list_members_with_retired(pool: &SqlitePool) -> Result<Vec<MemberRow>, sqlx::Error> {
     sqlx::query_as::<_, MemberRow>("SELECT * FROM members ORDER BY sort_order ASC, id ASC")
         .fetch_all(pool)

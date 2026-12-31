@@ -150,6 +150,7 @@ interface PersonDto {
   id: MemberId;
   short_name: string;
   full_name: string;
+  reading: string;
   role: FamilyRole;
   avatar: string;
   joined: boolean;
@@ -165,6 +166,7 @@ interface PeopleDto {
 export interface PersonInput {
   short_name: string;
   full_name: string;
+  reading: string;
   role: FamilyRole;
 }
 
@@ -491,6 +493,7 @@ function mapPeopleDto(dto: PeopleDto): People {
     id: p.id,
     shortName: p.short_name,
     fullName: p.full_name,
+    reading: p.reading,
     role: p.role,
     avatar: p.avatar,
     joined: p.joined,
@@ -641,10 +644,10 @@ export const api = {
       body: JSON.stringify({ invite_code, member_id }),
     }),
   /** Starts an album that nobody uses yet, as its first owner. */
-  foundAlbum: (invite_code: string, short_name: string, full_name: string) =>
+  foundAlbum: (invite_code: string, short_name: string, full_name: string, reading: string) =>
     requestJson<{ ok: boolean; member_id: string }>('/api/auth/found', {
       method: 'POST',
-      body: JSON.stringify({ invite_code, short_name, full_name }),
+      body: JSON.stringify({ invite_code, short_name, full_name, reading }),
     }),
   logout: () => requestJson<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getFamily: () => requestJson<FamilyResponse>('/api/family'),

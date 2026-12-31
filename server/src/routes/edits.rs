@@ -122,7 +122,7 @@ pub(super) async fn relabel_notifications(
         "SELECT p.short_name FROM moment_people mp
          JOIN members p ON p.id = mp.member_id
          WHERE mp.moment_id = ? AND p.retired = 0
-         ORDER BY p.sort_order, p.id",
+         ORDER BY p.sort_key, p.sort_order, p.id",
     )
     .bind(moment_id)
     .fetch_all(&mut *tx)

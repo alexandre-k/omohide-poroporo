@@ -235,7 +235,7 @@ async fn each_person_can_turn_it_off_and_keep_the_other_messages() {
         .iter()
         .map(|s| (s["id"].as_str().unwrap(), s["notify_memories"] == true))
         .collect();
-    assert_eq!(memories, [("hanako", true), ("taro", false)]);
+    assert_eq!(memories, [("taro", false), ("hanako", true)]);
 
     let today = day("2026-12-29");
     assert_eq!(

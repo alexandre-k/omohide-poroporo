@@ -319,7 +319,7 @@ async fn message_text(
                 "SELECT m.short_name FROM moment_people mp
                  JOIN members m ON m.id = mp.member_id
                  WHERE mp.moment_id = ? AND m.retired = 0
-                 ORDER BY m.sort_order ASC",
+                 ORDER BY m.sort_key, m.sort_order, m.id",
             )
             .bind(&moment.id)
             .fetch_all(pool)
