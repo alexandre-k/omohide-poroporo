@@ -69,7 +69,7 @@ async fn joining_with_the_code_links_the_chosen_member() {
         .iter()
         .map(|m| (m["id"].as_str().unwrap(), m["taken"].as_bool().unwrap()))
         .collect();
-    assert_eq!(ids, [("hanako", false), ("taro", false)]);
+    assert_eq!(ids, [("taro", false), ("hanako", false)]);
 
     let join = json!({ "invite_code": INVITE_CODE, "member_id": "sora" }).to_string();
     let no_login = call(&app, post("/api/auth/join", &me), Body::from(join)).await;
@@ -102,7 +102,7 @@ async fn joining_with_the_code_links_the_chosen_member() {
         .await,
     )
     .await;
-    assert_eq!(options["members"][1]["taken"], true);
+    assert_eq!(options["members"][0]["taken"], true);
 }
 
 #[tokio::test]
@@ -144,7 +144,7 @@ async fn the_short_name_stands_in_for_a_full_name_nobody_gave() {
 
     let options = request("POST", "/api/auth/join/options", &new);
     let options = json_of(call(&app, options, code_body(INVITE_CODE)).await).await;
-    let mut names = vec![options["members"][1]["full_name"].clone()];
+    let mut names = vec![options["members"][0]["full_name"].clone()];
     let profile = request("GET", "/api/auth/me", &me);
     names.push(
         json_of(call(&app, profile, Body::empty()).await).await["member"]["full_name"].clone(),

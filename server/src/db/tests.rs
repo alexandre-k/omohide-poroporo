@@ -80,9 +80,9 @@ async fn fresh_database_holds_exactly_the_configured_family() {
     assert_eq!(
         got,
         [
-            ("hanako", "owner", true),
+            ("sora", "member", false),
             ("taro", "member", true),
-            ("sora", "member", false)
+            ("hanako", "owner", true)
         ]
     );
 }
@@ -393,6 +393,31 @@ async fn family_state(pool: &SqlitePool) -> Vec<String> {
 }
 
 #[tokio::test]
+async fn an_album_from_before_the_order_by_name_gets_it_and_nothing_else_changes() {
+    let url = database_with_the_setting().await;
+    let pool = migrate(&url, |version| version < 22).await;
+    exec(
+        &pool,
+        "INSERT INTO family_list VALUES (1, 1);
+         UPDATE members SET short_name = '花子' WHERE id = 'hanako';",
+    )
+    .await;
+    let before = family_state(&pool).await;
+    pool.close().await;
+
+    // With the second start as well.
+    for _ in 0..2 {
+        let pool = init_pool(&url, None).await.unwrap();
+        assert_eq!(family_state(&pool).await, before);
+        let members = list_members(&pool).await.unwrap();
+        let names: Vec<_> = members.iter().map(|m| m.short_name.as_str()).collect();
+        assert_eq!(names, ["そら", "たろう", "花子"]);
+        assert!(members.iter().all(|m| m.reading.is_empty()));
+        pool.close().await;
+    }
+}
+
+#[tokio::test]
 async fn the_family_moves_from_the_setting_into_the_album_once() {
     let url = database_with_the_setting().await;
     let before = {
@@ -413,6 +438,7 @@ async fn the_family_moves_from_the_setting_into_the_album_once() {
     let names = Names {
         short: "うめ".into(),
         full: String::new(),
+        reading: String::new(),
     };
     let ume = add_member(&mut tx, &names, FamilyRole::Member)
         .await

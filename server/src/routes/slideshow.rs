@@ -46,7 +46,7 @@ pub async fn list_items(
          FROM moment_people mp
          JOIN members m ON m.id = mp.member_id
          WHERE m.retired = 0
-         ORDER BY m.sort_order",
+         ORDER BY m.sort_key, m.sort_order, m.id",
     )
     .fetch_all(&state.db)
     .await?;

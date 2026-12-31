@@ -135,15 +135,15 @@ async fn only_an_owner_sees_and_changes_the_list() {
         }
     }
     let people = family.change(Method::GET, PEOPLE, Value::Null).await;
-    assert_eq!(names(&people["members"]), ["はなこ", "たろう", "そら"]);
+    assert_eq!(names(&people["members"]), ["そら", "たろう", "はなこ"]);
     let roles = people["members"].as_array().unwrap().iter();
     let roles: Vec<_> = roles.map(|p| (&p["role"], &p["joined"])).collect();
     assert_eq!(
         roles,
         [
-            (&json!("owner"), &json!(true)),
-            (&json!("member"), &json!(true)),
             (&json!("album"), &json!(false)),
+            (&json!("member"), &json!(true)),
+            (&json!("owner"), &json!(true)),
         ]
     );
 }
@@ -169,7 +169,7 @@ async fn somebody_who_is_added_joins_with_the_code_and_can_become_an_owner() {
             person("  うめ　ばあちゃん ", "member"),
         )
         .await;
-    assert_eq!(names(&people["members"]).last(), Some(&"うめ ばあちゃん"));
+    assert_eq!(names(&people["members"])[0], "うめ ばあちゃん");
     let ume = id_of(&people, "うめ ばあちゃん").to_string();
     let uri = format!("{PEOPLE}/{ume}");
     let as_owner = person("うめ", "owner");
@@ -184,8 +184,8 @@ async fn somebody_who_is_added_joins_with_the_code_and_can_become_an_owner() {
         .await;
     assert_eq!(status, StatusCode::OK, "{text}");
     let people = family.change(Method::PATCH, &uri, as_owner).await;
-    assert_eq!(people["members"][3]["role"], "owner");
-    assert_eq!(people["members"][3]["short_name"], "うめ");
+    assert_eq!(people["members"][0]["role"], "owner");
+    assert_eq!(people["members"][0]["short_name"], "うめ");
     let (status, _) = family.send(&new, Method::GET, PEOPLE, Value::Null).await;
     assert_eq!(status, StatusCode::OK);
 }
@@ -232,6 +232,100 @@ async fn names_are_needed_and_tell_people_apart() {
 }
 
 #[tokio::test]
+async fn a_name_in_kanji_finds_its_place_once_its_reading_is_known() {
+    let family = Family::new().await;
+    let (hanako, taro) = ("/api/family/people/hanako", "/api/family/people/taro");
+    let read = |short_name: &str, role: &str, reading: &str| json!({ "short_name": short_name, "role": role, "reading": reading });
+
+    // Without a reading they are last, and stay in the order in which they were added.
+    family
+        .change(Method::PATCH, taro, person("太郎", "member"))
+        .await;
+    let people = family
+        .change(Method::PATCH, hanako, person("花子", "owner"))
+        .await;
+    assert_eq!(names(&people["members"]), ["そら", "花子", "太郎"]);
+
+    let people = family
+        .change(Method::PATCH, taro, read("太郎", "member", "タロウ"))
+        .await;
+    assert_eq!(names(&people["members"]), ["そら", "太郎", "花子"]);
+    assert_eq!(people["members"][1]["reading"], "たろう");
+    family
+        .change(Method::PATCH, hanako, read("花子", "owner", "はなこ"))
+        .await;
+    let people = family
+        .change(Method::POST, PEOPLE, read("千代", "member", "ちよ"))
+        .await;
+    assert_eq!(names(&people["members"]), ["そら", "太郎", "千代", "花子"]);
+
+    // The same order everywhere.
+    let get = async |uri: &str| {
+        let (_, text) = family
+            .send(&family.taro, Method::GET, uri, Value::Null)
+            .await;
+        serde_json::from_str::<Value>(&text).unwrap()
+    };
+    assert_eq!(
+        names(&get("/api/family").await["members"]),
+        ["そら", "太郎", "千代", "花子"]
+    );
+    let subscribers = get("/api/subscribers").await;
+    let subscribers: Vec<_> = subscribers.as_array().unwrap().iter().collect();
+    let subscribers: Vec<_> = subscribers.iter().map(|s| &s["name"]).collect();
+    assert_eq!(subscribers, ["太郎", "千代", "花子"]);
+
+    // A page from before there were readings does not wipe one out.
+    let people = family
+        .change(Method::PATCH, taro, person("太郎", "member"))
+        .await;
+    assert_eq!(people["members"][1]["reading"], "たろう");
+    // But it does not belong to another name, and one in kana needs none.
+    let people = family
+        .change(Method::PATCH, taro, person("次郎", "member"))
+        .await;
+    assert_eq!(names(&people["members"]).last(), Some(&"次郎"));
+    let people = family
+        .change(Method::PATCH, taro, read("あきら", "member", "わたる"))
+        .await;
+    assert_eq!(names(&people["members"])[0], "あきら");
+    assert_eq!(people["members"][0]["reading"], "");
+
+    for reading in ["太郎", "taro", &"あ".repeat(41)] {
+        let body = read("太郎", "member", reading);
+        let (status, text) = family.send(&family.hanako, Method::PATCH, taro, body).await;
+        assert_eq!(status, StatusCode::BAD_REQUEST);
+        assert!(text.contains("よみがな"), "{text}");
+    }
+}
+
+#[tokio::test]
+async fn the_people_in_a_photo_are_in_that_order_and_its_file_stays_where_it_is() {
+    let album = Album::new().await;
+    let photo = album.post(&["hanako", "taro"]).await;
+    album.assert_settled().await;
+    let files = album.photos();
+    assert!(files.contains(&at("はなこ", &photo)));
+
+    let people = async || {
+        let get = |uri: &str| request("GET", uri, &album.cookie);
+        let list = json_of(call(&album.app, get("/api/moments"), Body::empty()).await).await;
+        let show = json_of(call(&album.app, get("/api/slideshow"), Body::empty()).await).await;
+        assert_eq!(list["moments"][0]["people"], show[0]["people"]);
+        list["moments"][0]["people"].clone()
+    };
+    assert_eq!(people().await, json!(["taro", "hanako"]));
+
+    // Whoever comes first in the list, the file stays with who was in the album first.
+    album
+        .sql("UPDATE members SET sort_key = '' WHERE id = 'hanako'")
+        .await;
+    assert_eq!(people().await, json!(["hanako", "taro"]));
+    album.assert_settled().await;
+    assert_eq!(album.photos(), files);
+}
+
+#[tokio::test]
 async fn removing_ends_every_login_at_once_and_the_code_does_not_help() {
     let family = Family::new().await;
     let tablet = session_cookie(&family.state, Some("taro"), "U-taro").await;
@@ -245,7 +339,7 @@ async fn removing_ends_every_login_at_once_and_the_code_does_not_help() {
     assert!(family.is_in(&family.taro).await && family.is_in(&tablet).await);
 
     let people = family.remove("taro").await;
-    assert_eq!(names(&people["members"]), ["はなこ", "そら"]);
+    assert_eq!(names(&people["members"]), ["そら", "はなこ"]);
     assert_eq!(names(&people["removed"]), ["たろう"]);
     assert!(!family.is_in(&family.taro).await && !family.is_in(&tablet).await);
     assert_eq!(
@@ -282,7 +376,7 @@ async fn removing_ends_every_login_at_once_and_the_code_does_not_help() {
         .await;
     assert_eq!(
         names(&people["members"]),
-        ["はなこ", "たろう", "そら", "じろう"]
+        ["じろう", "そら", "たろう", "はなこ"]
     );
     assert_eq!(people["removed"], json!([]));
     let taro = db::get_member_by_line_id(&family.state.db, "U-taro").await;
@@ -358,7 +452,7 @@ async fn an_owner_always_stays() {
     let people = family
         .change(Method::PATCH, hanako, person("はな", "owner"))
         .await;
-    assert_eq!(names(&people["members"])[0], "はな");
+    assert_eq!(names(&people["members"]).last(), Some(&"はな"));
 
     // Another owner may take over. Whoever is not an owner any more changes nothing.
     family

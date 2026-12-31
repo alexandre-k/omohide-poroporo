@@ -78,6 +78,8 @@ pub struct FoundRequest {
     pub short_name: String,
     #[serde(default)]
     pub full_name: String,
+    #[serde(default)]
+    pub reading: String,
 }
 
 #[derive(Debug, Serialize)]
@@ -419,7 +421,7 @@ pub async fn found_album(
     Json(req): Json<FoundRequest>,
 ) -> Result<Json<serde_json::Value>, AppError> {
     check_invite_code(&state, &ctx, &req.invite_code).await?;
-    let names = tidy_names(&req.short_name, &req.full_name)?;
+    let names = tidy_names(&req.short_name, &req.full_name, &req.reading)?;
     let member_id = db::found_album(
         &state.db,
         &names,

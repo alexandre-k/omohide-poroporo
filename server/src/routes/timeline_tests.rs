@@ -256,9 +256,9 @@ async fn an_album_cover_is_the_latest_photo_of_the_person_however_old() {
     assert_eq!(
         covers,
         [
-            "https://album.test/api/media/m-39?variant=thumb",
-            "",
             "https://album.test/api/media/sora-2?variant=thumb",
+            "",
+            "https://album.test/api/media/m-39?variant=thumb",
         ]
     );
 }

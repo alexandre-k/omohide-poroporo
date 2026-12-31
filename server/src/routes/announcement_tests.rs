@@ -136,7 +136,7 @@ async fn a_batch_sends_one_message_to_each_person() {
     let (event, people) = &sent[0];
     assert_eq!(*people, 1, "everyone but who posted");
     assert_eq!(event.media_label, "写真2枚と動画1本");
-    assert_eq!(event.target_label, "はなことたろうとそら");
+    assert_eq!(event.target_label, "そらとたろうとはなこ");
     assert_eq!(event.caption, "運動会");
     assert_eq!(event.moment_id, first);
     let listed = family.listed().await;

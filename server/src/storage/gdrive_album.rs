@@ -324,7 +324,8 @@ impl GDriveStorage {
                 .await?;
         let tags: HashSet<(String, String)> = tags.into_iter().collect();
 
-        // In the order of the family list, people who left it last.
+        // In the order in which people were added, those who left last. Not in the order of the
+        // names: a name that changes must not move files.
         let (current, retired): (Vec<_>, Vec<_>) = members.iter().partition(|m| !m.retired);
         let order: Vec<&str> = current
             .into_iter()

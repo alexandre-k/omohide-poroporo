@@ -18,11 +18,13 @@ use crate::{
     db::{self, LEAVES_TRACES, MemberRow, Names},
     error::AppError,
     family::FamilyRole,
+    reading::{needs_reading, sort_key, tidy_reading},
     state::AppState,
 };
 
 const MAX_SHORT_NAME: usize = 20;
 const MAX_FULL_NAME: usize = 40;
+const MAX_READING: usize = 40;
 
 /// Joined under a made-up name of the first version and never picked a real one (see
 /// migrations/0002_real_family.sql). There is no name to show and nobody to put back.
@@ -33,6 +35,8 @@ pub struct PersonRequest {
     pub short_name: String,
     #[serde(default)]
     pub full_name: String,
+    /// Missing from a page that was opened before there were readings.
+    pub reading: Option<String>,
     pub role: FamilyRole,
 }
 
@@ -42,6 +46,8 @@ pub struct PersonDto {
     pub short_name: String,
     /// Empty when nobody gave one.
     pub full_name: String,
+    /// How the short name is read. Empty when nobody gave it or it is in kana anyway.
+    pub reading: String,
     pub role: FamilyRole,
     pub avatar: String,
     /// Has logged in with LINE and picked this name.
@@ -63,15 +69,25 @@ pub struct PeopleResponse {
 
 impl PersonRequest {
     fn names(&self) -> Result<Names, AppError> {
-        tidy_names(&self.short_name, &self.full_name)
+        let reading = self.reading.as_deref().unwrap_or_default();
+        tidy_names(&self.short_name, &self.full_name, reading)
     }
 }
 
-pub fn tidy_names(short: &str, full: &str) -> Result<Names, AppError> {
+pub fn tidy_names(short: &str, full: &str, reading: &str) -> Result<Names, AppError> {
     let tidy = |name: &str| name.split_whitespace().collect::<Vec<_>>().join(" ");
+    let short = tidy(short);
+    let reading = if needs_reading(&short) {
+        tidy_reading(reading).ok_or_else(|| {
+            AppError::BadRequest("よみがなは、ひらがなで入力してください。".into())
+        })?
+    } else {
+        String::new()
+    };
     let names = Names {
-        short: tidy(short),
+        short,
         full: tidy(full),
+        reading,
     };
     if names.short.is_empty() {
         return Err(AppError::BadRequest("呼び名を入力してください。".into()));
@@ -79,6 +95,11 @@ pub fn tidy_names(short: &str, full: &str) -> Result<Names, AppError> {
     if names.short.chars().count() > MAX_SHORT_NAME || names.full.chars().count() > MAX_FULL_NAME {
         return Err(AppError::BadRequest(format!(
             "名前が長すぎます。呼び名は{MAX_SHORT_NAME}文字、フルネームは{MAX_FULL_NAME}文字までにしてください。"
+        )));
+    }
+    if names.reading.chars().count() > MAX_READING {
+        return Err(AppError::BadRequest(format!(
+            "よみがなは{MAX_READING}文字までにしてください。"
         )));
     }
     if names
@@ -129,7 +150,7 @@ async fn people(tx: &mut SqliteConnection) -> Result<PeopleResponse, AppError> {
                 (SELECT COUNT(*) FROM share_links s WHERE {LINKS_THAT_END}) AS share_links
          FROM members
          WHERE retired = 0 OR NOT ({NAMELESS})
-         ORDER BY sort_order, id"
+         ORDER BY sort_key, sort_order, id"
     ))
     .bind(Utc::now().timestamp())
     .fetch_all(tx)
@@ -144,6 +165,7 @@ async fn people(tx: &mut SqliteConnection) -> Result<PeopleResponse, AppError> {
                 id: row.member.id,
                 short_name: row.member.short_name,
                 full_name: row.member.full_name,
+                reading: row.member.reading,
                 avatar: row.member.avatar_url,
                 leaves_traces: row.leaves_traces,
                 share_links: row.share_links,
@@ -193,18 +215,26 @@ pub async fn update_person(
     Path(member_id): Path<String>,
     Json(req): Json<PersonRequest>,
 ) -> Result<Json<PeopleResponse>, AppError> {
-    let names = req.names()?;
+    let mut names = req.names()?;
     let mut tx = begin(&state, &auth).await?;
     let person = find_person(&mut tx, &member_id).await?;
-    if names.short != person.short_name {
+    if names.short == person.short_name {
+        if req.reading.is_none() {
+            names.reading = person.reading.clone();
+        }
+    } else {
         check_name_is_free(&mut tx, &names, Some(&member_id)).await?;
     }
-    sqlx::query("UPDATE members SET short_name = ?, full_name = ? WHERE id = ?")
-        .bind(&names.short)
-        .bind(&names.full)
-        .bind(&member_id)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE members SET short_name = ?, full_name = ?, reading = ?, sort_key = ? WHERE id = ?",
+    )
+    .bind(&names.short)
+    .bind(&names.full)
+    .bind(&names.reading)
+    .bind(sort_key(&names.short, &names.reading))
+    .bind(&member_id)
+    .execute(&mut *tx)
+    .await?;
 
     if req.role != person.family_role() {
         if member_id == auth.member.id {
