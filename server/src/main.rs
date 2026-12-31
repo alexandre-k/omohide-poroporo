@@ -6,6 +6,7 @@ mod details;
 mod encryption;
 mod error;
 mod family;
+mod link_ends;
 mod metrics;
 mod notify;
 mod on_this_day;
@@ -47,6 +48,7 @@ async fn main() -> Result<()> {
 
     let config = Arc::new(Config::from_env()?);
     let pool = db::init_pool(&config.database_url, config.family_members.as_deref()).await?;
+    link_ends::at_start(&pool, config.share_link_max_days).await?;
     let http = reqwest::Client::builder()
         .user_agent("omohide-poroporo-server/0.1")
         .build()?;
@@ -85,6 +87,7 @@ async fn main() -> Result<()> {
     on_this_day::spawn(app_state.clone());
     problems::spawn(app_state.clone());
     details::spawn(app_state.clone());
+    link_ends::spawn(app_state.clone());
     metrics::spawn(app_state.clone()).await;
 
     let router = routes::build_router(app_state);

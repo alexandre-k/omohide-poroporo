@@ -15,16 +15,15 @@ use crate::{
     },
     db::{self, MomentRow},
     error::AppError,
+    link_ends,
     state::AppState,
 };
-
-/// How long a link lives unless the request says otherwise.
-const DEFAULT_DAYS: i64 = 30;
 
 #[derive(Debug, Deserialize)]
 pub struct CreateShareRequest {
     pub scope: String, // "album" | "moment" | "bundle"
     pub target_ids: Vec<String>,
+    /// Shorter than the longest period, which is also what a link gets without this.
     pub expires_days: Option<i64>,
 }
 
@@ -51,7 +50,9 @@ pub async fn create_share(
 
     let token = random_url_safe(18);
     let now = Utc::now().timestamp();
-    let expires_at = expiry(now, req.expires_days.unwrap_or(DEFAULT_DAYS).clamp(1, 365));
+    let max_days = state.config.share_link_max_days;
+    let days = req.expires_days.unwrap_or(max_days).clamp(1, max_days);
+    let expires_at = link_ends::end(now, days);
     let targets_json = serde_json::to_string(&req.target_ids)
         .map_err(|e| AppError::Internal(anyhow::anyhow!("serialize share targets: {e}")))?;
 
@@ -201,18 +202,20 @@ pub struct ShareLink {
 
 impl ShareLink {
     /// Opens only for people who joined the album. The page tells its visitor what to do by the
-    /// status: log in (401), join (403), or read that the link has ended (404, 410). An ended link
-    /// says so before it asks anyone to log in.
+    /// status: log in (401), join (403), or read that the link has ended (410, and 404 once it is
+    /// deleted). An ended link says so before it asks anyone to log in.
     pub async fn open(state: &AppState, jar: &CookieJar, token: &str) -> Result<Self, AppError> {
         let row: ShareRow = sqlx::query_as("SELECT * FROM share_links WHERE token = ?")
             .bind(token)
             .fetch_optional(&state.db)
             .await?
-            .ok_or_else(|| AppError::NotFound("このリンクは見つかりません。".into()))?;
+            .ok_or_else(|| {
+                AppError::NotFound("このリンクは期限が切れたか、削除されています。".into())
+            })?;
         if row.revoked_at.is_some() {
             return Err(AppError::Gone("このリンクの共有は終わりました。".into()));
         }
-        if row.expires_at < Utc::now().timestamp() {
+        if row.expires_at <= Utc::now().timestamp() {
             return Err(AppError::Gone("このリンクの期限が切れました。".into()));
         }
         let session = load_session_from_jar(state, jar)
@@ -267,11 +270,4 @@ impl ShareLink {
         .fetch_one(&state.db)
         .await?)
     }
-}
-
-/// The end of the day in Japan, `days` after `from`: a link "until January 28" works all that day.
-fn expiry(from: i64, days: i64) -> i64 {
-    const DAY: i64 = 24 * 60 * 60;
-    const JAPAN: i64 = 9 * 60 * 60;
-    ((from + JAPAN) / DAY + days + 1) * DAY - JAPAN - 1
 }

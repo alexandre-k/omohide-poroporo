@@ -5,7 +5,7 @@ import { LoginScreen } from '../components/LoginScreen';
 import { SharedPicture } from './SharedPicture';
 import { useFreshPage } from '../useFreshPage';
 import { SharedViewer } from './SharedViewer';
-import { itemsLabel, lastDayLabel, type SharedMoments } from './sharedLink';
+import { itemsLabel, endLabel, type SharedMoments } from './sharedLink';
 
 export type SharedState =
   | { step: 'loading' }
@@ -180,7 +180,7 @@ function SharedGallery({ shared }: { shared: SharedMoments }) {
       <div>
         <h1 className="font-headline text-headline-lg-mobile">{itemsLabel(moments)}</h1>
         <p className="mt-gutter-xs font-body text-body-md text-light-on-surface-variant">
-          {lastDayLabel(shared.expires_at)}まで見られます。
+          {endLabel(shared.expires_at)}まで見られます。
         </p>
       </div>
 

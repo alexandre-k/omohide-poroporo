@@ -6,10 +6,10 @@ use axum::{
     http::{StatusCode, header},
     response::Response,
 };
-use chrono::{DateTime, Utc};
+use chrono::Utc;
 use serde_json::{Value, json};
 
-use crate::{state::AppState, without_metadata::video::sample::film};
+use crate::{config::Config, link_ends, state::AppState, without_metadata::video::sample::film};
 
 use super::{
     build_router,
@@ -189,16 +189,12 @@ async fn a_link_opens_only_what_it_was_made_for() {
 }
 
 #[tokio::test]
-async fn a_link_lives_thirty_days_and_says_in_japanese_why_it_ended() {
+async fn a_link_says_in_japanese_why_it_ended() {
     let a = album().await;
     a.post("m-1", "photo", "taro", &jpeg("m-1"), None).await;
     let link = a.share("moment", &["m-1"]).await;
     let token = link["token"].as_str().unwrap();
     let media = a.urls(&link, "media_url").await.remove(0);
-
-    let end = DateTime::from_timestamp(link["expires_at"].as_i64().unwrap(), 0).unwrap();
-    assert_eq!((end - Utc::now()).num_days(), 30);
-    assert_eq!(end.format("%H:%M:%S").to_string(), "14:59:59"); // midnight in Japan
 
     let set = |change: &'static str| {
         let sql = format!("UPDATE share_links SET {change}");
@@ -216,8 +212,10 @@ async fn a_link_lives_thirty_days_and_says_in_japanese_why_it_ended() {
             }
         }
     };
-    set("expires_at = unixepoch() - 1").await;
-    ended("このリンクの期限が切れました。").await;
+    for end in ["expires_at = unixepoch() - 1", "expires_at = unixepoch()"] {
+        set(end).await;
+        ended("このリンクの期限が切れました。").await;
+    }
     set("expires_at = unixepoch() + 60, revoked_at = 1").await;
     ended("このリンクの共有は終わりました。").await;
 
@@ -226,8 +224,99 @@ async fn a_link_lives_thirty_days_and_says_in_japanese_why_it_ended() {
     assert!(
         text_of(unknown)
             .await
-            .contains("このリンクは見つかりません。")
+            .contains("このリンクは期限が切れたか、削除されています。")
     );
+}
+
+#[tokio::test]
+async fn a_link_lives_as_long_as_the_setting_says_and_no_longer() {
+    const DAY: i64 = 86_400;
+    let mut a = album().await;
+    a.post("m-1", "photo", "taro", &jpeg("m-1"), None).await;
+    for (max_days, asked, days) in [
+        (1, json!(null), 1),
+        (1, json!(365), 1),
+        (1, json!(-5), 1),
+        (7, json!(null), 7),
+        (7, json!(2), 2),
+        (7, json!(8), 7),
+    ] {
+        let config = Config {
+            share_link_max_days: max_days,
+            ..(*a.state.config).clone()
+        };
+        a.state.config = config.into();
+        a.app = build_router(a.state.clone());
+        let body = json!({ "scope": "moment", "target_ids": ["m-1"], "expires_days": asked });
+        let req = request("POST", "/api/shares", &a.cookie);
+        let before = Utc::now().timestamp();
+        let link = json_of(call(&a.app, req, Body::from(body.to_string())).await).await;
+        let made_at = link["expires_at"].as_i64().unwrap() - days * DAY;
+        assert!(
+            (before..=Utc::now().timestamp()).contains(&made_at),
+            "{max_days} {asked}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn ended_links_are_deleted_and_nothing_else_is() {
+    let a = album().await;
+    a.post("m-1", "photo", "taro", &jpeg("m-1"), None).await;
+    let link = a.share("moment", &["m-1"]).await;
+    let url = format!("/api/s/{}", link["token"].as_str().unwrap());
+    // From the time when links lived until the 30th day, or without an end.
+    sqlx::raw_sql(
+        "INSERT INTO share_links
+            (token, scope, target_ids_json, created_by, created_at, expires_at, revoked_at)
+         SELECT token, 'album', '[\"taro\"]', 'hanako', unixepoch() - age, unixepoch() + ends, revoked
+         FROM (SELECT 'old' AS token, 86400 AS age, 2500000 AS ends, NULL AS revoked
+               UNION ALL SELECT 'old-revoked', 90000, 2500000, 1
+               UNION ALL SELECT 'old-endless', 90000, NULL, NULL
+               UNION ALL SELECT 'young', 3600, 2500000, NULL
+               UNION ALL SELECT 'young-revoked', 3600, 2500000, 1
+               UNION ALL SELECT 'short', 3600, 60, NULL)",
+    )
+    .execute(&a.state.db)
+    .await
+    .unwrap();
+    let links = || async {
+        sqlx::query_as::<_, (String, i64)>(
+            "SELECT token, (expires_at - created_at + 30) / 60 FROM share_links
+             WHERE token NOT IN (SELECT token FROM share_links WHERE scope = 'moment')
+             ORDER BY token",
+        )
+        .fetch_all(&a.state.db)
+        .await
+        .unwrap()
+    };
+    let link = |token: &str, minutes| (token.to_string(), minutes);
+
+    link_ends::at_start(&a.state.db, 1).await.unwrap();
+    let kept = [
+        link("short", 61),
+        link("young", 24 * 60),
+        link("young-revoked", 24 * 60),
+    ];
+    assert_eq!(links().await, kept);
+    // A longer period later on does not bring any of them more time.
+    link_ends::at_start(&a.state.db, 30).await.unwrap();
+    assert_eq!(links().await, kept);
+
+    // What the task does while the server runs.
+    sqlx::raw_sql("UPDATE share_links SET expires_at = unixepoch() WHERE token = 'young'")
+        .execute(&a.state.db)
+        .await
+        .unwrap();
+    assert_eq!(link_ends::delete_ended(&a.state.db).await.unwrap(), 1);
+    assert_eq!(links().await, [kept[0].clone(), kept[2].clone()]);
+    assert_eq!(
+        a.visit("/api/s/young").await.status(),
+        StatusCode::NOT_FOUND
+    );
+
+    assert_eq!(a.visit(&url).await.status(), StatusCode::OK);
+    assert_eq!(bytes_of(a.visit("/api/media/m-1").await).await, jpeg("m-1"));
 }
 
 #[tokio::test]

@@ -5,6 +5,11 @@ use sha2::{Digest, Sha256};
 
 use crate::{encryption::Keyring, storage::gdrive_viewer::ViewerKey};
 
+/// How long a share link lives at most. Also what counts when the setting cannot be used: the
+/// album stays up, and no link lives longer than its owner may have meant.
+const SHARE_LINK_DAYS: i64 = 1;
+const SHARE_LINK_DAYS_LIMIT: i64 = 365;
+
 /// Printed in this public repository as the example until the family became a setting.
 const PUBLISHED_INVITE_CODE: &str = "CHEN-2026";
 
@@ -78,6 +83,8 @@ pub struct Config {
     pub cookie_secure: bool,
     pub session_secret: String,
     pub session_ttl_days: i64,
+    /// The longest a share link lives, in days of 24 hours.
+    pub share_link_max_days: i64,
     pub family_name: String,
     /// Where the family was listed before the album kept it. See `db::prepare_family`.
     pub family_members: Option<String>,
@@ -115,6 +122,7 @@ impl Config {
         let session_ttl_days = env_or("SESSION_TTL_DAYS", "30")
             .parse::<i64>()
             .context("SESSION_TTL_DAYS must be an integer")?;
+        let share_link_max_days = share_link_max_days(opt_env("SHARE_LINK_MAX_DAYS"));
 
         let family_name = env_or("FAMILY_NAME", "わが家");
         let family_members = opt_env("FAMILY_MEMBERS");
@@ -193,6 +201,7 @@ impl Config {
             cookie_secure,
             session_secret,
             session_ttl_days,
+            share_link_max_days,
             family_name,
             family_members,
             family_invite_code_hash,
@@ -216,6 +225,22 @@ fn api_base_url(setting: Option<String>, serves_ui: bool, frontend_origin: &str)
         None => "http://localhost:8080".to_string(),
     };
     url.trim_end_matches('/').to_string()
+}
+
+fn share_link_max_days(setting: Option<String>) -> i64 {
+    let Some(setting) = setting else {
+        return SHARE_LINK_DAYS;
+    };
+    match setting.parse() {
+        Ok(days) if (1..=SHARE_LINK_DAYS_LIMIT).contains(&days) => days,
+        _ => {
+            tracing::warn!(
+                "SHARE_LINK_MAX_DAYS is '{setting}', not a whole number from 1 to \
+                 {SHARE_LINK_DAYS_LIMIT}: share links end after {SHARE_LINK_DAYS} day"
+            );
+            SHARE_LINK_DAYS
+        }
+    }
 }
 
 fn resolve_invite_code_hash(hash: Option<String>, code: Option<String>) -> Result<String> {
@@ -283,6 +308,16 @@ mod tests {
         assert_eq!(api_base_url(None, false, site), "http://localhost:8080");
         let own = Some("https://api.example.com/".to_string());
         assert_eq!(api_base_url(own, true, site), "https://api.example.com");
+    }
+
+    #[test]
+    fn share_links_live_a_day_unless_the_setting_makes_sense() {
+        let days = |s: &str| share_link_max_days(Some(s.to_string()));
+        assert_eq!(share_link_max_days(None), 1);
+        assert_eq!([days("1"), days("3"), days("365")], [1, 3, 365]);
+        for wrong in ["0", "-1", "366", "0.5", "1 day", "99999999999999999999"] {
+            assert_eq!(days(wrong), 1, "{wrong}");
+        }
     }
 
     #[test]

@@ -1,5 +1,5 @@
 import { api } from '../api/client';
-import { itemsLabel, lastDayLabel } from '../shared/sharedLink';
+import { itemsLabel, endLabel } from '../shared/sharedLink';
 import type { FamilyMember, MomentItem, ShareSheetPayload } from '../types';
 
 type Target = Parameters<typeof api.createShare>[0];
@@ -12,7 +12,7 @@ async function shareSheet(
 ): Promise<ShareSheetPayload> {
   try {
     const { url, expires_at } = await api.createShare(target);
-    const until = `${lastDayLabel(expires_at)}まで`;
+    const until = `${endLabel(expires_at)}まで`;
     return {
       title: words.title,
       subtitle: `アルバムに参加している家族だけが、LINEでログインして${until}見られます。${words.hint}`,
